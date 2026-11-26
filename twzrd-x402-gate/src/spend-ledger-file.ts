@@ -40,8 +40,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { createMemorySpendLedger, type SpendLedger } from "./policy-runtime.js";
 
 type Event = "hold" | "hold_signed" | "commit" | "release";
-type Row = { at: number; scope: string; micro: string; prev: string; v?: 2; type?: Event; hold_id?: string; hold_micro?: string; pid?: number; hostname?: string; signed?: boolean; reference?: string; channel_id?: string; voucher_total_micro?: string };
-type Hold = { id: string; scope: string; micro: bigint; at: number; pid: number; hostname: string; signed: boolean; channelId?: string; voucherTotal?: bigint };
+type Row = { at: number; scope: string; micro: string; prev: string; v?: 2; type?: Event; hold_id?: string; hold_micro?: string; pid?: number; hostname?: string; signed?: boolean; reference?: string; channel_id?: string; voucher_total_micro?: string; expires_at?: number };
+/**
+ * `expiresAt` (ms since epoch, on a signed hold only): when the signed
+ * authorization stops being settleable. Recorded on the hold_signed row; a row
+ * without it (every writer before this field) leaves the hold on the hourly
+ * window alone.
+ */
+type Hold = { id: string; scope: string; micro: bigint; at: number; pid: number; hostname: string; signed: boolean; channelId?: string; voucherTotal?: bigint; expiresAt?: number };
 type State = { ledger: ReturnType<typeof createMemorySpendLedger>; hash: string; holds: Map<string, Hold>; resolved: Set<string>; refs: Set<string>; channels: Map<string, bigint>; torn: boolean };
 const GENESIS = "genesis";
 
@@ -272,7 +278,13 @@ function replay(path: string, tornTail: "ignore" | "refuse"): State {
         const held = row.hold_micro === undefined ? amount : amountOf(row.hold_micro, path);
         holds.set(row.hold_id, { id: row.hold_id, scope: row.scope, micro: held, at: row.at, pid: row.pid ?? 0, hostname: row.hostname ?? "", signed: row.signed === true, channelId: row.channel_id, voucherTotal: row.voucher_total_micro === undefined ? undefined : amountOf(row.voucher_total_micro, path) });
       } else if (row.type === "hold_signed" && !resolved.has(row.hold_id)) {
-        const hold = holds.get(row.hold_id); if (hold) hold.signed = true;
+        // Absent on every row written before signed holds carried an expiry.
+        const expiresAt = row.expires_at;
+        if (expiresAt !== undefined && (typeof expiresAt !== "number" || !Number.isFinite(expiresAt) || expiresAt < 0)) {
+          throw new Error(`[twzrd-x402-gate] spend ledger corrupt row: ${path}`);
+        }
+        const hold = holds.get(row.hold_id);
+        if (hold) { hold.signed = true; if (expiresAt !== undefined) hold.expiresAt = expiresAt; }
       } else if ((row.type === "commit" || row.type === "release") && !resolved.has(row.hold_id)) {
         holds.delete(row.hold_id); resolved.add(row.hold_id);
         if (row.type === "commit") {
@@ -322,7 +334,12 @@ function resolveOrphans(state: State, write?: (hold: Hold, at: number, value: bi
 
 function heldAndSpent(s: State, scope: string, windowMs: number, now: number): bigint {
   let total = s.ledger.spentMicro(scope, windowMs, now);
-  for (const h of s.holds.values()) if (h.scope === scope && now - h.at <= windowMs) total += h.micro;
+  // A hold counts inside its window, and a signed hold also counts while its
+  // authorization can still be settled: past the window it is otherwise free
+  // budget while the seller can still collect it.
+  for (const h of s.holds.values()) {
+    if (h.scope === scope && (now - h.at <= windowMs || (h.expiresAt !== undefined && h.expiresAt > now))) total += h.micro;
+  }
   return total;
 }
 
@@ -428,7 +445,13 @@ export type FileSpendLedger = SpendLedger & {
    */
   reserveAsync(scope: string, amount: bigint, holdId: string, cap: bigint | undefined, windowMs: number, at: number): Promise<boolean>;
   reserveChannelAsync(scope: string, amount: bigint, holdId: string, cap: bigint | undefined, windowMs: number, at: number, channelId: string, voucherTotal: bigint): Promise<boolean>;
-  markSignedAsync(holdId: string): Promise<boolean>;
+  /**
+   * `expiresAt` (ms since epoch, optional): when the signed authorization stops
+   * being settleable (EIP-3009 `validBefore`). The hold then counts until the
+   * later of its window and `expiresAt`. Without it the hold counts for its
+   * window only, as before.
+   */
+  markSignedAsync(holdId: string, expiresAt?: number): Promise<boolean>;
   commitAsync(holdId: string, reference?: string, amount?: bigint, channelId?: string, voucherTotal?: bigint): Promise<boolean>;
   releaseAsync(holdId: string): Promise<boolean>;
   commitSettlementAsync(scope: string, amount: bigint, reference: string, at: number, channelId?: string, voucherTotal?: bigint): Promise<boolean>;
@@ -450,6 +473,7 @@ export function createFileSpendLedger(filePath: string): FileSpendLedger {
     const holdRow = type === "hold" || type === "hold_signed";
     const row: Row = { v: 2, type, hold_id: hold.id, at, scope, micro: holdRow ? "0" : micro.toString(), ...(holdRow ? { hold_micro: micro.toString() } : {}), prev: state.hash,
       pid: hold.pid, hostname: hold.hostname, signed: hold.signed,
+      ...(type === "hold_signed" && hold.expiresAt !== undefined ? { expires_at: hold.expiresAt } : {}),
       ...(hold.channelId ? { channel_id: hold.channelId } : {}), ...(hold.voucherTotal !== undefined ? { voucher_total_micro: hold.voucherTotal.toString() } : {}),
       ...(reference ? { reference } : {}), ...(channelId ? { channel_id: channelId } : {}),
       ...(voucherTotal !== undefined ? { voucher_total_micro: voucherTotal.toString() } : {}) };
@@ -514,14 +538,19 @@ export function createFileSpendLedger(filePath: string): FileSpendLedger {
     const hold: Hold = { id: holdId, scope, micro: amount, at, pid: process.pid, hostname: LOCAL, signed: false, ...(channelId !== undefined ? { channelId, voucherTotal } : {}) };
     append(s, "hold", scope, amount, at, hold); s.holds.set(holdId, hold); return true;
   };
-  const markSigned = (s: State, holdId: string): boolean => {
+  const markSigned = (s: State, holdId: string, expiresAt?: number): boolean => {
+    if (expiresAt !== undefined && (typeof expiresAt !== "number" || !Number.isFinite(expiresAt) || expiresAt < 0)) {
+      throw new RangeError("signed hold expiry must be a finite, non-negative time in ms");
+    }
     const h = s.holds.get(holdId); if (!h || s.resolved.has(holdId) || h.signed) return false;
-    h.signed = true; append(s, "hold_signed", h.scope, h.micro, Date.now(), h); return true;
+    h.signed = true; if (expiresAt !== undefined) h.expiresAt = expiresAt;
+    append(s, "hold_signed", h.scope, h.micro, Date.now(), h); return true;
   };
   // Only a hold that never signed can be released. A signed payment can still be settled by
   // whoever holds it, and every signal after signing (a failure status, `success: false`, a
   // missing settlement header, a reused reference) comes from the seller. A signed hold stays
-  // counted until a settlement commits it, its owner dies (committed), or its window passes.
+  // counted until a settlement commits it, its owner dies (committed), or both its window and its
+  // recorded expiry (when markSigned was given one) have passed.
   const release = (s: State, holdId: string): boolean => {
     const h = s.holds.get(holdId); if (!h || s.resolved.has(holdId) || h.signed) return false;
     append(s, "release", h.scope, 0n, Date.now(), h); s.holds.delete(holdId); s.resolved.add(holdId); return true;
@@ -626,7 +655,7 @@ export function createFileSpendLedger(filePath: string): FileSpendLedger {
     settlementReferenceSeen: (reference) => snapshot().refs.has(reference),
     reserveAsync: (scope, amount, holdId, cap, windowMs, at) => withState(s => reserve(s, scope, amount, holdId, cap, windowMs, at)),
     reserveChannelAsync: (scope, amount, holdId, cap, windowMs, at, channelId, voucherTotal) => withState(s => reserve(s, scope, amount, holdId, cap, windowMs, at, channelId, voucherTotal)),
-    markSignedAsync: (holdId) => withState(s => markSigned(s, holdId)),
+    markSignedAsync: (holdId, expiresAt) => withState(s => markSigned(s, holdId, expiresAt)),
     commitAsync: (holdId, reference, amount, channelId, voucherTotal) => withState(s => commit(s, holdId, reference, amount, channelId, voucherTotal)),
     releaseAsync: (holdId) => withState(s => release(s, holdId)),
     commitSettlementAsync: (scope, amount, reference, at, channelId, voucherTotal) => withState(s => commitSettlement(s, scope, amount, reference, at, channelId, voucherTotal)),

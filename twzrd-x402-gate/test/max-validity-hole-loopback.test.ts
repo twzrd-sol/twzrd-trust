@@ -17,6 +17,12 @@
  * secp256k1 from @noble/curves. The test recovers the signer from each
  * signature to show it is a valid authorization from the throwaway key.
  *
+ * Phases: 1 is the legacy behavior, kept on a hold_signed row with no expiry
+ * (what a 0.28.x writer records): the hourly cap frees a signed hold after an
+ * hour while its authorization is still settleable. 2 is the default cap.
+ * 3 raises the cap on the current writer, where a signed hold records its
+ * authorization's validBefore and counts until then.
+ *
  * Run: npx tsx --test test/max-validity-hole-loopback.test.ts
  */
 import assert from "node:assert/strict";
@@ -30,6 +36,7 @@ import { x402Client } from "@x402/fetch";
 import { keccak256 } from "js-sha3";
 import { BuyerFetchBlockedError, createBuyerFetch } from "../src/buyer-fetch.js";
 import { MAX_VALIDITY_WINDOW_REFUSED } from "../src/payto.js";
+import { sharedFileSpendLedger } from "../src/spend-ledger-file.js";
 
 const NETWORK = "eip155:8453";
 const CHAIN_ID = 8453n;
@@ -71,11 +78,18 @@ function digestOf(auth: Authorization, req: PaymentRequirements): Uint8Array {
   return keccak(new Uint8Array([0x19, 0x01]), domain, struct);
 }
 
-function eip3009Scheme(secretKey: Uint8Array, signed: Array<{ auth: Authorization; signature: string; req: PaymentRequirements }>): SchemeNetworkClient {
+/**
+ * `opaque`: the payload carries the signature but no readable authorization (as a payer's own
+ * format would). `beforeSign`: runs after the reservation, before the authorization is built
+ * (a test moves the clock there to model time spent between reserve and sign).
+ */
+type SchemeOptions = { opaque?: boolean; beforeSign?: () => void };
+function eip3009Scheme(secretKey: Uint8Array, signed: Array<{ auth: Authorization; signature: string; req: PaymentRequirements }>, opts: SchemeOptions = {}): SchemeNetworkClient {
   const from = addressOf(secp256k1.getPublicKey(secretKey, false));
   return {
     scheme: "exact",
     async createPaymentPayload(x402Version: number, req: PaymentRequirements) {
+      opts.beforeSign?.();
       const now = Math.floor(Date.now() / 1000);
       const auth: Authorization = {
         from,
@@ -88,7 +102,7 @@ function eip3009Scheme(secretKey: Uint8Array, signed: Array<{ auth: Authorizatio
       const sig = secp256k1.sign(digestOf(auth, req), secretKey);
       const signature = `0x${hex(sig.toCompactRawBytes())}${(27 + sig.recovery).toString(16)}`;
       signed.push({ auth, signature, req });
-      return { x402Version, payload: { authorization: auth, signature } };
+      return { x402Version, payload: opts.opaque ? { signature, transfer: "opaque" } : { authorization: auth, signature } };
     },
   };
 }
@@ -103,17 +117,18 @@ function recoveredSigner(auth: Authorization, signature: string, req: PaymentReq
 /* The buyer seat on loopback                                            */
 /* ------------------------------------------------------------------ */
 
-function buyer(maxTimeoutSeconds: number, maxValidityWindowSeconds?: number) {
+/** `extra`: the offer's extra (default: the USDC EIP-712 domain fields). */
+function buyer(maxTimeoutSeconds: number, maxValidityWindowSeconds?: number, opts: SchemeOptions & { extra?: Record<string, unknown> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "twzrd-maxvalidity-loopback-"));
   const spendLedgerFile = join(dir, "spend.jsonl");
   const secretKey = secp256k1.utils.randomPrivateKey(); // throwaway, never funded, never written to disk
   const signed: Array<{ auth: Authorization; signature: string; req: PaymentRequirements }> = [];
   const client = new x402Client();
   client.setSpendControls(false);
-  client.register(NETWORK, eip3009Scheme(secretKey, signed));
+  client.register(NETWORK, eip3009Scheme(secretKey, signed, opts));
   const offer: PaymentRequirements = {
     scheme: "exact", network: NETWORK, asset: USDC, amount: AMOUNT, payTo: SELLER,
-    maxTimeoutSeconds, extra: { name: "USD Coin", version: "2" },
+    maxTimeoutSeconds, extra: opts.extra ?? { name: "USD Coin", version: "2" },
   };
   const payment: PaymentRequired = { x402Version: 2, resource: { url: URL }, accepts: [offer] };
   const outside: string[] = [];
@@ -147,8 +162,13 @@ function buyer(maxTimeoutSeconds: number, maxValidityWindowSeconds?: number) {
     .map((line) => JSON.parse(line) as { at: number; type?: string; hold_id?: string })
     .filter((row) => row.type === "hold")
     .map((row) => row.at);
+  /** expires_at of each hold_signed row on the real ledger file, in order (undefined: none recorded). */
+  const signedExpiries = () => readFileSync(spendLedgerFile, "utf8").trim().split("\n")
+    .map((line) => JSON.parse(line) as { type?: string; expires_at?: number })
+    .filter((row) => row.type === "hold_signed")
+    .map((row) => row.expires_at);
   const cleanup = () => rmSync(dir, { recursive: true, force: true });
-  return { pay, signed, holdTimes, outside, cleanup, from: addressOf(secp256k1.getPublicKey(secretKey, false)) };
+  return { pay, signed, holdTimes, signedExpiries, spendLedgerFile, outside, cleanup, from: addressOf(secp256k1.getPublicKey(secretKey, false)) };
 }
 
 const seconds = (ms: number) => BigInt(ms / 1000);
@@ -160,10 +180,20 @@ function noNetwork(t: { mock: { method: (obj: object, name: string, impl: () => 
   });
 }
 
-test("phase 1, cap raised (uncapped window): the hourly cap lets a second one-year authorization through while the first is still settleable", async (t) => {
+test("phase 1, legacy behavior (hold_signed with no expiry, as 0.28.x writes), cap raised: the hourly cap lets a second one-year authorization through while the first is still settleable", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: T0 });
   noNetwork(t);
   const b = buyer(YEAR, Number.MAX_SAFE_INTEGER);
+  // A 0.28.x writer: buyer-fetch passes each authorization's expiry, and this
+  // drops it before the ledger records the signed hold. createBuyerFetch holds
+  // this same cached instance (sharedFileSpendLedger is keyed by path).
+  const ledger = sharedFileSpendLedger(b.spendLedgerFile);
+  const markSigned = ledger.markSignedAsync;
+  const dropped: Array<number | undefined> = [];
+  t.mock.method(ledger, "markSignedAsync", (holdId: string, expiresAt?: number) => {
+    dropped.push(expiresAt);
+    return markSigned(holdId);
+  });
   try {
     // t = 0: payment 1 signs.
     assert.equal((await b.pay(URL)).status, 200);
@@ -202,6 +232,11 @@ test("phase 1, cap raised (uncapped window): the hourly cap lets a second one-ye
     assert.equal(live.length, 2);
     assert.equal(live.reduce((sum, s) => sum + BigInt(s.auth.value), 0n), 10_000n, "2x the hourly cap is settleable at once");
     assert.deepEqual(b.outside, [], "no request left loopback");
+
+    // Why this is the legacy case: buyer-fetch handed over each validBefore (in ms),
+    // and the 0.28.x-shaped ledger recorded neither.
+    assert.deepEqual(dropped, [Number(seconds(T0) + BigInt(YEAR)) * 1000, Number(seconds(t61) + BigInt(YEAR)) * 1000]);
+    assert.deepEqual(b.signedExpiries(), [undefined, undefined], "no hold_signed row carries an expiry");
   } finally {
     b.cleanup();
   }
@@ -242,6 +277,172 @@ test("phase 2, default cap: the one-year offer refuses with zero signatures; a 3
     assert.ok(BigInt(first.auth.validBefore) < seconds(t61));
     assert.equal(seconds(t61) - BigInt(first.auth.validBefore), 3_360n);
     assert.equal(b.signed.filter((s) => BigInt(s.auth.validBefore) > seconds(t61)).length, 1);
+    assert.deepEqual(b.outside, [], "no request left loopback");
+  } finally {
+    b.cleanup();
+  }
+});
+
+test("phase 3, cap raised: a signed hold counts until its authorization's validBefore, so a one-year authorization holds the hourly cap for the year", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  noNetwork(t);
+  const b = buyer(YEAR, Number.MAX_SAFE_INTEGER);
+  const refusedOverCap = (err: unknown) => err instanceof BuyerFetchBlockedError && err.reason === "hourly_budget_exceeded";
+  try {
+    // t = 0: payment 1 signs, valid for a year.
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.equal(b.signed.length, 1);
+    const first = b.signed[0];
+    const validBefore = seconds(T0) + BigInt(YEAR);
+    assert.equal(first.auth.validBefore, String(validBefore));
+    assert.equal(recoveredSigner(first.auth, first.signature, first.req), b.from);
+    // The ledger records validBefore, read from the signed payload, in ms.
+    assert.deepEqual(b.signedExpiries(), [Number(validBefore) * 1000]);
+
+    // t = 61 min: hold 1 has left its hourly window, but authorization 1 is still
+    // settleable, so payment 2 refuses.
+    t.mock.timers.setTime(T0 + 61 * 60_000);
+    await assert.rejects(b.pay(URL), refusedOverCap);
+    assert.equal(b.signed.length, 1, "no second signature at 61 min");
+
+    // validBefore - 1 s: still settleable, still refused.
+    t.mock.timers.setTime(Number(validBefore - 1n) * 1000);
+    await assert.rejects(b.pay(URL), refusedOverCap);
+    assert.equal(b.signed.length, 1, "no second signature a second before validBefore");
+
+    // validBefore + 1 s: authorization 1 can no longer settle, so payment 2 signs.
+    const after = Number(validBefore + 1n) * 1000;
+    t.mock.timers.setTime(after);
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.equal(b.signed.length, 2);
+    const second = b.signed[1];
+    assert.equal(second.auth.validBefore, String(seconds(after) + BigInt(YEAR)));
+    assert.equal(recoveredSigner(second.auth, second.signature, second.req), b.from);
+
+    // At most one hourly cap is settleable at any moment, and the refused attempts reserved nothing.
+    assert.equal(b.signed.filter((s) => BigInt(s.auth.validBefore) > seconds(after)).length, 1);
+    assert.deepEqual(b.holdTimes(), [T0, after]);
+    assert.deepEqual(b.signedExpiries(), [Number(validBefore) * 1000, Number(seconds(after) + BigInt(YEAR)) * 1000]);
+    assert.deepEqual(b.outside, [], "no request left loopback");
+  } finally {
+    b.cleanup();
+  }
+});
+
+test("phase 3, fallback: a payment that names no validBefore holds until the signing clock + maxTimeoutSeconds, counting time spent between reserve and sign", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  noNetwork(t);
+  const TWO_HOURS = 7_200;
+  let signDelay = 0;
+  const b = buyer(TWO_HOURS, Number.MAX_SAFE_INTEGER, {
+    opaque: true,
+    beforeSign: () => { if (signDelay > 0) t.mock.timers.setTime(Date.now() + signDelay); },
+  });
+  const refusedOverCap = (err: unknown) => err instanceof BuyerFetchBlockedError && err.reason === "hourly_budget_exceeded";
+  try {
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.equal(b.signed.length, 1);
+    assert.equal(b.signed[0].auth.validBefore, String(seconds(T0) + BigInt(TWO_HOURS)), "the signer still bounded it");
+    const [reservedAt] = b.holdTimes();
+    assert.deepEqual(b.signedExpiries(), [reservedAt + TWO_HOURS * 1000], "signing time (the clock has not moved since the reserve) + maxTimeoutSeconds, in ms");
+
+    t.mock.timers.setTime(T0 + 61 * 60_000);
+    await assert.rejects(b.pay(URL), refusedOverCap);
+    t.mock.timers.setTime(reservedAt + TWO_HOURS * 1000 - 1);
+    await assert.rejects(b.pay(URL), refusedOverCap);
+    assert.equal(b.signed.length, 1);
+
+    // Payment 2 spends ten minutes between its reservation and its signature
+    // (a slow approval or signer). The fallback counts from the signing clock.
+    const SIGN_DELAY = 10 * 60_000;
+    signDelay = SIGN_DELAY;
+    t.mock.timers.setTime(reservedAt + TWO_HOURS * 1000 + 1_000);
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.equal(b.signed.length, 2);
+    assert.deepEqual(b.outside, [], "no request left loopback");
+    signDelay = 0;
+
+    const reserve2 = reservedAt + TWO_HOURS * 1000 + 1_000;
+    const signedAt2 = reserve2 + SIGN_DELAY;
+    assert.equal(b.holdTimes()[1], reserve2, "hold 2 was reserved before the delay");
+    assert.equal(b.signed[1].auth.validBefore, String(seconds(signedAt2) + BigInt(TWO_HOURS)), "the signer built its validBefore after the delay");
+    const expiry2 = b.signedExpiries()[1];
+    assert.ok(expiry2 !== undefined && expiry2 >= signedAt2 + TWO_HOURS * 1000, "the expiry is at least the signing time plus the window");
+    assert.equal(expiry2, signedAt2 + TWO_HOURS * 1000);
+
+    // Past reserve time + window but before signing time + window, authorization 2
+    // can still settle, so payment 3 refuses; after it, payment 3 signs.
+    t.mock.timers.setTime(reserve2 + TWO_HOURS * 1000 + 1_000);
+    await assert.rejects(b.pay(URL), refusedOverCap);
+    t.mock.timers.setTime(expiry2 - 1);
+    await assert.rejects(b.pay(URL), refusedOverCap);
+    assert.equal(b.signed.length, 2);
+    t.mock.timers.setTime(expiry2 + 1_000);
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.equal(b.signed.length, 3);
+    assert.deepEqual(b.outside, [], "no request left loopback");
+  } finally {
+    b.cleanup();
+  }
+});
+
+/** A Circle Gateway batching offer passes gatewayBatchRefusal: allowlisted wallet contract, version 1. */
+const GATEWAY_EXTRA = { name: "GatewayWalletBatched", version: "1", verifyingContract: "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee" };
+const WEEK = 7 * 86_400;
+
+test("Gateway batching, default cap: a 7-day validBefore holds only until signing time + 300 s, so payment 2 at 61 minutes signs", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  noNetwork(t);
+  const SIGN_DELAY = 5_000;
+  let signDelay = SIGN_DELAY;
+  const b = buyer(WEEK, undefined, {
+    extra: GATEWAY_EXTRA,
+    beforeSign: () => { if (signDelay > 0) t.mock.timers.setTime(Date.now() + signDelay); },
+  });
+  const refusedOverCap = (err: unknown) => err instanceof BuyerFetchBlockedError && err.reason === "hourly_budget_exceeded";
+  try {
+    // t = 0: the validity-window cap exempts Gateway batching, so the 7-day offer signs.
+    assert.equal((await b.pay(URL)).status, 200);
+    signDelay = 0;
+    assert.equal(b.signed.length, 1);
+    const first = b.signed[0];
+    const signedAt = T0 + SIGN_DELAY;
+    assert.equal(first.auth.validBefore, String(seconds(signedAt) + BigInt(WEEK)), "authorization 1 is settleable for 7 days");
+    assert.equal(recoveredSigner(first.auth, first.signature, first.req), b.from);
+    assert.deepEqual(b.holdTimes(), [T0]);
+    assert.deepEqual(b.signedExpiries(), [signedAt + 300_000], "the recorded expiry is signing time + 300 s, not validBefore");
+
+    // t = 30 min: the hour still counts.
+    t.mock.timers.setTime(T0 + 30 * 60_000);
+    await assert.rejects(b.pay(URL), refusedOverCap);
+    assert.equal(b.signed.length, 1);
+
+    // t = 61 min: no multi-day lockout.
+    const t61 = T0 + 61 * 60_000;
+    t.mock.timers.setTime(t61);
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.equal(b.signed.length, 2);
+    assert.deepEqual(b.signedExpiries(), [signedAt + 300_000, t61 + 300_000]);
+    assert.deepEqual(b.outside, [], "no request left loopback");
+  } finally {
+    b.cleanup();
+  }
+});
+
+test("phase 3, cap raised to 1e12: signing time + 1e12 s is later than a one-year validBefore, so payment 2 at 61 minutes still refuses", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  noNetwork(t);
+  const b = buyer(YEAR, 1e12);
+  try {
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.equal(b.signed.length, 1);
+    const validBefore = seconds(T0) + BigInt(YEAR);
+    assert.equal(b.signed[0].auth.validBefore, String(validBefore));
+    assert.deepEqual(b.signedExpiries(), [Number(validBefore) * 1000], "validBefore is the earlier of the two");
+
+    t.mock.timers.setTime(T0 + 61 * 60_000);
+    await assert.rejects(b.pay(URL), (err: unknown) => err instanceof BuyerFetchBlockedError && err.reason === "hourly_budget_exceeded");
+    assert.equal(b.signed.length, 1, "no second signature");
     assert.deepEqual(b.outside, [], "no request left loopback");
   } finally {
     b.cleanup();

@@ -46,6 +46,7 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   `X402SelectedRequirements` field by field for `evaluateBeforePaymentCreation` or
   `createTwzrdBeforePaymentHook` and drops `maxTimeoutSeconds` now refuses every non-Solana
   offer. The APN prepare/approve example did; it now copies the field.
+- Behavior change (shared spend ledger): a signed payment now counts against the hourly budget until the earlier of its authorization expiry (validBefore) and your configured maxValidityWindowSeconds (default 300 s), not only for one hour. Under the default cap this changes nothing, including Gateway batching offers with long validity. Ledger files from older versions still load and behave as before.
 
 ## 0.29.0 (2026-11-29)
 

@@ -9,7 +9,9 @@ import {
   approvedRequirementOf,
   paymentBindingRefusal,
   paymentHeadersOf,
+  offerTimeoutSeconds,
   refuseRecoveredPayments,
+  signedHoldExpiryMs,
   type ApprovedRequirement,
 } from "./payment-binding.js";
 import { maxValidityWindowRefusal, isUsdcRequirement, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
@@ -115,6 +117,11 @@ type Attempt = {
   /** decision_id of the durable allow/warn row that permitted signing. */
   decisionId?: string;
   reservationId?: string;
+  /**
+   * The selected offer's maxTimeoutSeconds: with the clock read at signing, the
+   * expiry given to a signed hold whose payment names no validBefore.
+   */
+  maxTimeoutSeconds?: number;
   /** The reservation was marked signed: from here only a settlement resolves it. */
   signed?: boolean;
   input: { resource: string; pay_to?: string; network?: string; amount_micro?: string };
@@ -310,6 +317,7 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
       if (!await ledger.reserveAsync(scope, micro, holdId, hourly, HOUR_MS, now)) return refuse(attempt, "hourly_budget_exceeded");
     } catch (cause) { return refuse(attempt, "spend_ledger_unavailable", cause); }
     attempt.reservationId = holdId;
+    attempt.maxTimeoutSeconds = offerTimeoutSeconds(selected);
     inFlight.set(scope, (inFlight.get(scope) ?? 0n) + micro);
     try {
       const request = {
@@ -371,7 +379,10 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
         if (differs !== undefined) return refuse(current, differs);
       }
       if (current.reservationId) {
-        try { await ledger.markSignedAsync(current.reservationId); }
+        // A signed authorization is collectable until its validBefore, so its hold
+        // counts until then, not only for the hour after it was reserved.
+        const signedAt = Date.now();
+        try { await ledger.markSignedAsync(current.reservationId, signedHoldExpiryMs(payments, signedAt, current.maxTimeoutSeconds, maxValidity)); }
         catch (cause) { return refuse(current, "spend_ledger_unavailable", cause); }
         current.signed = true;
       }

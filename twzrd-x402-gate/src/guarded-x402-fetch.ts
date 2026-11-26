@@ -9,10 +9,12 @@ import { toMicroUsd } from "./intent.js";
 import { PAYMENT_DECISION_SCHEMA } from "./payment-decision.js";
 import {
   approvedRequirementOf,
+  offerTimeoutSeconds,
   paymentBindingRefusal,
   paymentHeadersOf,
   refuseRecoveredPayments,
   requestHeadersOf,
+  signedHoldExpiryMs,
   type ApprovedRequirement,
 } from "./payment-binding.js";
 import { maxValidityWindowRefusal, isUsdcRequirement, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
@@ -354,7 +356,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
   // One store per call of the returned fetch: whether the pre-sign hook ran in
   // it, and the requirement the hook approved. The approval is for one payment;
   // the transport checks the payment header against it before the request is made.
-  const calls = new AsyncLocalStorage<{ checked: boolean; approved?: ApprovedRequirement; signal?: AbortSignal; holdId?: string; signed?: boolean; recommendedCapMicro?: bigint }>();
+  const calls = new AsyncLocalStorage<{ checked: boolean; approved?: ApprovedRequirement; signal?: AbortSignal; holdId?: string; maxTimeoutSeconds?: number; signed?: boolean; recommendedCapMicro?: bigint }>();
   const spendLedger = sharedFileSpendLedger(options.spendLedgerFile ?? DEFAULT_SPEND_LEDGER_FILE);
   const bound: typeof fetch = async (input, init) => {
     const call = calls.getStore();
@@ -376,7 +378,13 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
       }
     }
     const holdId = call?.holdId;
-    if (holdId && payments.length > 0) { await spendLedger.markSignedAsync(holdId); if (call) call.signed = true; }
+    // A signed authorization is collectable until its validBefore, so its hold
+    // counts until then, not only for the hour after it was reserved.
+    if (holdId && payments.length > 0) {
+      const signedAt = now();
+      await spendLedger.markSignedAsync(holdId, signedHoldExpiryMs(payments, signedAt, call?.maxTimeoutSeconds, maxValidity));
+      if (call) call.signed = true;
+    }
     const response = await fulfilled(input, init);
     // The response may already be paid: a ledger write that fails here must not
     // cost the caller that response. An unresolved signed hold stays counted.
@@ -476,7 +484,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
         if (!await spendLedger.reserveAsync(`guarded:${options.budgetScope ?? "default"}`, amountMicro, id, hourlyCap, HOUR_MS, recordedAt)) return abort("hourly_budget_exceeded");
         durableHold = id;
         const activeCall = calls.getStore();
-        if (activeCall) activeCall.holdId = id;
+        if (activeCall) { activeCall.holdId = id; activeCall.maxTimeoutSeconds = offerTimeoutSeconds(selected); }
       }
       // Match installTwzrdAutoGate's switch semantics: disabling TWZRD's
       // reputation evaluation never disables these local hard spend controls.
