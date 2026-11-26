@@ -13,7 +13,7 @@
 import { wrapX402ClientEchoAttempt } from "./attempt-echo.js";
 import { resolveBuyerPathADefaults } from "./buyer-defaults.js";
 import { resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
-import { priceUsdcFromAmountMicro, requirementAsset, resolveRequirementFields } from "./payto.js";
+import { maxValidityWindowRefusal, priceUsdcFromAmountMicro, requirementAsset, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
 import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
 import { quickCheck } from "./quick.js";
 import { CLIENT_VERSION } from "./version.js";
@@ -53,6 +53,14 @@ export type X402SelectedRequirements = {
   asset?: string;
   resource?: string;
   scheme?: string;
+  /**
+   * The seller-set validity window (seconds) the paying client derives the
+   * authorization's `validBefore` from. Required on every non-Solana
+   * exact/upto requirement since 0.29.0: without it the max-validity-window
+   * refusal fires, so an adapter that builds this object field by field must
+   * pass it through.
+   */
+  maxTimeoutSeconds?: number;
   extra?: Record<string, unknown>;
 };
 
@@ -315,6 +323,7 @@ async function evaluateHoldingSpend(
   paymentRequired: unknown,
   spend: SpendHold,
 ): Promise<BeforePaymentCreationResult> {
+  const maxValidity = resolveMaxValidityWindowSeconds(options?.maxValidityWindowSeconds);
   options = resolveBuyerPathADefaults(options ?? {});
   const cfg: ResolvedTwzrdGateConfig = resolveConfig(options);
   const fields = resolveRequirementFields(selectedRequirements);
@@ -326,6 +335,29 @@ async function evaluateHoldingSpend(
   // preflight allow (documented below), so a conflict must not reach that path.
   if (fields.conflict) {
     const reason = `[twzrd] ${fields.conflict}`;
+    try {
+      options.onDecision?.({
+        approved: false,
+        reason,
+        verdict: "block",
+        payTo,
+        network,
+        amountMicro,
+        policyAction: "block",
+      });
+    } catch {
+      /* telemetry */
+    }
+    return { abort: true, reason };
+  }
+
+  // Same class as the conflict refusal, and also unconditional: a non-Solana
+  // offer that would keep the signed authorization settleable past the
+  // payer's cap must not reach intel or the signer. Gateway batching keeps
+  // its own 8-day rule; Solana offers are not checked here.
+  const maxValidityRefusal = maxValidityWindowRefusal(selectedRequirements, maxValidity);
+  if (maxValidityRefusal) {
+    const reason = `[twzrd] ${maxValidityRefusal}`;
     try {
       options.onDecision?.({
         approved: false,

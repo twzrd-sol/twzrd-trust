@@ -89,7 +89,7 @@ function intel(readiness: Card | "down", merchant: Card | "down" = CLEAN) {
 }
 
 /** micro-USDC: "10000" is 0.01. */
-const req = (amount: string) => ({ payTo: SELLER, network: SOL, amount, asset: USDC, resource: "https://merchant.example/paid" });
+const req = (amount: string) => ({ payTo: SELLER, network: SOL, amount, asset: USDC, maxTimeoutSeconds: 60, resource: "https://merchant.example/paid" });
 
 const PINNED_ENV = [
   "TWZRD_FAIL_OPEN",

@@ -13,7 +13,7 @@ import {
 import {
   createTwzrdPayingFetch, PAYMENT_REQUIRED_UNREADABLE, TwzrdWashAbortError, type CreateTwzrdPayingFetchInput,
 } from "./paying-fetch.js";
-import { paymentRequiredFromResponse } from "./payto.js";
+import { maxValidityWindowRefusal, paymentRequiredFromResponse, resolveMaxValidityWindowSeconds } from "./payto.js";
 import { counterpartyScope, evaluateIntent, type Mandate, type SpendLedger, type SpendPolicy } from "./policy-runtime.js";
 
 /** Load the optional @x402/fetch peer with an install hint instead of a bare ERR_MODULE_NOT_FOUND (0.11.2). */
@@ -56,6 +56,8 @@ type ClearedOffer = { payTo: string; micro: bigint; decision: PaymentDecision; a
 type CallSlot = { cleared?: ClearedOffer[]; reserved?: Array<[scope: string, micro: bigint]>; seen?: boolean };
 
 export function createTwzrdPolicyFetch(opts: CreateTwzrdPolicyFetchInput): typeof fetch {
+  // Validated here as well as in createTwzrdPayingFetch: the gated wrapper below reads it.
+  const maxValidity = resolveMaxValidityWindowSeconds(opts.maxValidityWindowSeconds);
   // A daily ceiling is read from the spend ledger. Without one every payment
   // would be refused at call time (SPEND_CAP_NEEDS_LEDGER); since 0.27.0 the
   // misconfiguration is refused here, before any fetch exists.
@@ -187,6 +189,16 @@ export function createTwzrdPolicyFetch(opts: CreateTwzrdPolicyFetchInput): typeo
         const offers = distinctOffers(accepts);
         if (offers.length === 0 || offers.length > MAX_DISTINCT_OFFERS) {
           throw new TwzrdWashAbortError(offers.length === 0 ? "twzrd_unidentifiable_payment_recipient" : TOO_MANY_PAYMENT_OPTIONS);
+        }
+        // A second guard behind the paying-fetch check: `washed` has already
+        // refused any entry over the cap, on this same 402 and with the same
+        // cap (one maxValidityWindowSeconds option feeds both layers), so this
+        // does not fire while that check is in place. It stays so a change to
+        // `washed` cannot let a long window reach evaluateIntent or the payer
+        // (0.29.0).
+        for (const offer of offers) {
+          const windowRefusal = maxValidityWindowRefusal(offer, maxValidity);
+          if (windowRefusal) throw new TwzrdWashAbortError(windowRefusal);
         }
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
         const slot = own ?? detached;

@@ -1,4 +1,5 @@
 import type { TwzrdGateConfig, TwzrdUpsellContext } from "./types.js";
+import { resolveMaxValidityWindowSeconds } from "./payto.js";
 
 export type ResolvedTwzrdGateConfig = {
   intelBase: string;
@@ -6,6 +7,12 @@ export type ResolvedTwzrdGateConfig = {
   blockDecisions: Set<string>;
   failOpen: boolean;
   gateOnCanSpend: boolean;
+  /**
+   * Longest a signed payment authorization may stay settleable, in seconds
+   * (default 300). Resolved and validated here so every seat that resolves a
+   * config (MCP hook included) reads the same value.
+   */
+  maxValidityWindowSeconds: number;
   /** Default true (0.13.0): refuse every seller the server never evaluated. */
   refuseUnevaluated: boolean;
   /** Default true (0.13.0): an evaluated warn needs a finite recommended cap and a known price. */
@@ -243,6 +250,7 @@ export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateCon
     blockDecisions,
     failOpen,
     gateOnCanSpend,
+    maxValidityWindowSeconds: resolveMaxValidityWindowSeconds(overrides?.maxValidityWindowSeconds),
     refuseUnevaluated,
     refuseUncappedWarn,
     intelTimeoutMs: intelTimeout(overrides?.intelTimeoutMs, process.env.TWZRD_INTEL_TIMEOUT_MS),

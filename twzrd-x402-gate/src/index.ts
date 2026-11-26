@@ -45,6 +45,10 @@ export {
   GATEWAY_WALLET_CONTRACTS,
   GATEWAY_MAX_TIMEOUT_SECONDS,
   gatewayBatchRefusal,
+  MAX_VALIDITY_WINDOW_REFUSED,
+  DEFAULT_MAX_VALIDITY_WINDOW_SECONDS,
+  maxValidityWindowRefusal,
+  resolveMaxValidityWindowSeconds,
   isBaseUnitAmount,
   TWZRD_FEE_PAYER,
 } from "./payto.js";

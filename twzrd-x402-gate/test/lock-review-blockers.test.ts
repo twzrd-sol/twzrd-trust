@@ -854,6 +854,7 @@ const APPROVE_CFG = {
   blockDecisions: new Set(["block"]),
   failOpen: false,
   gateOnCanSpend: false,
+  maxValidityWindowSeconds: 300,
   refuseUnevaluated: true,
   refuseUncappedWarn: true,
   intelTimeoutMs: 2000,

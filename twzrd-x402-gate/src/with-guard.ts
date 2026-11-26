@@ -4,7 +4,7 @@ import { distinctOffers, firstRefusedOffer, TOO_MANY_PAYMENT_OPTIONS, MAX_DISTIN
 import { twzrdSentinelRefusal } from "./binding-plane.js";
 import { resolveConfig } from "./config.js";
 import { evaluate_x402_resource, type EvaluateX402Options } from "./evaluate.js";
-import { paymentRequiredFromResponse, payToFromRequirements, pickRequirements } from "./payto.js";
+import { maxValidityWindowRefusal, paymentRequiredFromResponse, payToFromRequirements, pickRequirements } from "./payto.js";
 import type {
   TwzrdGateConfig,
   X402PaymentRequiredBody,
@@ -60,6 +60,7 @@ export function withTwzrdGuard(
     blockDecisions: opts?.blockDecisions,
     failOpen: opts?.failOpen,
     gateOnCanSpend: opts?.gateOnCanSpend,
+    maxValidityWindowSeconds: opts?.maxValidityWindowSeconds,
     refuseUnevaluated: opts?.refuseUnevaluated,
     refuseUncappedWarn: opts?.refuseUncappedWarn,
     refuseWashFlagged: opts?.refuseWashFlagged,
@@ -103,6 +104,17 @@ export function withTwzrdGuard(
     // listed next to a clean one cannot be paid (0.11.2).
     if (offers.length > MAX_DISTINCT_OFFERS) {
       throw new Error(`[twzrd-guard] payment blocked: ${TOO_MANY_PAYMENT_OPTIONS} url=${url}`);
+    }
+    // firstRefusedOffer below skips `first`, and evaluate_x402_resource does not
+    // read the validity window, so the entry the payer prefers is checked here,
+    // before any intel call (0.29.0). The other entries are checked inside
+    // firstRefusedOffer with the same resolved cap.
+    if (offers.length > 0) {
+      const firstWindow = maxValidityWindowRefusal(first, config.maxValidityWindowSeconds);
+      if (firstWindow) {
+        const { payTo } = payToFromRequirements(first);
+        throw new Error(`[twzrd-guard] payment blocked: ${firstWindow} payTo=${payTo ?? "unknown"} url=${url}`);
+      }
     }
     const refusedOther = await firstRefusedOffer(offers, {
       config,

@@ -2,6 +2,51 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## Unreleased
+
+- Breaking: a payment requirement with no maxTimeoutSeconds, or with one that is zero, negative, or not a whole number, is now refused on every non-Solana network, before anything is signed. The default cap is 300 seconds (maxValidityWindowSeconds). Adapters that rebuild X402SelectedRequirements field by field must pass maxTimeoutSeconds through.
+- **Signed payment authorizations are capped at a 300 s validity window.** An `exact` (or
+  `upto`) offer's `maxTimeoutSeconds` sets `validBefore` on the signed authorization, so the
+  seller chose how long the signed payment stayed settleable; only Gateway batching offers were
+  capped before (8 days, 0.26.0 F4). A one-year window stays collectable long after the hourly
+  budget ledger stops counting its one-hour hold, so a seller could hoard approved signatures
+  and settle them outside the hour the budget counted them in. Every payer seat now refuses an
+  offer on any network that is not Solana whose window exceeds `maxValidityWindowSeconds`
+  (default 300), or whose `maxTimeoutSeconds` is missing, zero, negative, NaN, infinite or not
+  an integer, with `max_validity_window_refused`, before intel and before any signature:
+  `createGuardedX402Fetch` (its `maxValidityWindowSeconds` also reaches its TWZRD evaluator,
+  unless `twzrd.maxValidityWindowSeconds` sets one), `createBuyerFetch`, the official-client /
+  pay-kit / x402-solana
+  hooks, `safeFetch`, `wrapFetchWithTwzrdGate`, `withTwzrdGuard` (its first offer as well as
+  the others; the option is now passed to its resolved config), `createTwzrdPayingFetch` and
+  `createTwzrdPolicyFetch` (every offer, before the card lookup and before the policy runs, as a
+  `TwzrdWashAbortError`, so the refusal never reads as a dead origin and pays the fallback
+  route; both take `maxValidityWindowSeconds` and validate it at construction) and the MCP
+  `twzrdOnPaymentRequested` hook (via the resolved config). Solana is an exact, trimmed,
+  case-insensitive list (`solana`, `solana-devnet`, `solana-mainnet`, `solana-testnet`,
+  `solana-mainnet-beta`, `solana:mainnet`, `solana:devnet`, `devnet`, `testnet`,
+  `localnet`) plus `solana:` followed by one of three Solana network references, compared
+  case-sensitively: mainnet `5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, devnet
+  `EtWTRABZaYq6iMfeYKouRu166VU2xqa1` and testnet `4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z`. Only
+  those three Solana network references are exempt; everything else is capped, including x402
+  v1 EVM names (`polygon`, `avalanche`, ...), look-alikes such as `solana-evil` or
+  `solana:../x`, any other `solana:` reference (a full genesis hash, a reference one
+  character off or lower-cased, a base58 word such as `solana:attacker`), an empty string and
+  an offer with no network.
+  A Solana label outside the listed names (for example `solana:testnet`, `solana:localnet`, a
+  bare `mainnet-beta` or a bare genesis hash) is capped like any other network, so a Solana
+  offer under such a label needs a `maxTimeoutSeconds` within the cap. Gateway
+  batching keeps its 8-day rule, and Solana offers are not checked (x402-solana signs a
+  transfer, not a validity-window authorization). Callers that knowingly want longer windows
+  raise the option; a malformed window refuses whatever the option says. The shared check is
+  exported as `maxValidityWindowRefusal(requirements, maxSeconds)`, with
+  `resolveMaxValidityWindowSeconds`, `MAX_VALIDITY_WINDOW_REFUSED` and
+  `DEFAULT_MAX_VALIDITY_WINDOW_SECONDS`.
+- **Adapters must pass `maxTimeoutSeconds` through.** Code that builds an
+  `X402SelectedRequirements` field by field for `evaluateBeforePaymentCreation` or
+  `createTwzrdBeforePaymentHook` and drops `maxTimeoutSeconds` now refuses every non-Solana
+  offer. The APN prepare/approve example did; it now copies the field.
+
 ## 0.29.0 (2026-11-29)
 
 - **`createBuyerFetch` first-buyer opt-in.** A seller Intel has never evaluated

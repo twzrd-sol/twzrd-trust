@@ -1,5 +1,7 @@
 import type { ResolvedTwzrdGateConfig } from "./config.js";
 import {
+  DEFAULT_MAX_VALIDITY_WINDOW_SECONDS,
+  maxValidityWindowRefusal,
   offerObjects,
   priceUsdcFromAmountMicro,
   requirementAsset,
@@ -71,6 +73,13 @@ export async function firstRefusedOffer(
     if (opts.skip && sameOffer(offer, opts.skip)) continue;
     const f = resolveRequirementFields(offer);
     if (f.conflict) return { offer, payTo: f.payTo, reason: f.conflict };
+    // Same class as the conflict refusal: whatever entry the payer selects,
+    // a non-Solana offer whose signed authorization would outlive the
+    // validity-window cap refuses (Gateway batching and Solana are skipped
+    // inside the check).
+    const maxValidity = opts.config?.maxValidityWindowSeconds ?? DEFAULT_MAX_VALIDITY_WINDOW_SECONDS;
+    const timeoutRefusal = maxValidityWindowRefusal(offer, maxValidity);
+    if (timeoutRefusal) return { offer, payTo: f.payTo, reason: timeoutRefusal };
     const approval = await twzrdApprovePayment(
       {
         resourceUrl: (offer.resource as string | undefined) ?? opts.resourceUrl,

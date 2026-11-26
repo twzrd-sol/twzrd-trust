@@ -119,7 +119,7 @@ async function run() {
   // every distinct entry must pass. Seller lists [Base -> wash, Solana -> clean].
   {
     const accepts = [
-      { scheme: "exact", network: "eip155:8453", payTo: BASE_WASH, amount: "1000", asset: USDC_BASE },
+      { scheme: "exact", network: "eip155:8453", payTo: BASE_WASH, amount: "1000", asset: USDC_BASE, maxTimeoutSeconds: 60 },
       { scheme: "exact", network: MAINNET, payTo: SOL_CLEAN, amount: "1000", asset: USDC_SOL },
     ];
     const body402 = () => json({ x402Version: 2, accepts, resource: { url: "https://s/x" } }, 402);
@@ -172,7 +172,7 @@ async function run() {
   {
     const req = (amount: string, asset?: string) => ({
       resource: "https://w/x",
-      accepts: [{ network: "eip155:8453", payTo: BASE_SELLER, amount, ...(asset ? { asset } : {}) }],
+      accepts: [{ network: "eip155:8453", payTo: BASE_SELLER, amount, maxTimeoutSeconds: 60, ...(asset ? { asset } : {}) }],
     });
     const cfFetch = (card: Record<string, unknown>) =>
       (async () => json({ readiness_card: card })) as unknown as typeof fetch;

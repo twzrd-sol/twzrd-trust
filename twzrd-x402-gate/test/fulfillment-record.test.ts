@@ -230,7 +230,8 @@ async function main() {
     };
     client.register(BASE, scheme);
     const { onRecord, record } = nextRecord();
-    const guarded = createGuardedX402Fetch({ client, fetch: transport, twzrd: { disabled: true }, onFulfillment: onRecord });
+    // The requirement signs a 600 s window, over the 300 s default cap (0.29.0).
+    const guarded = createGuardedX402Fetch({ client, fetch: transport, twzrd: { disabled: true }, onFulfillment: onRecord, maxValidityWindowSeconds: 600 });
     const resp = await guarded(RESOURCE, {
       method: "POST",
       headers: { "content-type": "application/json" },

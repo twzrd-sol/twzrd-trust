@@ -194,6 +194,7 @@ async function run() {
           accepts: [
             {
               network: "eip155:8453",
+              maxTimeoutSeconds: 60,
               payTo: "0x3803A19280DeeFe533D177C4A169412BD341101b",
               amount: "1000",
             },
@@ -239,6 +240,7 @@ async function run() {
           accepts: [
             {
               network: "eip155:8453",
+              maxTimeoutSeconds: 60,
               payTo: "0x3803A19280DeeFe533D177C4A169412BD341101b",
               amount: "1000",
             },
@@ -265,6 +267,7 @@ async function run() {
           accepts: [
             {
               network: "eip155:8453",
+              maxTimeoutSeconds: 60,
               payTo: "0x3803A19280DeeFe533D177C4A169412BD341101b",
               amount: "1000",
             },
@@ -322,6 +325,7 @@ async function run() {
               accepts: [
                 {
                   network: "eip155:8453",
+                  maxTimeoutSeconds: 60,
                   payTo: "0x3803A19280DeeFe533D177C4A169412BD341101b",
                   amount: "1000",
                 },

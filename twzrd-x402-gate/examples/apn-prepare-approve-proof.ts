@@ -224,6 +224,8 @@ export function selectedRequirementsFromOffer(op: SelectedPrepareOffer): X402Sel
     amount: op.amountAtomic,
     resource: op.requirements.resource,
     scheme: op.requirements.scheme,
+    // The evaluator refuses an offer whose validity window it cannot read (0.29.0).
+    maxTimeoutSeconds: op.requirements.maxTimeoutSeconds,
   };
 }
 

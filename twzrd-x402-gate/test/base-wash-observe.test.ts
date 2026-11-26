@@ -243,6 +243,7 @@ async function run() {
       selectedRequirements: {
         payTo: WASH_PAYTO,
         network: "base",
+        maxTimeoutSeconds: 60,
         maxAmountRequired: "50000",
         resource: "https://merchant.example/base-wash",
         scheme: "exact",
@@ -276,6 +277,7 @@ async function run() {
       selectedRequirements: {
         payTo: CLEAN_PAYTO,
         network: "eip155:8453",
+        maxTimeoutSeconds: 60,
         maxAmountRequired: "1000",
         resource: "https://merchant.example/base-clean",
       },
@@ -294,6 +296,7 @@ async function run() {
       {
         payTo: WASH_PAYTO,
         network: "base",
+        maxTimeoutSeconds: 60,
         amount: "1000",
       },
       {

@@ -20,7 +20,7 @@ const merchant402: typeof fetch = (async () =>
   new Response(
     JSON.stringify({
       x402Version: 1,
-      accepts: [{ payTo: "MERCHANT_WALLET", maxAmountRequired: "3000", resource: "https://merchant/paid" }],
+      accepts: [{ payTo: "MERCHANT_WALLET", maxAmountRequired: "3000", maxTimeoutSeconds: 60, resource: "https://merchant/paid" }],
     }),
     { status: 402, headers: { "content-type": "application/json" } },
   )) as unknown as typeof fetch;

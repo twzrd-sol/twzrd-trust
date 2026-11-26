@@ -12,7 +12,7 @@ import {
   refuseRecoveredPayments,
   type ApprovedRequirement,
 } from "./payment-binding.js";
-import { isUsdcRequirement, resolveRequirementFields } from "./payto.js";
+import { maxValidityWindowRefusal, isUsdcRequirement, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
 import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
 import type { SpendLedger } from "./policy-runtime.js";
 import { DEFAULT_SPEND_LEDGER_FILE, sharedFileSpendLedger } from "./spend-ledger-file.js";
@@ -43,6 +43,15 @@ export type BuyerFetchOptions = {
   allowedRecipients: readonly string[];
   /** Optional cumulative USDC ceiling over the preceding hour. */
   hourlyBudgetCap?: string;
+  /**
+   * Longest a signed payment authorization may stay settleable, in seconds
+   * (default 300). An `exact`/`upto` offer on any network that is not Solana
+   * asking for more — or with a missing, zero, negative, NaN, infinite or
+   * non-integer `maxTimeoutSeconds` — refuses with
+   * `max_validity_window_refused` before signing. Gateway batching keeps its
+   * own 8-day rule; Solana offers are not checked.
+   */
+  maxValidityWindowSeconds?: number;
   /** Defaults to .twzrd/decisions.jsonl. One process must own each file. */
   decisionFile?: string;
   /**
@@ -200,6 +209,7 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     throw new TypeError("expectedAmount must not exceed maxPricePerCall");
   }
   const hourly = options.hourlyBudgetCap === undefined ? undefined : limit(options.hourlyBudgetCap, "hourlyBudgetCap");
+  const maxValidity = resolveMaxValidityWindowSeconds(options.maxValidityWindowSeconds);
   if (!Array.isArray(options.allowedRecipients) || options.allowedRecipients.some(v => typeof v !== "string" || !v.trim())) {
     throw new TypeError("allowedRecipients must be an explicit array of recipient addresses");
   }
@@ -274,6 +284,8 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     attempt.input = { resource: attempt.resource, pay_to: fields.payTo,
       network: selected.network, amount_micro: fields.amount };
     if (fields.conflict) return refuse(attempt, fields.conflict);
+    const timeoutRefusal = maxValidityWindowRefusal(selected, maxValidity);
+    if (timeoutRefusal) return refuse(attempt, timeoutRefusal);
     if (!fields.payTo) return refuse(attempt, "recipient_missing");
     if (!recipients.has(recipientKey(fields.payTo))) return refuse(attempt, "unauthorized_recipient");
     if (!isUsdcRequirement(selected)) return refuse(attempt, "unsupported_or_non_usdc_asset");

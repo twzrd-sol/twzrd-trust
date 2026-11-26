@@ -32,9 +32,18 @@ export function canonicalEvmNetwork(n: string): string | undefined {
   return undefined;
 }
 
-const SOLANA_MAINNET_GENESIS = "5eykt4usfv8p8njdtrepy1vzqkqzkvdp";
-const SOLANA_DEVNET_GENESIS = "etwtrabzayq6imfeykouru166vu2xqa1";
-const SOLANA_TESTNET_GENESIS = "4uhcvjyu9pjkvqys88urdiswhxscky3z";
+/**
+ * CAIP-2 Solana network references (the genesis hash cut to 32 characters),
+ * in their canonical case. Base58 is case-sensitive, so compare these exactly.
+ */
+export const SOLANA_MAINNET_REFERENCE = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+export const SOLANA_DEVNET_REFERENCE = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+export const SOLANA_TESTNET_REFERENCE = "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z";
+
+// solanaCluster matches substrings of a lower-cased network string.
+const SOLANA_MAINNET_GENESIS = SOLANA_MAINNET_REFERENCE.toLowerCase();
+const SOLANA_DEVNET_GENESIS = SOLANA_DEVNET_REFERENCE.toLowerCase();
+const SOLANA_TESTNET_GENESIS = SOLANA_TESTNET_REFERENCE.toLowerCase();
 
 export type SolanaCluster = "mainnet" | "devnet" | "testnet";
 

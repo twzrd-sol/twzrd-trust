@@ -34,6 +34,7 @@ import {
   classifyNetwork,
 } from "./network.js";
 import {
+  maxValidityWindowRefusal,
   offerObjects,
   payToFromRequirements,
   pickRequirements,
@@ -51,6 +52,15 @@ export type SafeFetchOptions = {
   headers?: string[];
   /** Prefer payment network for AgentCash (e.g. solana) */
   paymentNetwork?: string;
+  /**
+   * Longest a signed payment authorization may stay settleable, in seconds
+   * (default 300). An `exact`/`upto` offer on any network that is not Solana
+   * asking for more — or with a missing, zero, negative, NaN, infinite or
+   * non-integer `maxTimeoutSeconds` — blocks with
+   * `max_validity_window_refused` before the payer is invoked. Gateway
+   * batching keeps its own 8-day rule; Solana offers are not checked.
+   */
+  maxValidityWindowSeconds?: number;
   gateOnCanSpend?: boolean;
   unsupportedNetworkMode?: "observe" | "strict";
   failOpen?: boolean;
@@ -411,8 +421,31 @@ export async function safeFetch(opts: SafeFetchOptions): Promise<SafeFetchResult
     refuseUnevaluated: opts.refuseUnevaluated,
     unscoredMaxUsdc: opts.unscoredMaxUsdc,
     preflightMinScore: opts.preflightMinScore,
+    maxValidityWindowSeconds: opts.maxValidityWindowSeconds,
     fetch: fetchFn,
   });
+
+  // A non-Solana offer that would keep the signed authorization settleable
+  // past the payer's cap blocks before intel and before the payer is invoked.
+  const maxValidityRefusal = maxValidityWindowRefusal(first, cfg.maxValidityWindowSeconds);
+  if (maxValidityRefusal) {
+    emit(opts, eventOrder, maxValidityRefusal);
+    return {
+      ok: false,
+      phase: "blocked",
+      initialStatus: 402,
+      payTo,
+      network,
+      amountMicro,
+      priceUsdc,
+      eventOrder,
+      error: maxValidityRefusal,
+      requirementScored,
+      requirementScoredMatchesRequirementSigned: false,
+      targetRequestCount: 1,
+      cliSecurityClassification: "advisory_precheck",
+    };
+  }
 
   emit(opts, eventOrder, "twzrd_preflight_start", {
     payTo,

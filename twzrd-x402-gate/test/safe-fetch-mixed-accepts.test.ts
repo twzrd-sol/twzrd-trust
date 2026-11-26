@@ -21,7 +21,7 @@ const BAD_EVM = "0xBAd0000000000000000000000000000000000Bad";
 
 const solEntry = { scheme: "exact", network: SOL, payTo: SOL_SELLER, amount: "10000", asset: SOL_USDC };
 const baseEntry = (payTo: string, amount = "10000") =>
-  ({ scheme: "exact", network: "eip155:8453", payTo, amount, asset: BASE_USDC });
+  ({ scheme: "exact", network: "eip155:8453", payTo, amount, asset: BASE_USDC, maxTimeoutSeconds: 60 });
 
 type PayerArgs = Parameters<NonNullable<SafeFetchOptions["runPayer"]>>[0];
 

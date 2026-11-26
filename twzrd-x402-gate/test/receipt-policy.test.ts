@@ -378,6 +378,7 @@ async function main() {
         network: "eip155:137",
         payTo: BASE_PAYTO,
         amount: "3000000",
+        maxTimeoutSeconds: 60,
         asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
         resource: "https://merchant.example/paid",
       }],

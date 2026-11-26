@@ -1,4 +1,10 @@
-import { solanaCluster, type SolanaCluster } from "./network.js";
+import {
+  SOLANA_DEVNET_REFERENCE,
+  SOLANA_MAINNET_REFERENCE,
+  SOLANA_TESTNET_REFERENCE,
+  solanaCluster,
+  type SolanaCluster,
+} from "./network.js";
 import type { X402PaymentRequiredBody, X402PaymentRequirements } from "./types.js";
 import { base64ToUtf8Strict } from "./strict-base64.js";
 
@@ -126,6 +132,13 @@ const GATEWAY_BATCHING_VERSIONS: ReadonlySet<string> = new Set(["1", "2"]);
 /** Longest maxTimeoutSeconds a Gateway batching offer may ask for: 8 days. */
 export const GATEWAY_MAX_TIMEOUT_SECONDS = 8 * 24 * 60 * 60;
 
+/** True for a Circle Gateway batching offer (`extra.name` exactly "GatewayWalletBatched"). */
+function isGatewayBatch(req: Record<string, unknown>): boolean {
+  const extra = req.extra;
+  if (extra === null || typeof extra !== "object" || Array.isArray(extra)) return false;
+  return (extra as Record<string, unknown>).name === "GatewayWalletBatched";
+}
+
 /**
  * Why a Circle Gateway batching offer is refused, or undefined when it is not
  * one or passes. Detection matches Circle's client (`extra.name` exactly
@@ -139,10 +152,8 @@ export function gatewayBatchRefusal(req: unknown):
   | undefined {
   if (req === null || typeof req !== "object") return undefined;
   const r = req as Record<string, unknown>;
-  const extra = r.extra;
-  if (extra === null || typeof extra !== "object" || Array.isArray(extra)) return undefined;
-  const x = extra as Record<string, unknown>;
-  if (x.name !== "GatewayWalletBatched") return undefined;
+  if (!isGatewayBatch(r)) return undefined;
+  const x = r.extra as Record<string, unknown>;
   const vc = x.verifyingContract;
   if (typeof vc !== "string" || !GATEWAY_WALLET_CONTRACTS.has(vc.trim().toLowerCase())) {
     return GATEWAY_CONTRACT_REFUSED;
@@ -157,6 +168,110 @@ export function gatewayBatchRefusal(req: unknown):
       return GATEWAY_TIMEOUT_REFUSED;
     }
   }
+  return undefined;
+}
+
+/**
+ * The cap on how long a signed authorization may stay settleable, in seconds.
+ * The x402 EVM exact client signs `validBefore = now + maxTimeoutSeconds`
+ * (Permit2 `upto` on EVM signs a deadline the same way), so the seller sets
+ * how long the signed payment stays collectable. The buyer's budget ledger
+ * only counts a signed hold for its one-hour window (HOUR_MS): an
+ * authorization that outlives the window can be settled after the budget
+ * freed it, so actual wallet outflow per hour is no longer bounded by the
+ * hourly cap. Capping the validity window at 300 s (below the hour the hold
+ * counts for) keeps every signed authorization inside its budget window.
+ * A caller that knowingly wants longer windows raises `maxValidityWindowSeconds`.
+ */
+export const DEFAULT_MAX_VALIDITY_WINDOW_SECONDS = 300;
+
+/**
+ * An `exact`/`upto` offer on any network that is not Solana whose
+ * `maxTimeoutSeconds` is above the payer's validity-window cap, or is
+ * missing, zero, negative, NaN, infinite or not an integer (0.29.0). Refused
+ * before intel and before any signature, on every payer seat that reads the
+ * selected requirement. Gateway batching offers keep their own 8-day rule
+ * (`gatewayBatchRefusal`), and Solana offers are not checked: x402-solana
+ * signs a transfer, not a validity-window authorization.
+ */
+export const MAX_VALIDITY_WINDOW_REFUSED = "max_validity_window_refused";
+
+/**
+ * Network labels the validity-window cap treats as Solana, matched exactly
+ * after trimming and lower-casing. Deliberately not `solanaCluster`, which
+ * matches substrings (`raw.includes("solana")`): a look-alike such as
+ * `solana-evil` must stay capped.
+ */
+const SOLANA_WINDOW_EXEMPT_LABELS: ReadonlySet<string> = new Set([
+  "solana",
+  "solana-devnet",
+  "solana-mainnet",
+  "solana-testnet",
+  "solana-mainnet-beta",
+  "solana:mainnet",
+  "solana:devnet",
+  "devnet",
+  "testnet",
+  "localnet",
+]);
+
+/**
+ * The only CAIP-2 references exempt after `solana:`: mainnet, devnet and
+ * testnet, compared exactly (base58 is case-sensitive). Any other reference
+ * is capped, including a full genesis hash, a reference one character off, a
+ * lower-cased one, or a base58 word such as `attacker`.
+ */
+const SOLANA_WINDOW_EXEMPT_REFERENCES: ReadonlySet<string> = new Set([
+  SOLANA_MAINNET_REFERENCE,
+  SOLANA_DEVNET_REFERENCE,
+  SOLANA_TESTNET_REFERENCE,
+]);
+
+/**
+ * True only for a Solana network: a label in `SOLANA_WINDOW_EXEMPT_LABELS`,
+ * or `solana:` (any case) followed by one of `SOLANA_WINDOW_EXEMPT_REFERENCES`. The cap applies to
+ * every other network (an allowlist of EVM names missed v1 names such as
+ * `polygon` or `avalanche`); a missing, empty or non-string network is
+ * capped too.
+ */
+function isSolanaNetwork(network: unknown): boolean {
+  if (typeof network !== "string") return false;
+  const trimmed = network.trim();
+  const lower = trimmed.toLowerCase();
+  if (SOLANA_WINDOW_EXEMPT_LABELS.has(lower)) return true;
+  // The reference is checked on the original case: base58 is case-sensitive.
+  return lower.startsWith("solana:") && SOLANA_WINDOW_EXEMPT_REFERENCES.has(trimmed.slice("solana:".length));
+}
+
+/** Longest a validity window the caller may ask for, resolving the seat option. */
+export function resolveMaxValidityWindowSeconds(value: unknown): number {
+  if (value === undefined) return DEFAULT_MAX_VALIDITY_WINDOW_SECONDS;
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    throw new TypeError("maxValidityWindowSeconds must be a positive integer number of seconds");
+  }
+  return value;
+}
+
+/**
+ * Why an exact/upto offer's `maxTimeoutSeconds` is refused, or undefined
+ * when the requirement is on Solana, is Gateway batching, or the field is a
+ * positive integer within `maxSeconds`. A missing scheme is read as `exact`
+ * (fail closed, as the splits detector does on SVM); a scheme the payment
+ * clients do not register is left to them to refuse.
+ */
+export function maxValidityWindowRefusal(
+  req: unknown,
+  maxSeconds: number,
+): typeof MAX_VALIDITY_WINDOW_REFUSED | undefined {
+  if (req === null || typeof req !== "object") return undefined;
+  const r = req as Record<string, unknown>;
+  if (isGatewayBatch(r)) return undefined; // its own 8-day rule applies
+  if (isSolanaNetwork(r.network)) return undefined;
+  if (schemeName(r) !== undefined && schemeName(r) !== "exact" && schemeName(r) !== "upto") return undefined;
+  const t = r.maxTimeoutSeconds;
+  // Number.isInteger is false for NaN and ±Infinity; a zero window cannot be signed.
+  if (typeof t !== "number" || !Number.isInteger(t) || t <= 0) return MAX_VALIDITY_WINDOW_REFUSED;
+  if (t > maxSeconds) return MAX_VALIDITY_WINDOW_REFUSED;
   return undefined;
 }
 /**

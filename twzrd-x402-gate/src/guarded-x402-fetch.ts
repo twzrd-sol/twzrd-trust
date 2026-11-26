@@ -15,7 +15,7 @@ import {
   requestHeadersOf,
   type ApprovedRequirement,
 } from "./payment-binding.js";
-import { isUsdcRequirement, resolveRequirementFields } from "./payto.js";
+import { maxValidityWindowRefusal, isUsdcRequirement, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
 import {
   createTwzrdPayKitBeforePaymentHook,
   type BeforePaymentCreationContext,
@@ -44,6 +44,16 @@ export type GuardedX402FetchOptions = {
   budgetScope?: string;
   /** If provided, only these payTo values are allowed. An empty list denies all. */
   allowedRecipients?: readonly string[];
+  /**
+   * Longest a signed payment authorization may stay settleable, in seconds
+   * (default 300). An `exact`/`upto` offer on any network that is not Solana
+   * asking for more — or with a missing, zero, negative, NaN, infinite or
+   * non-integer `maxTimeoutSeconds` — refuses with
+   * `max_validity_window_refused` before signing. Gateway batching keeps its
+   * own 8-day rule; Solana offers are not checked. Also passed to the TWZRD
+   * evaluator unless `twzrd.maxValidityWindowSeconds` is set.
+   */
+  maxValidityWindowSeconds?: number;
   /** Options passed to the existing TWZRD x402 pre-sign evaluator. */
   twzrd?: Omit<InstallX402ClientHookOptions, "x402Fetch"> & { disabled?: boolean };
   /** Injectable clock for deterministic host-side integrations. */
@@ -330,6 +340,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
   const recipients = options.allowedRecipients;
   const transport = options.fetch ?? globalThis.fetch.bind(globalThis);
   const now = options.now ?? Date.now;
+  const maxValidity = resolveMaxValidityWindowSeconds(options.maxValidityWindowSeconds);
   const outcome = options.outcomeLedger
     ? createOutcomeLedgerX402Binding(
         "begin" in options.outcomeLedger
@@ -390,6 +401,10 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
   const fetchImpl = outcome ? outcome.wrapTransport(bound) : bound;
   const twzrdHook = createTwzrdPayKitBeforePaymentHook({
     ...options.twzrd,
+    // The evaluator checks the validity window too. Without this a raised
+    // top-level cap was still refused at the evaluator's default (300 s); an
+    // explicit twzrd.maxValidityWindowSeconds still wins for the evaluator.
+    maxValidityWindowSeconds: options.twzrd?.maxValidityWindowSeconds ?? maxValidity,
     onApproval(approval) {
       const supplied = options.twzrd?.onApproval;
       try { supplied?.(approval); } catch { /* observer */ }
@@ -420,6 +435,8 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
     const selected = context.selectedRequirements ?? context.requirements ?? {};
     const fields = resolveRequirementFields(selected);
     if (fields.conflict) return abort(fields.conflict);
+    const timeoutRefusal = maxValidityWindowRefusal(selected, maxValidity);
+    if (timeoutRefusal) return abort(timeoutRefusal);
 
     const payTo = fields.payTo;
     if (recipients !== undefined) {

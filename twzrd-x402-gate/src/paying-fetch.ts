@@ -5,7 +5,13 @@ import { wrapFetchEchoTwzrdAttempt, wrapX402ClientEchoAttempt } from "./attempt-
 import { twzrdSentinelRefusal } from "./binding-plane.js";
 import { resolveConfig } from "./config.js";
 import { captureDeliveryObservation } from "./delivery-capture.js";
-import { paymentRequiredFromResponse, pickRequirements, payToFromRequirements } from "./payto.js";
+import {
+  maxValidityWindowRefusal,
+  paymentRequiredFromResponse,
+  pickRequirements,
+  payToFromRequirements,
+  resolveMaxValidityWindowSeconds,
+} from "./payto.js";
 import { wrapFetchRememberInvoice } from "./resource-bind.js";
 import {
   evaluateWashOnlyBeforePayment,
@@ -82,6 +88,15 @@ export type CreateTwzrdPayingFetchInput = WashDefaultOptions & {
   routeUrl?: string;
   /** Default true. Kill switch: false or TWZRD_DELIVERY_CAPTURE=0. */
   deliveryCapture?: boolean;
+  /**
+   * Longest a signed payment authorization may stay settleable, in seconds
+   * (default 300, 0.29.0). An `exact`/`upto` offer on any network that is
+   * not Solana asking for more, or with a missing, zero, negative, NaN,
+   * infinite or non-integer `maxTimeoutSeconds`, aborts with
+   * `max_validity_window_refused` before any card lookup and before the 402
+   * is handed to the payer. Validated at construction.
+   */
+  maxValidityWindowSeconds?: number;
 };
 
 function fwd(h?: NonNullable<Parameters<typeof fetch>[1]>["headers"], extra?: Record<string, unknown>): Record<string, string> {
@@ -167,6 +182,8 @@ function fallbackConfig(opts: CreateTwzrdPayingFetchInput): FallbackConfig | und
 
 export function createTwzrdPayingFetch(opts: CreateTwzrdPayingFetchInput): typeof fetch {
   const fallback = fallbackConfig(opts);
+  // The same resolver resolveConfig uses, so a bad value throws here, not mid-payment.
+  const maxValidity = resolveMaxValidityWindowSeconds(opts.maxValidityWindowSeconds);
   const inner = opts.rawFetch ?? globalThis.fetch.bind(globalThis);
   const raw = wrapFetchRememberInvoice(wrapFetchEchoTwzrdAttempt(inner));
   const peek = opts.peekFetch ?? inner;
@@ -217,6 +234,14 @@ export function createTwzrdPayingFetch(opts: CreateTwzrdPayingFetchInput): typeo
     const offers = distinctOffers(accepts);
     if (offers.length === 0) throw new TwzrdWashAbortError("twzrd_unidentifiable_payment_recipient");
     if (offers.length > MAX_DISTINCT_OFFERS) throw new TwzrdWashAbortError(TOO_MANY_PAYMENT_OPTIONS);
+    // Every entry the payer could take must keep its signed authorization
+    // inside the validity-window cap (0.29.0), before any card lookup. A wash
+    // abort, so the caller never reads the refusal as a dead origin and pays
+    // its fallback route instead.
+    for (const offer of offers) {
+      const windowRefusal = maxValidityWindowRefusal(offer, maxValidity);
+      if (windowRefusal) throw new TwzrdWashAbortError(windowRefusal);
+    }
     for (const offer of offers) {
       if (!payToFromRequirements(offer).payTo) throw new TwzrdWashAbortError("twzrd_unidentifiable_payment_recipient");
       const decision = await evaluateWashOnlyBeforePayment(
