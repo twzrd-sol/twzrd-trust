@@ -1575,6 +1575,30 @@ A payment is **blocked** when:
 
 An approval here carries `unevaluated: true` and `score: null`, never a trust score. The free wash check still runs after it, so a wash-flagged unevaluated seller does not sign. `refuseUnevaluated` on (the 0.13.0 default, as in 0.9.9–0.9.16; `TWZRD_REFUSE_UNEVALUATED=0` turns it off): `null_reason: unknown_subject` returns reason `twzrd_unevaluated_subject_unknown_subject` and nothing unevaluated signs.
 
+**Buying from a seller intel has not evaluated yet.** A new seller starts as `unknown_subject` and stays there until independent buyers have paid it, so a buyer that wants to be one of the first has to opt in. Two defaults stand in the way, and both must be turned off:
+
+| Default | Refusal | Opt-out |
+|---|---|---|
+| `refuseUnevaluated` | `twzrd_unevaluated_subject_unknown_subject` | `refuseUnevaluated: false` or `TWZRD_REFUSE_UNEVALUATED=0` |
+| `refuseWashUnknown` (a new seller's card has `wash_flagged: null`) | `twzrd_wash_unknown` | `refuseWashUnknown: false` or `TWZRD_REFUSE_WASH_UNKNOWN=0` |
+
+`createBuyerFetch` pins both on and reads neither variable, so it cannot pay a never-evaluated seller. Use the client hook with `paymentControl`, and set your own caps beside the opt-outs, because the opt-outs remove the two checks that would otherwise stop a seller nobody has vetted:
+
+```typescript
+import { installTwzrdX402ClientHook, createLocalDecisionSigner, createFileSpendLedger } from "twzrd-x402-gate";
+
+// TWZRD_REFUSE_UNEVALUATED=0 and TWZRD_REFUSE_WASH_UNKNOWN=0 in this process's environment.
+installTwzrdX402ClientHook(client, {
+  paymentControl: {
+    signer: createLocalDecisionSigner(),
+    policy: { maxAmountUsd: "0.10", dailyCeilingUsd: "1.00" }, // per call, per day
+    ledger: createFileSpendLedger(".twzrd/first-buyer-spend.jsonl"),
+  },
+});
+```
+
+What still refuses with both opt-outs set: a price above the card's `recommended_cap_usdc` (at most $0.10 for a never-evaluated seller), a card with no finite cap, an unknown price, `wash_flagged: true`, a card outage, and anything over your own `policy` caps. An approval carries `unevaluated: true` and `score: null`. Scope the opt-outs to the process that makes these purchases; do not set them for an agent's whole environment.
+
 A price above `recommended_cap_usdc` returns a reason that starts with `twzrd_over_recommended_cap_`. A direct `createTwzrdBeforePaymentHook` abort of a block card returns reason `twzrd_decision_block`. That reason string is not `block` and is not `twzrd_fail_closed`. A missing `payTo` returns reason `twzrd_unidentifiable_payment_recipient` from `twzrdApprovePayment`. That reason is not `twzrd_missing_payTo`. When the buyer preflight fetch throws and `TWZRD_FAIL_OPEN` is unset, `twzrdApprovePayment` returns reason `twzrd_fail_closed`. That reason is not `twzrd_preflight_fetch_error`.
 
 An evaluated `warn` (no `null_reason`, score present) is allowed unless overridden. When the buyer preflight fetch throws and `TWZRD_FAIL_OPEN` is unset, `twzrdApprovePayment` returns `approved: false` with reason `twzrd_fail_closed` and the wallet does not sign. An omitted `failOpen` on `createTwzrdSettleGuard` is a different default: a thrown screen returns without abort. 0.13.0 is not uniformly fail-closed: `createBuyerFetch` refuses that outage and does not read `TWZRD_FAIL_OPEN`, the other buyer entry points honor the env, and `createTwzrdSettleGuard` stays fail-open when `failOpen` is omitted.
