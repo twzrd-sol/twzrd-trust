@@ -54,6 +54,20 @@ export type BuyerFetchOptions = {
   buyerWallet?: string;
   /** Proceed on a bounded Intel warn. Defaults to true; "block" always refuses. */
   allowWarn?: boolean;
+  /**
+   * First-buyer opt-in: pay a seller Intel has never evaluated. Both
+   * `refuseUnevaluated` and `refuseWashUnknown` must be the literal `false`,
+   * together, and `hourlyBudgetCap` must be set, or construction throws. No
+   * environment variable turns either off. With the opt-in, a never-evaluated
+   * seller signs only at or under its card's `recommended_cap_usdc` and the
+   * local caps; `wash_flagged: true`, a `block` decision, a card with no
+   * finite cap, and a preflight or merchant-card outage still refuse. An
+   * evaluated seller is unaffected: without a full wash answer it still
+   * refuses with `twzrd_wash_unknown`.
+   */
+  refuseUnevaluated?: boolean;
+  /** See `refuseUnevaluated`: the two are set to `false` together or not at all. */
+  refuseWashUnknown?: boolean;
   /** Shared budget scope within the spend ledger. Default: default. */
   budgetScope?: string;
   /** Raw HTTP transport, never an already-paying fetch. */
@@ -143,6 +157,22 @@ function paymentResponseOf(response: Response): { success: boolean; transaction?
   } catch { return null; }
 }
 
+/** True when the caller opted in to paying never-evaluated sellers. Throws on a partial or uncapped opt-in. */
+function firstBuyerOptIn(options: BuyerFetchOptions, hourly: bigint | undefined): boolean {
+  const off = (["refuseUnevaluated", "refuseWashUnknown"] as const).map(name => {
+    const value: unknown = options[name];
+    if (value !== undefined && typeof value !== "boolean") throw new TypeError(`${name} must be a boolean`);
+    return value === false;
+  });
+  if (off[0] !== off[1]) {
+    throw new TypeError("refuseUnevaluated: false and refuseWashUnknown: false must be set together");
+  }
+  if (off[0] && hourly === undefined) {
+    throw new TypeError("refuseUnevaluated: false requires hourlyBudgetCap");
+  }
+  return off[0];
+}
+
 function recipientKey(value: string): string {
   return value.startsWith("0x") ? value.toLowerCase() : value;
 }
@@ -173,6 +203,7 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
   if (!Array.isArray(options.allowedRecipients) || options.allowedRecipients.some(v => typeof v !== "string" || !v.trim())) {
     throw new TypeError("allowedRecipients must be an explicit array of recipient addresses");
   }
+  const firstBuyer = firstBuyerOptIn(options, hourly);
   const recipients = new Set(options.allowedRecipients.map(recipientKey));
   const decisionPath = resolve(options.decisionFile ?? ".twzrd/decisions.jsonl");
   const spendPath = resolve(options.spendLedgerFile ?? DEFAULT_SPEND_LEDGER_FILE);
@@ -203,6 +234,10 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
   });
   cfg.washMaxUsdc = null;
   cfg.attribution = undefined;
+  // First-buyer opt-in: the relaxed config is used only after the strict one
+  // refused the seller as never evaluated, so an evaluated seller without a
+  // wash answer stays refused.
+  const firstBuyerCfg = firstBuyer ? { ...cfg, refuseUnevaluated: false, refuseWashUnknown: false } : undefined;
 
   async function record(attempt: Attempt, outcome: DecisionLedgerRow["outcome"], reason: string): Promise<void> {
     try {
@@ -265,12 +300,18 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     attempt.reservationId = holdId;
     inFlight.set(scope, (inFlight.get(scope) ?? 0n) + micro);
     try {
-      const approval = await twzrdApprovePayment({
+      const request = {
         resourceUrl: attempt.resource, payTo: fields.payTo, chain: selected.network,
         asset: selected.asset, priceUsdc: Number(micro) / 1_000_000,
         buyerWallet: options.buyerWallet,
         agentIntent: "buyer_fetch",
-      }, cfg);
+      };
+      let approval = await twzrdApprovePayment(request, cfg);
+      if (!approval.approved && firstBuyerCfg && approval.reason.startsWith("twzrd_unevaluated_subject_")) {
+        approval = await twzrdApprovePayment(request, firstBuyerCfg);
+        // The second read must still be the never-evaluated seller the first one refused.
+        if (approval.approved && approval.unevaluated !== true) return refuse(attempt, "twzrd_wash_unknown");
+      }
       if (!approval.approved) return refuse(attempt, approval.reason.split(/[ (]/)[0]);
       const capUsdc = approval.card.maximum_recommended_spend_usdc ?? approval.card.recommended_cap_usdc;
       if (typeof capUsdc === "number" && Number.isFinite(capUsdc) && capUsdc >= 0) {

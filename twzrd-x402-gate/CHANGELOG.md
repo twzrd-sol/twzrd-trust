@@ -2,6 +2,23 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.29.0 (unreleased)
+
+- **`createBuyerFetch` first-buyer opt-in.** A seller Intel has never evaluated
+  (`null_reason: unknown_subject`) stays refused by default. A buyer that means to be one of
+  its first independent payers passes `refuseUnevaluated: false` and
+  `refuseWashUnknown: false` together, with `hourlyBudgetCap` set. Only the literal `false`
+  is accepted; one flag without the other, or no hourly cap, throws a `TypeError` at
+  construction. `TWZRD_REFUSE_UNEVALUATED` and `TWZRD_REFUSE_WASH_UNKNOWN` are still not read.
+  - With the opt-in, a never-evaluated seller signs at or under its card's
+    `recommended_cap_usdc` (at most $0.10 today), `maxPricePerCall` and the hourly cap. The
+    decision row is `warn` with `twzrd_unevaluated_within_cap_<price>_le_<cap>`.
+  - Still refused: `wash_flagged: true`, a `block` decision, a card with no finite cap, a
+    price above the card cap, a preflight outage and a merchant-card outage.
+  - The relaxation applies to a never-evaluated seller only. An evaluated seller without a
+    full wash answer still refuses with `twzrd_wash_unknown`.
+  - A never-evaluated seller costs one extra free preflight and merchant-card read.
+
 ## 0.28.1 (2026-11-24)
 
 Security patch on 0.28.0, which is deprecated on npm. 0.27.0 and earlier are not affected.
