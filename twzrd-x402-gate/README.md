@@ -33,6 +33,14 @@ wrapper:
   `guarded:<budgetScope>`. Until 0.28.0 `createGuardedX402Fetch` kept its hour in
   memory, and `createBuyerFetch` defaulted to `.twzrd/spend.jsonl`. See
   [Spend ledger file](#spend-ledger-file).
+- `createBuyerFetch` refuses a seller Intel has never evaluated
+  (`twzrd_unevaluated_subject_unknown_subject`). From 0.29.0 a first buyer can opt in
+  with `refuseUnevaluated: false` and `refuseWashUnknown: false`, set together, plus
+  `hourlyBudgetCap`; any other combination throws at construction and no environment
+  variable opens it. The seller then signs only at or under its card's
+  `recommended_cap_usdc` and your caps. `wash_flagged: true`, a `block` decision, a
+  card with no cap and an Intel outage still refuse, and an evaluated seller without a
+  full wash answer still refuses with `twzrd_wash_unknown`.
 - `createBuyerFetch` requires `maxPricePerCall` and `allowedRecipients`, and it
   sets `unsupportedNetworkMode: "strict"`. A network the scorer marks unscored
   is refused. That includes a name containing `devnet`, `testnet`, or

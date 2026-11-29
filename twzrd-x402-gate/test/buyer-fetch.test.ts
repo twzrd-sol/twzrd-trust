@@ -664,6 +664,8 @@ test("the opt-in still refuses a flagged, blocked, uncapped, over-cap, over-budg
     ["preflight down", { preflight: "down", merchantCard: { wash_flagged: null } }, /^twzrd_fail_closed/],
     ["preflight hang", { preflight: "hang", merchantCard: { wash_flagged: null } }, /^twzrd_/],
     ["merchant card down", { card: UNEVALUATED, merchantCard: "down" }, /^twzrd_card_unreachable_fail_closed/],
+    ["evaluated seller, no wash answer", { merchantCard: { wash_flagged: null } }, /^twzrd_wash_unknown$/],
+    ["evaluated seller, partial wash coverage", { merchantCard: { wash_flagged: false, wash_confidence: "partial" } }, /^twzrd_wash_unknown$/],
     ["hourly budget", { card: UNEVALUATED, merchantCard: { wash_flagged: null } }, /^hourly_budget_exceeded$/, { hourlyBudgetCap: "0.0005" }],
     ["per-call cap", { card: UNEVALUATED, merchantCard: { wash_flagged: null }, amount: "50001" }, /^price_cap_exceeded$/],
   ];

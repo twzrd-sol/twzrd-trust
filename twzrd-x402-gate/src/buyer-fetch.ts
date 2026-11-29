@@ -61,7 +61,9 @@ export type BuyerFetchOptions = {
    * environment variable turns either off. With the opt-in, a never-evaluated
    * seller signs only at or under its card's `recommended_cap_usdc` and the
    * local caps; `wash_flagged: true`, a `block` decision, a card with no
-   * finite cap, and a preflight or merchant-card outage still refuse.
+   * finite cap, and a preflight or merchant-card outage still refuse. An
+   * evaluated seller is unaffected: without a full wash answer it still
+   * refuses with `twzrd_wash_unknown`.
    */
   refuseUnevaluated?: boolean;
   /** See `refuseUnevaluated`: the two are set to `false` together or not at all. */
@@ -224,14 +226,18 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     blockDecisions: ["block"],
     preflightMinScore: 40,
     gateOnCanSpend: false,
-    refuseUnevaluated: !firstBuyer,
+    refuseUnevaluated: true,
     refuseUncappedWarn: true,
     refuseWashFlagged: true,
-    refuseWashUnknown: !firstBuyer,
+    refuseWashUnknown: true,
     unsupportedNetworkMode: "strict",
   });
   cfg.washMaxUsdc = null;
   cfg.attribution = undefined;
+  // First-buyer opt-in: the relaxed config is used only after the strict one
+  // refused the seller as never evaluated, so an evaluated seller without a
+  // wash answer stays refused.
+  const firstBuyerCfg = firstBuyer ? { ...cfg, refuseUnevaluated: false, refuseWashUnknown: false } : undefined;
 
   async function record(attempt: Attempt, outcome: DecisionLedgerRow["outcome"], reason: string): Promise<void> {
     try {
@@ -294,12 +300,18 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     attempt.reservationId = holdId;
     inFlight.set(scope, (inFlight.get(scope) ?? 0n) + micro);
     try {
-      const approval = await twzrdApprovePayment({
+      const request = {
         resourceUrl: attempt.resource, payTo: fields.payTo, chain: selected.network,
         asset: selected.asset, priceUsdc: Number(micro) / 1_000_000,
         buyerWallet: options.buyerWallet,
         agentIntent: "buyer_fetch",
-      }, cfg);
+      };
+      let approval = await twzrdApprovePayment(request, cfg);
+      if (!approval.approved && firstBuyerCfg && approval.reason.startsWith("twzrd_unevaluated_subject_")) {
+        approval = await twzrdApprovePayment(request, firstBuyerCfg);
+        // The second read must still be the never-evaluated seller the first one refused.
+        if (approval.approved && approval.unevaluated !== true) return refuse(attempt, "twzrd_wash_unknown");
+      }
       if (!approval.approved) return refuse(attempt, approval.reason.split(/[ (]/)[0]);
       const capUsdc = approval.card.maximum_recommended_spend_usdc ?? approval.card.recommended_cap_usdc;
       if (typeof capUsdc === "number" && Number.isFinite(capUsdc) && capUsdc >= 0) {
