@@ -2,7 +2,7 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
-## 0.29.0 (unreleased)
+## 0.29.0 (2026-11-29)
 
 - **`createBuyerFetch` first-buyer opt-in.** A seller Intel has never evaluated
   (`null_reason: unknown_subject`) stays refused by default. A buyer that means to be one of
