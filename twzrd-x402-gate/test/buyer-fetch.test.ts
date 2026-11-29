@@ -28,6 +28,9 @@ function setup(options: {
   coreDefaults?: boolean;
   paymentResponse?: Record<string, unknown>;
   paymentStatus?: number;
+  /** Fields merged over the readiness card; `undefined` removes one. */
+  card?: Record<string, unknown>;
+  merchantCard?: Record<string, unknown> | "down";
 } = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "twzrd-buyer-test-"));
   const state = { signs: 0, paid: 0, preflights: 0, preflightBodies: [] as Record<string, unknown>[], network: [] as string[] };
@@ -61,10 +64,14 @@ function setup(options: {
         decision: options.preflight ?? "allow", trust_score: 90, seller_wallet: SELLER,
         recommended_cap_usdc: options.recommendedCap ?? 1,
         ...(options.maximumRecommendedSpend === undefined ? {} : { maximum_recommended_spend_usdc: options.maximumRecommendedSpend }),
+        ...options.card,
       };
       return Response.json({ readiness_card: card });
     }
-    if (request.url.includes("/v1/intel/merchant_card/")) return Response.json({ wash_flagged: false, wash_confidence: "full" });
+    if (request.url.includes("/v1/intel/merchant_card/")) {
+      if (options.merchantCard === "down") return new Response("down", { status: 503 });
+      return Response.json(options.merchantCard ?? { wash_flagged: false, wash_confidence: "full" });
+    }
     if (request.url !== URL) throw new Error(`Unexpected request: ${request.url}`);
     if (request.headers.has("payment-signature")) {
       state.paid++;
@@ -593,4 +600,79 @@ test("a hung post-payment ledger write never holds the paid response", async () 
     ledger.flush = realFlush;
   }
   assert.ok((await h.flushed()).some(r => r.record_type === "x402_settlement"), "the queued row lands on the next flush");
+});
+
+// A seller Intel has never evaluated, as live Intel answers it (2026-11-29).
+const UNEVALUATED = { decision: "warn", trust_score: 45, score: null, null_reason: "unknown_subject",
+  can_spend: false, recommended_cap_usdc: 0.1 };
+const FIRST_BUYER = { refuseUnevaluated: false, refuseWashUnknown: false, hourlyBudgetCap: "0.01" } as const;
+const reasonOf = async (run: Promise<Response>): Promise<string> => {
+  try { await run; } catch (error) { if (error instanceof BuyerFetchBlockedError) return error.reason; throw error; }
+  return "paid";
+};
+
+test("a never-evaluated seller does not sign by default, whatever the environment says", async () => {
+  const names = ["TWZRD_REFUSE_UNEVALUATED", "TWZRD_REFUSE_WASH_UNKNOWN"];
+  const old = names.map(name => process.env[name]);
+  try {
+    for (const env of [undefined, "0"]) {
+      names.forEach(name => { if (env === undefined) delete process.env[name]; else process.env[name] = env; });
+      const h = setup({ card: UNEVALUATED, merchantCard: { wash_flagged: null } });
+      assert.equal(await reasonOf(h.run()(URL)), "twzrd_unevaluated_subject_unknown_subject", String(env));
+      assert.equal(h.state.signs, 0);
+      // An evaluated seller with no wash answer stays refused too.
+      const w = setup({ merchantCard: { wash_flagged: null } });
+      assert.equal(await reasonOf(w.run()(URL)), "twzrd_wash_unknown", String(env));
+      assert.equal(w.state.signs, 0);
+    }
+  } finally {
+    names.forEach((name, i) => { if (old[i] === undefined) delete process.env[name]; else process.env[name] = old[i]; });
+  }
+});
+
+test("the first-buyer opt-in needs both flags as literal false and an hourly cap", () => {
+  const build = (extra: Record<string, unknown>) => () => createBuyerFetch({ ...setup().config, ...extra } as never);
+  assert.throws(build({ refuseUnevaluated: false, hourlyBudgetCap: "0.01" }), /must be set together/);
+  assert.throws(build({ refuseWashUnknown: false, hourlyBudgetCap: "0.01" }), /must be set together/);
+  assert.throws(build({ refuseUnevaluated: false, refuseWashUnknown: true, hourlyBudgetCap: "0.01" }), /must be set together/);
+  assert.throws(build({ refuseUnevaluated: false, refuseWashUnknown: false }), /requires hourlyBudgetCap/);
+  for (const value of [0, "false", null, "0"]) {
+    assert.throws(build({ refuseUnevaluated: value, refuseWashUnknown: value, hourlyBudgetCap: "0.01" }), /must be a boolean/);
+  }
+  assert.doesNotThrow(build({ refuseUnevaluated: true, refuseWashUnknown: true }));
+  assert.doesNotThrow(build({ ...FIRST_BUYER }));
+});
+
+test("with the opt-in a never-evaluated seller signs within its card cap and the row says unevaluated", async () => {
+  const h = setup({ card: UNEVALUATED, merchantCard: { wash_flagged: null } });
+  const response = await createBuyerFetch({ ...h.config, ...FIRST_BUYER })(URL);
+  assert.equal(response.status, 200);
+  assert.equal(h.state.signs, 1);
+  assert.equal(h.state.paid, 1);
+  const row = h.rows().at(-1);
+  assert.equal(row.outcome, "warn");
+  assert.match(row.reason_codes[0], /^twzrd_unevaluated_within_cap_0\.001_le_0\.1/);
+});
+
+test("the opt-in still refuses a flagged, blocked, uncapped, over-cap, over-budget or unreachable seller", async () => {
+  const cases: Array<[string, Parameters<typeof setup>[0], RegExp, Record<string, unknown>?]> = [
+    ["wash flagged", { card: UNEVALUATED, merchantCard: { wash_flagged: true, wash_confidence: "full" } }, /^twzrd_wash_flagged/],
+    ["decision block", { card: { ...UNEVALUATED, decision: "block" }, merchantCard: { wash_flagged: null } }, /^twzrd_/],
+    ["no cap", { card: { ...UNEVALUATED, recommended_cap_usdc: undefined }, merchantCard: { wash_flagged: null } }, /^twzrd_unevaluated_no_cap_unknown_subject$/],
+    ["null cap", { card: { ...UNEVALUATED, recommended_cap_usdc: null }, merchantCard: { wash_flagged: null } }, /^twzrd_unevaluated_no_cap_unknown_subject$/],
+    ["over card cap", { card: { ...UNEVALUATED, recommended_cap_usdc: 0.0005 }, merchantCard: { wash_flagged: null } }, /^twzrd_unevaluated_over_cap_/],
+    ["preflight down", { preflight: "down", merchantCard: { wash_flagged: null } }, /^twzrd_fail_closed/],
+    ["preflight hang", { preflight: "hang", merchantCard: { wash_flagged: null } }, /^twzrd_/],
+    ["merchant card down", { card: UNEVALUATED, merchantCard: "down" }, /^twzrd_card_unreachable_fail_closed/],
+    ["hourly budget", { card: UNEVALUATED, merchantCard: { wash_flagged: null } }, /^hourly_budget_exceeded$/, { hourlyBudgetCap: "0.0005" }],
+    ["per-call cap", { card: UNEVALUATED, merchantCard: { wash_flagged: null }, amount: "50001" }, /^price_cap_exceeded$/],
+  ];
+  for (const [name, options, reason, extra] of cases) {
+    const h = setup(options);
+    const got = await reasonOf(createBuyerFetch({ ...h.config, ...FIRST_BUYER, ...extra })(URL));
+    assert.match(got, reason, name);
+    assert.equal(h.state.signs, 0, name);
+    assert.equal(h.state.paid, 0, name);
+    assert.equal(h.rows().at(-1).outcome, "block", name);
+  }
 });

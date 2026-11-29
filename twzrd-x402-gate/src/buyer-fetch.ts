@@ -54,6 +54,18 @@ export type BuyerFetchOptions = {
   buyerWallet?: string;
   /** Proceed on a bounded Intel warn. Defaults to true; "block" always refuses. */
   allowWarn?: boolean;
+  /**
+   * First-buyer opt-in: pay a seller Intel has never evaluated. Both
+   * `refuseUnevaluated` and `refuseWashUnknown` must be the literal `false`,
+   * together, and `hourlyBudgetCap` must be set, or construction throws. No
+   * environment variable turns either off. With the opt-in, a never-evaluated
+   * seller signs only at or under its card's `recommended_cap_usdc` and the
+   * local caps; `wash_flagged: true`, a `block` decision, a card with no
+   * finite cap, and a preflight or merchant-card outage still refuse.
+   */
+  refuseUnevaluated?: boolean;
+  /** See `refuseUnevaluated`: the two are set to `false` together or not at all. */
+  refuseWashUnknown?: boolean;
   /** Shared budget scope within the spend ledger. Default: default. */
   budgetScope?: string;
   /** Raw HTTP transport, never an already-paying fetch. */
@@ -143,6 +155,22 @@ function paymentResponseOf(response: Response): { success: boolean; transaction?
   } catch { return null; }
 }
 
+/** True when the caller opted in to paying never-evaluated sellers. Throws on a partial or uncapped opt-in. */
+function firstBuyerOptIn(options: BuyerFetchOptions, hourly: bigint | undefined): boolean {
+  const off = (["refuseUnevaluated", "refuseWashUnknown"] as const).map(name => {
+    const value: unknown = options[name];
+    if (value !== undefined && typeof value !== "boolean") throw new TypeError(`${name} must be a boolean`);
+    return value === false;
+  });
+  if (off[0] !== off[1]) {
+    throw new TypeError("refuseUnevaluated: false and refuseWashUnknown: false must be set together");
+  }
+  if (off[0] && hourly === undefined) {
+    throw new TypeError("refuseUnevaluated: false requires hourlyBudgetCap");
+  }
+  return off[0];
+}
+
 function recipientKey(value: string): string {
   return value.startsWith("0x") ? value.toLowerCase() : value;
 }
@@ -173,6 +201,7 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
   if (!Array.isArray(options.allowedRecipients) || options.allowedRecipients.some(v => typeof v !== "string" || !v.trim())) {
     throw new TypeError("allowedRecipients must be an explicit array of recipient addresses");
   }
+  const firstBuyer = firstBuyerOptIn(options, hourly);
   const recipients = new Set(options.allowedRecipients.map(recipientKey));
   const decisionPath = resolve(options.decisionFile ?? ".twzrd/decisions.jsonl");
   const spendPath = resolve(options.spendLedgerFile ?? DEFAULT_SPEND_LEDGER_FILE);
@@ -195,10 +224,10 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     blockDecisions: ["block"],
     preflightMinScore: 40,
     gateOnCanSpend: false,
-    refuseUnevaluated: true,
+    refuseUnevaluated: !firstBuyer,
     refuseUncappedWarn: true,
     refuseWashFlagged: true,
-    refuseWashUnknown: true,
+    refuseWashUnknown: !firstBuyer,
     unsupportedNetworkMode: "strict",
   });
   cfg.washMaxUsdc = null;
