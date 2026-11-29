@@ -1582,7 +1582,7 @@ An approval here carries `unevaluated: true` and `score: null`, never a trust sc
 | `refuseUnevaluated` | `twzrd_unevaluated_subject_unknown_subject` | `refuseUnevaluated: false` or `TWZRD_REFUSE_UNEVALUATED=0` |
 | `refuseWashUnknown` (a new seller's card has `wash_flagged: null`) | `twzrd_wash_unknown` | `refuseWashUnknown: false` or `TWZRD_REFUSE_WASH_UNKNOWN=0` |
 
-`createBuyerFetch` pins both on and reads neither variable, so it cannot pay a never-evaluated seller. Use the client hook with `paymentControl`, and set your own caps beside the opt-outs, because the opt-outs remove the two checks that would otherwise stop a seller nobody has vetted:
+`createBuyerFetch` reads neither variable. Through 0.28.1 it pins both on and cannot pay a never-evaluated seller; from 0.29.0 it takes `refuseUnevaluated: false` and `refuseWashUnknown: false` together with `hourlyBudgetCap`, and relaxes them for a never-evaluated seller only (see [Defaults by entry point](#defaults-by-entry-point)). On the client hook, use `paymentControl` and set your own caps beside the opt-outs, because the opt-outs remove the two checks that would otherwise stop a seller nobody has vetted:
 
 ```typescript
 import { installTwzrdX402ClientHook, createLocalDecisionSigner, createFileSpendLedger } from "twzrd-x402-gate";
