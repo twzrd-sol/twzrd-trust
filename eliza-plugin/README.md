@@ -128,7 +128,7 @@ const agent = new AgentRuntime({ plugins: [wzrdPlugin] });
 `payWrap` receives the **guarded** fetch. Opt out with `TWZRD_AUTO_GATE=0` or `{ disabled: true }`.
 Lookups carry `X-TWZRD-Integration: eliza-plugin/<version>` unless you pass your own `attribution`.
 
-On `twzrd-x402-gate` 0.26.0 the guard refuses each of these before `payWrap` signs (the 0.13 defaults, unchanged since):
+On `twzrd-x402-gate` 0.29.0 the guard refuses each of these before `payWrap` signs (the 0.13 defaults, unchanged since):
 
 | Refused by default | Reason | Opt out (restores the 0.12.5 outcome) |
 |---|---|---|
@@ -158,6 +158,23 @@ const agent = new AgentRuntime({ plugins: [wzrdPlugin] });
 ```
 
 Without a paying fetch, `WZRD_INTEL_TRUST` returns the HTTP 402 requirements.
+
+## 0.10.4 changes
+
+The `twzrd-x402-gate` pin moves from `0.26.0` to `0.29.0`. npm marks gate 0.26.0 deprecated
+(GHSA-6cqg-vwmj-qw2v, fallback routing in `createTwzrdPayingFetch` and `createTwzrdPolicyFetch`),
+so installing plugin 0.10.3 prints that warning. This plugin calls neither function: its paying
+path is `installTwzrdAutoGate`.
+
+- The pin is exact, so this plugin installs its own copy of the gate: upgrade the plugin.
+- The refusal defaults in the table above are unchanged from gate 0.26.0 to 0.29.0. The plugin's
+  tests pass on 0.29.0 without a change to any expected outcome.
+- One addition on `installTwzrdAutoGate`: when a 402 lists more than one offer, an alternate offer
+  priced above the card's recommended cap is refused (`intel_recommended_cap_exceeded`, gate 0.28.0).
+- The plugin does not use what gate 0.27.0 to 0.29.0 added: the opt-in fallback route, the
+  durable spend ledger of `createBuyerFetch` and `createGuardedX402Fetch` (0.28.x), or the
+  `createBuyerFetch` first-buyer opt-in (0.29.0). The gate's CHANGELOG has the full list.
+- No other source change. `X-Twzrd-Caller` reads `eliza-plugin/0.10.4@0.29.0`.
 
 ## 0.10.3 changes
 
