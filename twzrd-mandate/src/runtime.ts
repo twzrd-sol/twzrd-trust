@@ -503,8 +503,8 @@ function purchasedBody(request: Pick<CallRequest, "tool" | "method" | "headers" 
         const meta = message.params._meta?.[MCP_IDEMPOTENCY_META];
         return {
           digest: sha256Hex(sortedJson(["tools/call", message.params.name ?? null, message.params.arguments ?? null])),
-          // A non-string key (a counter, say) still names a purchase; JSON-encoded so 1 and 2 differ.
-          idempotencyKey: meta === undefined || meta === null ? null : typeof meta === "string" ? meta : `json:${sortedJson(meta)}`,
+          // Any JSON value names a purchase (a counter, say), JSON-encoded so "1" and 1 differ.
+          idempotencyKey: meta === undefined || meta === null ? null : sortedJson(meta),
         };
       }
     } catch {
@@ -1036,7 +1036,9 @@ export function createMandateRuntime(options: MandateRuntimeOptions): MandateRun
         const ago = Math.max(0, Math.floor(age / 1000));
         const said = last.inFlight
           ? "an identical purchase is in flight"
-          : `the same purchase had a payment end ${ago} s ago (window ${dedupeWindowSeconds} s)`;
+          : age < 0
+            ? `the clock stepped back after the same purchase was paid; the window (${dedupeWindowSeconds} s) restarts now`
+            : `the same purchase had a payment end ${ago} s ago (window ${dedupeWindowSeconds} s)`;
         return finish({
           outcome: "refused",
           request,
