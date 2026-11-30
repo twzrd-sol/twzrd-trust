@@ -1,4 +1,4 @@
-// Recipe 2: mppx with the twzrd-x402-gate@0.28.1 spend guard on onChallenge.
+// Recipe 2: mppx with the twzrd-x402-gate@0.29.0 spend guard on onChallenge.
 // `account` is your viem account. Do not also register an onChallengeReceived handler that returns
 // a credential: mppx uses that credential first and the guard never runs.
 import { Mppx, tempo } from "mppx/client";

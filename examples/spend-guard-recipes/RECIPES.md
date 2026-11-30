@@ -1,4 +1,4 @@
-# Spend-guard recipes for twzrd-x402-gate 0.28.1
+# Spend-guard recipes for twzrd-x402-gate 0.29.0
 
 Three copy-paste recipes that put a per-call spend cap in front of an agent's signer: one for
 `@x402/fetch`, one for `mppx`, one for an MCP client through the `@twzrd1111/mandate` sidecar.
@@ -8,9 +8,9 @@ is in [`verify/`](./verify); re-run it with the commands in [Verification](#veri
 
 | Recipe | Packages (exact, as installed and run) |
 |---|---|
-| 1. @x402/fetch | twzrd-x402-gate@0.28.1, @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
-| 2. mppx | twzrd-x402-gate@0.28.1, mppx@0.21.4, viem@2.58.4 |
-| 3. MCP proxy | @twzrd1111/mandate@0.1.1 with an npm override to twzrd-x402-gate@0.28.1 (see the note), @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
+| 1. @x402/fetch | twzrd-x402-gate@0.29.0, @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
+| 2. mppx | twzrd-x402-gate@0.29.0, mppx@0.21.4, viem@2.58.4 |
+| 3. MCP proxy | @twzrd1111/mandate@0.1.1 with an npm override to twzrd-x402-gate@0.29.0 (see the note), @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
 
 ---
 
@@ -33,7 +33,7 @@ const res = await pay(url); // a quote over 0.01 USDC throws BuyerFetchBlockedEr
 ```
 
 ```bash
-npm install twzrd-x402-gate@0.28.1 @x402/fetch@2.32.0 @x402/core@2.32.0 @x402/evm@2.32.0 viem@2.58.4
+npm install twzrd-x402-gate@0.29.0 @x402/fetch@2.32.0 @x402/core@2.32.0 @x402/evm@2.32.0 viem@2.58.4
 ```
 
 What to know:
@@ -50,7 +50,7 @@ What to know:
   until its window passes. A seller's `success: false`, an error status or another 402 does not release it, so a
   seller that keeps asking again cannot sign past `hourlyBudgetCap`. Processes that point at the same file share
   the budget (writes take `<file>.lock`). The 0.27.0 file was `.twzrd/spend.jsonl`; its spend is not counted
-  unless `spendLedgerFile` points at it. Every process that writes a shared ledger must be on 0.28.1: a 0.28.0
+  unless `spendLedgerFile` points at it. Every process that writes a shared ledger must be on 0.28.1 or later: a 0.28.0
   writer still releases signed holds.
 - The spend ledger caps spend; it does not recognise a repeated request as the same purchase. Two calls for the
   same thing are two payments, each under `maxPricePerCall` and inside `hourlyBudgetCap`. Set `hourlyBudgetCap`
@@ -71,7 +71,7 @@ Then call `mppx.fetch(url)`. A charge above 0.01 USD throws `TwzrdMppBlockError`
 `reasonCodes: ["POLICY_MAX_AMOUNT", "twzrd_budget_exceeded"]`). mppx rethrows it, so `createCredential()` never runs and nothing signs.
 
 ```bash
-npm install twzrd-x402-gate@0.28.1 mppx@0.21.4 viem@2.58.4
+npm install twzrd-x402-gate@0.29.0 mppx@0.21.4 viem@2.58.4
 ```
 
 What to know:
@@ -120,11 +120,11 @@ What to know:
   the current gate:
 
   ```json
-  "overrides": { "twzrd-x402-gate": "0.28.1" }
+  "overrides": { "twzrd-x402-gate": "0.29.0" }
   ```
 
   The harness runs with that override (`verify/r3-mandate-mcp/package.json`). The same run without it (gate 0.26.0)
-  also passed. A mandate release that depends on 0.28.1 directly would remove the need for the override.
+  also passed. A mandate release that depends on 0.29.0 directly would remove the need for the override.
 
 ---
 
@@ -135,7 +135,7 @@ Shared pieces: `verify/stub.mjs` (an x402 v2 seller for Base USDC plus a TWZRD-s
 generated in memory with viem `generatePrivateKey()` and never written. Each recipe directory has its own
 `package.json` and lockfile; install with `npm ci --ignore-scripts` inside it. Root `npm run ci` does not run these.
 
-| Recipe | Command (from `verify/<dir>`) | Result (2026-11-26, Node 24) |
+| Recipe | Command (from `verify/<dir>`) | Result (2026-11-30, Node 24) |
 |---|---|---|
 | 1 | `node --import ../tripwire.mjs verify.mjs` | exit 0, `RESULT recipe1 over-cap refused before signer: PASS` |
 | 2 | `node --import ../tripwire.mjs verify.mjs` | exit 0, `RESULT recipe2 over-cap refused before credential/signer: PASS` |
