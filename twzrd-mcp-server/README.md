@@ -66,7 +66,7 @@ Paid tools are **opt-in on both runtimes**: they sign only when you set
 both — the server runs read-only and never signs. Spend is bounded by a per-call cap
 and a cumulative cap (Node: over any rolling hour, kept on disk; Python: per session).
 
-Before any Solana signature the Node server pays through `twzrd-x402-gate@0.28.1`
+Before any Solana signature the Node server pays through `twzrd-x402-gate@0.29.0`
 `createBuyerFetch`: a recipient allowlist, a USDC-only price cap, a durable hourly
 reservation and the gate's pinned fail-closed preflight. Its own `merchant_card`
 check runs first, on the option the x402 client selected (the Python `twzrd-mcp`
@@ -77,7 +77,7 @@ intel has not evaluated (`wash_flagged` null or absent, no card) refuses
 (timeout, 5xx/429, unreadable body), the payment fails closed: an outage is never
 read as clean either. That is the paying-client brake, not a Path A shop.
 
-`twzrd-mcp-server@0.6.7` pins gate 0.28.1 exactly; 0.6.6 pins 0.27.0 (GHSA-6cqg-vwmj-qw2v), 0.6.5 and 0.6.4 pin 0.26.0, and 0.6.3 and earlier pin older gates.
+`twzrd-mcp-server@0.6.8` pins gate 0.29.0 exactly and leaves that gate's first-buyer opt-in off, so the refusals above are unchanged; 0.6.7 pins 0.28.1, 0.6.6 pins 0.27.0 (GHSA-6cqg-vwmj-qw2v), 0.6.5 and 0.6.4 pin 0.26.0, and 0.6.3 and earlier pin older gates.
 An existing installation keeps its pinned gate until it upgrades.
 
 ### Python — `pip install twzrd-mcp`
