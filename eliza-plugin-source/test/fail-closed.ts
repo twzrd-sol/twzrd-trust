@@ -13,6 +13,7 @@
  * refusal defaults tested below are unchanged. 0.10.4: the gate pin moves to 0.29.0
  * (GHSA-6cqg-vwmj-qw2v deprecates 0.26.0); the refusal defaults are unchanged. A price
  * above the card's recommended_cap_usdc refuses on an allow (tested below from 0.10.4).
+ * 0.10.5: the @elizaos/core peer range widens to ^1.0.0 || ^2.0.0 (test/core-majors.ts).
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -157,8 +158,8 @@ describe('merchant_card is fail-closed', () => {
         cb,
       );
       assert.ok(headers);
-      assert.equal(headers.get('X-Twzrd-Caller'), `eliza-plugin/0.10.4@${GATE_PIN}`);
-      assert.equal(headers.get('X-TWZRD-Integration'), 'eliza-plugin/0.10.4');
+      assert.equal(headers.get('X-Twzrd-Caller'), `eliza-plugin/0.10.5@${GATE_PIN}`);
+      assert.equal(headers.get('X-TWZRD-Integration'), 'eliza-plugin/0.10.5');
       assert.equal(headers.get('X-TWZRD-Client'), `twzrd-x402-gate/${GATE_PIN}`);
       assert.ok((headers.get('X-TWZRD-Run-Id') ?? '').length > 0);
     } finally {
