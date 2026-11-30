@@ -487,6 +487,29 @@ test('no run script in any workflow has an expression pasted into it', () => {
   assert.deepEqual(findings, []);
 });
 
+// @elizaos/core 2.x needs Node 24 and the eliza publish job runs Node 20, where the
+// plugin's 2.x cases skip. A separate job runs them on Node 24 with the flag that
+// turns a skip into a failure, and the publish job waits for it.
+test('publish-eliza-plugin.yml: the publish job waits for the @elizaos/core 2.x tests on Node 24', () => {
+  const doc = loadWorkflow('publish-eliza-plugin.yml');
+  const needs = [doc.jobs.publish.needs].flat();
+  assert.ok(needs.includes('core-v2-tests'), 'jobs.publish.needs must name core-v2-tests');
+  const job = doc.jobs['core-v2-tests'];
+  assert.ok(job, 'no core-v2-tests job');
+  assert.equal(job.if, undefined, 'core-v2-tests has an `if:` and can be skipped');
+  assert.equal(publishingJobs(doc).some(j => j.name === 'core-v2-tests'), false, 'core-v2-tests must hold no publish credential');
+  assert.equal(job.environment, undefined, 'core-v2-tests must not run in an environment');
+  const setup = job.steps.find(step => /^actions\/setup-node@/.test(step.uses ?? ''));
+  assert.equal(String(setup?.with?.['node-version']), '24');
+  const tests = job.steps.filter(step => typeof step.run === 'string' && step.run.includes('npm test --workspace=@wzrd_sol/eliza-plugin-source'));
+  assert.equal(tests.length, 1, 'core-v2-tests must run the plugin source tests once');
+  assert.equal(String(tests[0].env?.ELIZA_REQUIRE_CORE_V2), '1');
+  assert.equal(tests[0].if, undefined);
+  assert.equal(tests[0]['continue-on-error'], undefined);
+  const publishSetup = doc.jobs.publish.steps.find(step => /^actions\/setup-node@/.test(step.uses ?? ''));
+  assert.equal(String(publishSetup?.with?.['node-version']), '20', 'the publish steps stay on Node 20');
+});
+
 // The version check, run the way the runner runs it: every expression in the
 // script is replaced by its value before bash sees the text, and every
 // expression in `env:` becomes a variable's value. A dispatch input carrying a

@@ -4,7 +4,8 @@
  * it. Stub fetches only: no network, no wallet, no key.
  *
  * @elizaos/core 2.x declares node >= 24, so its cases are skipped on older Node.
- * A skip is not a pass: run this file on Node 24 before a release.
+ * A skip is not a pass: with ELIZA_REQUIRE_CORE_V2=1 the run fails where it would
+ * have skipped. CI's Node 24 job and the publish workflow set it.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -14,6 +15,7 @@ const SELLER = '4LkEFjJdXARkKx8FBx4LBFa2SvJNmjQpgGDLoJcypZUE';
 const RESOURCE = 'https://merchant.example/paid';
 const ACTIONS = ['WZRD_INTEL_PREFLIGHT', 'WZRD_MERCHANT_CARD', 'WZRD_INTEL_TRUST', 'WZRD_VERIFY_RECEIPT'];
 const NODE_MAJOR = Number(process.versions.node.split('.')[0]);
+const REQUIRE_CORE_V2 = process.env.ELIZA_REQUIRE_CORE_V2 === '1';
 
 type AnyRuntime = {
   registerPlugin(plugin: unknown): Promise<void>;
@@ -64,6 +66,12 @@ const CLEAN = { wash_flagged: false, wash_confidence: 'full' };
 
 for (const m of MAJORS) {
   const skip = NODE_MAJOR < m.minNode ? `${m.label} needs node >= ${m.minNode} (this is ${process.versions.node})` : false;
+  if (skip && m.major === 2 && REQUIRE_CORE_V2) {
+    it(`${m.label} cases must run (ELIZA_REQUIRE_CORE_V2=1)`, () => {
+      assert.fail(`${skip}; ELIZA_REQUIRE_CORE_V2=1 refuses the skip`);
+    });
+    continue;
+  }
   describe(`plugin on ${m.label}`, { skip }, () => {
     async function runtime(): Promise<AnyRuntime> {
       const core = (await import(m.specifier)) as unknown as CoreModule;
