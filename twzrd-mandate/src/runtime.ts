@@ -486,12 +486,16 @@ export const MCP_IDEMPOTENCY_META = "twzrd/idempotency-key";
  * is reduced to its tool name and arguments; its idempotency key is
  * `params._meta["twzrd/idempotency-key"]`, since MCP has no request headers.
  */
-function purchasedBody(request: Pick<CallRequest, "tool" | "headers" | "body">): { digest: string; idempotencyKey: string | null } {
+function purchasedBody(request: Pick<CallRequest, "tool" | "method" | "headers" | "body">): { digest: string; idempotencyKey: string | null } {
   let idempotencyKey: string | null = null;
   for (const [name, value] of Object.entries(request.headers ?? {})) {
-    if (name.toLowerCase() === "idempotency-key") idempotencyKey = value;
+    // Trimmed as Headers trims it on the way out: the seller sees the trimmed value.
+    if (name.toLowerCase() === "idempotency-key") idempotencyKey = String(value).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
   }
-  const body = request.body && request.body.length > 0 ? request.body : new Uint8Array(0);
+  const method = (request.method ?? "GET").toUpperCase();
+  // A GET or HEAD body is never sent (see buildInit), so it is not part of the purchase.
+  const bodySent = method !== "GET" && method !== "HEAD";
+  const body = bodySent && request.body && request.body.length > 0 ? request.body : new Uint8Array(0);
   if (request.tool?.startsWith("mcp:")) {
     try {
       const message = JSON.parse(Buffer.from(body).toString("utf8")) as { method?: unknown; params?: { name?: unknown; arguments?: unknown; _meta?: Record<string, unknown> } };
@@ -499,7 +503,8 @@ function purchasedBody(request: Pick<CallRequest, "tool" | "headers" | "body">):
         const meta = message.params._meta?.[MCP_IDEMPOTENCY_META];
         return {
           digest: sha256Hex(sortedJson(["tools/call", message.params.name ?? null, message.params.arguments ?? null])),
-          idempotencyKey: typeof meta === "string" ? meta : null,
+          // A non-string key (a counter, say) still names a purchase; JSON-encoded so 1 and 2 differ.
+          idempotencyKey: meta === undefined || meta === null ? null : typeof meta === "string" ? meta : `json:${sortedJson(meta)}`,
         };
       }
     } catch {
@@ -511,11 +516,14 @@ function purchasedBody(request: Pick<CallRequest, "tool" | "headers" | "body">):
 
 export function purchaseKey(request: Pick<CallRequest, "tool" | "method" | "headers" | "body">, target: URL, offer: Pick<PricedOffer, "payTo" | "caip2" | "asset" | "amountMicro">): string {
   const { digest, idempotencyKey } = purchasedBody(request);
+  // The fragment is never sent, so it is not part of the purchase.
+  const wire = new URL(target.href);
+  wire.hash = "";
   return sha256Hex(
     JSON.stringify([
       "twzrd.mandate.purchase.v1",
       (request.method ?? "GET").toUpperCase(),
-      target.href,
+      wire.href,
       digest,
       idempotencyKey,
       offer.payTo,
@@ -625,6 +633,7 @@ export function createMandateRuntime(options: MandateRuntimeOptions): MandateRun
         inclusion: null,
         detail: "a payment left but the process stopped before its outcome was recorded; the signed amount is recorded and spending is paused",
         ref: orphan.seq,
+        ...(orphan.dedupeKey !== undefined ? { dedupeKey: orphan.dedupeKey } : {}),
       });
     }
     if (orphans.length > 0) pause(UNRESOLVED_PAUSE_REASON);
@@ -1018,9 +1027,12 @@ export function createMandateRuntime(options: MandateRuntimeOptions): MandateRun
     const dedupeKey = purchaseKey(request, target, offer);
     if (dedupeWindowMs > 0) {
       const last = recentPurchases.get(dedupeKey);
-      // |age|: a clock stepped back blocks for at most one window, not the step plus a window.
       const age = last === undefined ? Infinity : clock() - last.at;
-      if (last !== undefined && (last.inFlight || Math.abs(age) < dedupeWindowMs)) {
+      // A clock stepped back (negative age) never opens the window: the window
+      // restarts from the moment the step is seen, so it holds for one window
+      // of real time after that, not the step plus a window.
+      if (last !== undefined && !last.inFlight && age < 0) recentPurchases.set(dedupeKey, { at: clock(), inFlight: false, owner: null });
+      if (last !== undefined && (last.inFlight || age < dedupeWindowMs)) {
         const ago = Math.max(0, Math.floor(age / 1000));
         const said = last.inFlight
           ? "an identical purchase is in flight"

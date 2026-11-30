@@ -1,7 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-11-30)
 
+Depends on `twzrd-x402-gate` 0.29.0 (was 0.26.0, now deprecated under
+GHSA-6cqg-vwmj-qw2v), so the `"overrides"` workaround is no longer needed.
+
+- The duplicate-purchase key is computed from the request as sent: a URL
+  fragment, a GET or HEAD body (neither is ever sent) and whitespace around
+  `Idempotency-Key` (trimmed on the way out) no longer make an identical
+  purchase look new. A non-string MCP `twzrd/idempotency-key` now names a
+  purchase instead of being dropped.
+- A clock stepped back never opens the dedupe window. The window restarts
+  when the step is seen and holds for one window from then. (Earlier
+  pre-release behaviour let a step back larger than the window pay again.)
+- The `payment_unresolved` line written on restart carries the orphaned
+  purchase's `dedupeKey`.
 - A purchase is paid at most once inside the dedupe window. Each paid call
   is hashed (method, full URL, request body, `Idempotency-Key` header,
   recipient, chain, asset, amount); an identical one whose payment left in
