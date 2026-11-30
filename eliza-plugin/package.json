@@ -1,6 +1,6 @@
 {
   "name": "@wzrd_sol/eliza-plugin",
-  "version": "0.10.4",
+  "version": "0.10.5",
   "description": "TWZRD Agent Intel for ElizaOS. Free preflight ReadinessCard + merchant_card (wash_flagged refuse default), paid GET /v1/intel/trust (~0.05 USDC) V7 receipt, offline verify via twzrd-receipt-verifier. Paid lookups need WZRD_INTEL_ALLOW_PAID or confirm_spend; merchant_card outages fail closed.",
   "type": "module",
   "main": "dist/index.js",
@@ -24,7 +24,7 @@
     "twzrd-x402-gate": "0.29.0"
   },
   "peerDependencies": {
-    "@elizaos/core": "^1.0.0"
+    "@elizaos/core": "^1.0.0 || ^2.0.0"
   },
   "peerDependenciesMeta": {
     "@elizaos/core": {

@@ -159,6 +159,20 @@ const agent = new AgentRuntime({ plugins: [wzrdPlugin] });
 
 Without a paying fetch, `WZRD_INTEL_TRUST` returns the HTTP 402 requirements.
 
+## 0.10.5 changes
+
+The `@elizaos/core` peer range widens from `^1.0.0` to `^1.0.0 || ^2.0.0`. On 0.10.4, `npm install`
+next to `@elizaos/core` 2.x stopped with `ERESOLVE`.
+
+- No source change. The plugin imports only types from `@elizaos/core`.
+- Tested on a real `AgentRuntime` of `@elizaos/core` 1.7.2 and 2.0.5: the four actions register,
+  and the `installTwzrdAutoGate` guard pays an allow and refuses an unanswered wash question and a
+  block before `payWrap` signs. Action handlers were not run end to end on 2.x.
+- `@elizaos/core` 2.x needs Node 24 or later. The plugin itself still runs on Node 18 and later
+  with `@elizaos/core` 1.x.
+- Do not install with `--legacy-peer-deps`: it skips `@solana/web3.js`, a peer of `@wzrd_sol/sdk`,
+  and the plugin then fails to load.
+
 ## 0.10.4 changes
 
 The `twzrd-x402-gate` pin moves from `0.26.0` to `0.29.0`. npm marks gate 0.26.0 deprecated
