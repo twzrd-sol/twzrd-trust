@@ -10,7 +10,7 @@ is in [`verify/`](./verify); re-run it with the commands in [Verification](#veri
 |---|---|
 | 1. @x402/fetch | twzrd-x402-gate@0.29.0, @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
 | 2. mppx | twzrd-x402-gate@0.29.0, mppx@0.21.4, viem@2.58.4 |
-| 3. MCP proxy | @twzrd1111/mandate@0.1.1 with an npm override to twzrd-x402-gate@0.29.0 (see the note), @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
+| 3. MCP proxy | @twzrd1111/mandate@0.1.2 (depends on twzrd-x402-gate@0.29.0), @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
 
 ---
 
@@ -90,8 +90,8 @@ What to know:
 ## 3. MCP proxy: the `@twzrd1111/mandate` sidecar
 
 ```bash
-npx @twzrd1111/mandate@0.1.1 init --daily 1.00 --per-call 0.01 --chains base --tools mcp:<your_tool>
-npx @twzrd1111/mandate@0.1.1 serve --agent-key ./agent.json --trust-issuer <issuer printed by init> --pay-module ./pay.mjs --mcp-upstream <your MCP server URL>
+npx @twzrd1111/mandate@0.1.2 init --daily 1.00 --per-call 0.01 --chains base --tools mcp:<your_tool>
+npx @twzrd1111/mandate@0.1.2 serve --agent-key ./agent.json --trust-issuer <issuer printed by init> --pay-module ./pay.mjs --mcp-upstream <your MCP server URL>
 claude mcp add --transport http twzrd-mandate http://127.0.0.1:4029/mcp
 ```
 
@@ -112,19 +112,9 @@ What to know:
 - `--tools` takes exact names with no wildcard (`mcp:<tool>`, `http:<host>`, `inference`). Default `--min-trust` is 75. Default chain is solana.
 - Layers before signing: mandate integrity, halt switches, tool allow-list, spend caps (4), trust screen (5: needs the TWZRD trust service, fails closed), challenge integrity (6).
   Stop with `POST /mandate/kill` or `touch <state-dir>/.kill`.
-- For a stdio-only client: `npx @twzrd1111/mandate@0.1.1 mcp-stdio --sidecar http://127.0.0.1:4029`.
-- **Dependency note.** `@twzrd1111/mandate@0.1.1` pins `twzrd-x402-gate@0.26.0`, which npm marks deprecated
-  (GHSA-6cqg-vwmj-qw2v: fallback routing paid an unallowlisted route by default). The mandate runtime's payment
-  transport refuses any request that is not the call's own target ("a mandate allows no fallback route"); that was
-  read in the code, not exercised here. If you install the sidecar into a project, add an npm override so it runs on
-  the current gate:
-
-  ```json
-  "overrides": { "twzrd-x402-gate": "0.29.0" }
-  ```
-
-  The harness runs with that override (`verify/r3-mandate-mcp/package.json`). The same run without it (gate 0.26.0)
-  also passed. A mandate release that depends on 0.29.0 directly would remove the need for the override.
+- For a stdio-only client: `npx @twzrd1111/mandate@0.1.2 mcp-stdio --sidecar http://127.0.0.1:4029`.
+- **Dependency note.** `@twzrd1111/mandate@0.1.2` depends on `twzrd-x402-gate@0.29.0` directly, so no npm
+  override is needed. (0.1.1 pinned the deprecated 0.26.0 and needed `"overrides": { "twzrd-x402-gate": "0.29.0" }`.)
 
 ---
 
