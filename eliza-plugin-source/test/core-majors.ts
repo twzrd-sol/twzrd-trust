@@ -8,7 +8,10 @@
  * have skipped. CI's Node 24 job and the publish workflow set it.
  */
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import wzrdPlugin, { clearPayingFetch, installTwzrdAutoGate, resolvePayingFetch } from '../src/index.js';
 
 const SELLER = '4LkEFjJdXARkKx8FBx4LBFa2SvJNmjQpgGDLoJcypZUE';
@@ -27,6 +30,25 @@ const MAJORS: Array<{ label: string; specifier: string; major: number; minNode: 
   { label: '@elizaos/core 1.x', specifier: '@elizaos/core', major: 1, minNode: 18 },
   { label: '@elizaos/core 2.x', specifier: '@elizaos/core-v2', major: 2, minNode: 24 },
 ];
+
+/** The version of the @elizaos/core package that `specifier` really resolves to. */
+function resolvedCoreVersion(specifier: string): string {
+  let dir = dirname(fileURLToPath(import.meta.resolve(specifier)));
+  for (;;) {
+    const manifest = join(dir, 'package.json');
+    if (existsSync(manifest)) {
+      const pkg = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: string; version?: string };
+      if (typeof pkg.name === 'string') {
+        assert.equal(pkg.name, '@elizaos/core', `${specifier} resolves into ${pkg.name}`);
+        assert.equal(typeof pkg.version, 'string');
+        return pkg.version as string;
+      }
+    }
+    const parent = dirname(dir);
+    assert.notEqual(parent, dir, `no @elizaos/core package.json above ${specifier}`);
+    dir = parent;
+  }
+}
 
 const merchant402 = (async () =>
   new Response(
@@ -61,6 +83,15 @@ async function payThrough(runtime: AnyRuntime, readiness: Record<string, unknown
   }
 }
 
+// Counted so that a required 2.x run cannot pass by running nothing: a dropped MAJORS
+// entry, a raised minNode or a --test-skip-pattern all leave this short of CORE_V2_CASES.
+const CORE_V2_CASES = 4;
+let coreV2CasesPassed = 0;
+after(() => {
+  if (!REQUIRE_CORE_V2) return;
+  assert.equal(coreV2CasesPassed, CORE_V2_CASES, `ELIZA_REQUIRE_CORE_V2=1: ${coreV2CasesPassed} of ${CORE_V2_CASES} @elizaos/core 2.x cases passed`);
+});
+
 const ALLOW = { decision: 'allow', trust_score: 90, can_spend: true };
 const CLEAN = { wash_flagged: false, wash_confidence: 'full' };
 
@@ -73,10 +104,14 @@ for (const m of MAJORS) {
     continue;
   }
   describe(`plugin on ${m.label}`, { skip }, () => {
+    const passed = () => {
+      if (m.major === 2) coreV2CasesPassed += 1;
+    };
     async function runtime(): Promise<AnyRuntime> {
       const core = (await import(m.specifier)) as unknown as CoreModule;
-      const pkgUrl = import.meta.resolve(m.specifier);
-      assert.match(pkgUrl, m.major === 2 ? /core-v2/ : /@elizaos\/core\//);
+      // The alias name proves nothing: it could point at a 1.x release.
+      const version = resolvedCoreVersion(m.specifier);
+      assert.ok(version.startsWith(`${m.major}.`), `${m.specifier} resolves to @elizaos/core ${version}, not ${m.major}.x`);
       const rt = new core.AgentRuntime({ character: { name: `twzrd-core-${m.major}`, bio: 'test', plugins: [] } });
       await rt.registerPlugin(wzrdPlugin);
       return rt;
@@ -85,24 +120,28 @@ for (const m of MAJORS) {
     it('registers the four intel actions on a real AgentRuntime', async () => {
       const names = (await runtime()).actions.map((a) => a.name);
       for (const expected of ACTIONS) assert.ok(names.includes(expected), `${expected} must be registered`);
+      passed();
     });
 
     it('pays an allow with a fully answered wash card', async () => {
       const r = await payThrough(await runtime(), ALLOW, CLEAN);
       assert.equal(r.error, null);
       assert.equal(r.signed, 1);
+      passed();
     });
 
     it('refuses an unanswered wash question before the pay client signs', async () => {
       const r = await payThrough(await runtime(), ALLOW, { wash_flagged: null });
       assert.match(r.error ?? '', /twzrd_wash_unknown/);
       assert.equal(r.signed, 0);
+      passed();
     });
 
     it('refuses a block decision before the pay client signs', async () => {
       const r = await payThrough(await runtime(), { decision: 'block', trust_score: 5, can_spend: false }, CLEAN);
       assert.match(r.error ?? '', /twzrd_decision_block/);
       assert.equal(r.signed, 0);
+      passed();
     });
   });
 }

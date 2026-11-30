@@ -36,16 +36,18 @@ jobs:
       - run: node --test scripts/check-gate-release-drift.test.mjs
       - run: node --import tsx --test twzrd-x402-gate/test/guard-vectors.test.ts
       - run: node --test scripts/guard-vectors-trustgate.test.mjs
+      - name: Record offline proof (loopback traffic only)
+        run: node twzrd-x402-gate/scripts/run-offline-refusal-proof.mjs > offline-refusal-proof.json
       # @elizaos/core 2.x needs Node 24, so this is the one job that can run the
       # plugin's 2.x cases (verify is on Node 20 and skips them). Main pushes
       # only: the pull request matrix is Node 20. The flag turns a skip into a failure.
+      # After the proof is recorded, so a plugin failure does not cost the proof artifact.
+      # Guarded by scripts/publish-workflows-ref-guard.test.mjs.
       - name: Eliza plugin tests on @elizaos/core 1.x and 2.x
         if: matrix.node == 24
         env:
           ELIZA_REQUIRE_CORE_V2: '1'
         run: npm test --workspace=@wzrd_sol/eliza-plugin-source
-      - name: Record offline proof (loopback traffic only)
-        run: node twzrd-x402-gate/scripts/run-offline-refusal-proof.mjs > offline-refusal-proof.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

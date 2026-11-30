@@ -487,6 +487,8 @@ test('no run script in any workflow has an expression pasted into it', () => {
   assert.deepEqual(findings, []);
 });
 
+const ELIZA_TEST_COMMAND = 'npm test --workspace=@wzrd_sol/eliza-plugin-source';
+
 // @elizaos/core 2.x needs Node 24 and the eliza publish job runs Node 20, where the
 // plugin's 2.x cases skip. A separate job runs them on Node 24 with the flag that
 // turns a skip into a failure, and the publish job waits for it.
@@ -497,17 +499,71 @@ test('publish-eliza-plugin.yml: the publish job waits for the @elizaos/core 2.x 
   const job = doc.jobs['core-v2-tests'];
   assert.ok(job, 'no core-v2-tests job');
   assert.equal(job.if, undefined, 'core-v2-tests has an `if:` and can be skipped');
+  // With always(), failure() or !cancelled() the publish job runs after a failed or skipped need.
+  assert.equal(doc.jobs.publish.if, undefined, 'jobs.publish has an `if:`, which can let it run after core-v2-tests failed');
+  assert.equal(job['continue-on-error'], undefined, 'core-v2-tests has continue-on-error');
   assert.equal(publishingJobs(doc).some(j => j.name === 'core-v2-tests'), false, 'core-v2-tests must hold no publish credential');
   assert.equal(job.environment, undefined, 'core-v2-tests must not run in an environment');
-  const setup = job.steps.find(step => /^actions\/setup-node@/.test(step.uses ?? ''));
-  assert.equal(String(setup?.with?.['node-version']), '24');
-  const tests = job.steps.filter(step => typeof step.run === 'string' && step.run.includes('npm test --workspace=@wzrd_sol/eliza-plugin-source'));
+  // Exactly one: a second setup-node after the first would move the tests off Node 24.
+  const setups = job.steps.filter(step => /^actions\/setup-node@/.test(step.uses ?? ''));
+  assert.equal(setups.length, 1, 'core-v2-tests must set up Node exactly once');
+  assert.equal(String(setups[0].with?.['node-version']), '24');
+  const tests = job.steps.filter(step => typeof step.run === 'string' && step.run.includes(ELIZA_TEST_COMMAND));
   assert.equal(tests.length, 1, 'core-v2-tests must run the plugin source tests once');
+  // The whole script: `... || true` would pass a failing run.
+  assert.equal(tests[0].run.trim(), ELIZA_TEST_COMMAND);
   assert.equal(String(tests[0].env?.ELIZA_REQUIRE_CORE_V2), '1');
   assert.equal(tests[0].if, undefined);
   assert.equal(tests[0]['continue-on-error'], undefined);
+  // The tests must run on the dispatched commit, the one the publish job packs.
+  for (const step of job.steps.filter(isCheckout)) {
+    assert.equal(step.with?.ref, undefined, 'core-v2-tests checks out another ref');
+    assert.equal(step.with?.repository, undefined, 'core-v2-tests checks out another repository');
+  }
+  // NODE_OPTIONS can carry --test-skip-pattern or --test-name-pattern into the test run.
+  assert.doesNotMatch(JSON.stringify([doc.env ?? {}, job]), /NODE_OPTIONS/, 'NODE_OPTIONS is set for core-v2-tests');
   const publishSetup = doc.jobs.publish.steps.find(step => /^actions\/setup-node@/.test(step.uses ?? ''));
   assert.equal(String(publishSetup?.with?.['node-version']), '20', 'the publish steps stay on Node 20');
+});
+
+test('the eliza plugin test script runs the @elizaos/core 2.x cases', () => {
+  const pkg = JSON.parse(readFileSync(new URL('eliza-plugin-source/package.json', root), 'utf8'));
+  // `tsx --test` and test files, nothing else: no `|| true`, no echo, no --test-skip-pattern.
+  const [runner, flag, ...files] = String(pkg.scripts?.test).split(/\s+/);
+  assert.deepEqual([runner, flag], ['tsx', '--test'], 'scripts.test must be `tsx --test <files>`');
+  for (const name of files) assert.match(name, /^test\/[A-Za-z0-9._-]+\.ts$/, `scripts.test has ${name}, which is not a test file`);
+  assert.ok(files.includes('test/core-majors.ts'), 'scripts.test must name test/core-majors.ts');
+  // The flag and the count that make a required 2.x run fail when it runs nothing.
+  const source = readFileSync(new URL('eliza-plugin-source/test/core-majors.ts', root), 'utf8');
+  assert.ok(source.includes("process.env.ELIZA_REQUIRE_CORE_V2 === '1'"), 'core-majors.ts no longer reads ELIZA_REQUIRE_CORE_V2');
+  assert.match(source, /assert\.equal\(coreV2CasesPassed, CORE_V2_CASES,/, 'core-majors.ts no longer counts its 2.x cases');
+  // The expected count must move with the cases: lowering it next to a skipped case hides the skip.
+  const expected = Number(source.match(/^const CORE_V2_CASES = (\d+);$/m)?.[1]);
+  const cases = source.match(/^\s+it\('/gm)?.length;
+  assert.equal(source.match(/^\s+passed\(\);$/gm)?.length, cases, 'every case in core-majors.ts must end with passed()');
+  assert.equal(expected, cases, 'CORE_V2_CASES must equal the number of cases in core-majors.ts');
+  assert.doesNotMatch(source, /\bit\.(skip|todo|only)\(|\bdescribe\.(skip|todo|only)\(/, 'core-majors.ts has a skipped, todo or only case');
+});
+
+test('ci.yml: the Node 24 leg of offline-proof runs the eliza plugin tests with the flag', () => {
+  const doc = loadWorkflow('ci.yml');
+  const job = doc.jobs['offline-proof'];
+  assert.equal(job['continue-on-error'], undefined, 'offline-proof has continue-on-error');
+  assert.equal(job.if, undefined, 'offline-proof has an `if:`, which can turn off the main-push Node 24 leg');
+  // Main pushes run the matrix after `||`; it must still hold 24, and setup-node must follow it.
+  assert.match(String(job.strategy?.matrix?.node).split('||').pop(), /fromJSON\('\[[^\]]*\b24\b[^\]]*\]'\)/, 'the main-push matrix has no Node 24 leg');
+  const setups = job.steps.filter(step => /^actions\/setup-node@/.test(step.uses ?? ''));
+  assert.equal(setups.length, 1, 'offline-proof must set up Node exactly once');
+  assert.equal(setups[0].with?.['node-version'], '${{ matrix.node }}');
+  assert.doesNotMatch(JSON.stringify([doc.env ?? {}, job]), /NODE_OPTIONS/, 'NODE_OPTIONS is set for offline-proof');
+  const tests = job.steps.filter(step => typeof step.run === 'string' && step.run.includes(ELIZA_TEST_COMMAND));
+  assert.equal(tests.length, 1, 'offline-proof must run the plugin source tests once');
+  assert.equal(tests[0].run.trim(), ELIZA_TEST_COMMAND);
+  assert.equal(tests[0].if, 'matrix.node == 24');
+  assert.equal(String(tests[0].env?.ELIZA_REQUIRE_CORE_V2), '1');
+  assert.equal(tests[0]['continue-on-error'], undefined);
+  const record = job.steps.findIndex(step => typeof step.run === 'string' && step.run.includes('run-offline-refusal-proof.mjs'));
+  assert.ok(record !== -1 && record < job.steps.indexOf(tests[0]), 'the plugin tests must come after the proof is recorded');
 });
 
 // The version check, run the way the runner runs it: every expression in the
