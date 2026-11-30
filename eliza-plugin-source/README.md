@@ -3,11 +3,11 @@
 This directory is the restored, V7-migrated TypeScript source for
 `@wzrd_sol/eliza-plugin`. It is **not** the public artifact mirror.
 
-> **Current state (2026-11-30):** this source is `0.10.5`: the `@elizaos/core` peer range widens
-> from `^1.0.0` to `^1.0.0 || ^2.0.0` and nothing else changes (`twzrd-x402-gate` stays exactly
-> `0.29.0`). npm `@wzrd_sol/eliza-plugin` is `0.10.4` until the publish workflow runs, and
-> `eliza-plugin/` mirrors that tarball until the resync. The `0.6.1` references below describe
-> the baseline this source was restored from.
+> **Current state (2026-11-30):** this source is `0.10.5`, published as
+> `@wzrd_sol/eliza-plugin@0.10.5`: the `@elizaos/core` peer range widens from `^1.0.0` to
+> `^1.0.0 || ^2.0.0` and nothing else changes (`twzrd-x402-gate` stays exactly `0.29.0`).
+> `eliza-plugin/` mirrors that tarball. The `0.6.1` references below describe the baseline this
+> source was restored from.
 
 - `eliza-plugin/` stays artifact-only (`dist/`, no-op scripts) until a
   coordinated npm publish and resync.
