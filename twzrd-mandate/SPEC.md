@@ -215,8 +215,9 @@ from how it arrives; an agent does not choose it.
    and for the dedupe window (default 60 seconds, `dedupeWindowSeconds`,
    `serve --dedupe-window`; 0 or `off` turns it off) after an identical
    call that had a payment leave has ended. The window runs from the end of
-   that call, so a seller slower than the window does not reopen it, and a
-   clock stepped back holds it for at most one window. It is rebuilt from
+   that call, so a seller slower than the window does not reopen it. A clock
+   stepped back never opens it: the window restarts when the step is seen
+   and holds for one window from then. It is rebuilt from
    the decision ledger's `pending`, `settled` and `violation` lines when
    a runtime opens the state directory. A call that ends with no payment
    leaving does not count. An agent that means to buy the same thing again

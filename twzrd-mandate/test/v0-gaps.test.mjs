@@ -254,13 +254,17 @@ test("dedupe: a stalled call that never pays holds its claim only while in fligh
   }
 });
 
-test("dedupe: a clock stepped back blocks for at most one window", async () => {
+test("dedupe: a clock stepped back never opens the window, and holds for one window after the step is seen", async () => {
   const rig = await makeRig();
   try {
     assert.equal((await rig.buy("ok", KEY("clock"))).outcome, "settled");
     rig.clock.now -= 30_000;
     assert.equal((await rig.buy("ok", KEY("clock"))).refusal?.code, "duplicate_purchase");
     rig.clock.now -= 3_600_000;
+    assert.equal((await rig.buy("ok", KEY("clock"))).refusal?.code, "duplicate_purchase");
+    rig.clock.now += 59_000;
+    assert.equal((await rig.buy("ok", KEY("clock"))).refusal?.code, "duplicate_purchase");
+    rig.clock.now += 2_000;
     assert.equal((await rig.buy("ok", KEY("clock"))).outcome, "settled");
     assert.equal(rig.payer.signatures, 2);
   } finally {
