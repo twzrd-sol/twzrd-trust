@@ -27,7 +27,7 @@ path, its role, and the invariants — see [docs/REPO-MAP.md](./docs/REPO-MAP.md
 - `eliza-plugin-source/` — restored V7 Eliza plugin TypeScript (issue #90). Real
   `src/` + `test/`. Lint: `npm run typecheck --workspace=@wzrd_sol/eliza-plugin-source`.
   Test: `npm test --workspace=@wzrd_sol/eliza-plugin-source`. This is **not** the
-  public artifact. `@wzrd_sol/eliza-plugin@0.10.3` is the live npm line. Pack with
+  public artifact. `@wzrd_sol/eliza-plugin@0.10.5` is the live npm line. Pack with
   `npm run pack:eliza`. Publish via `.github/workflows/publish-eliza-plugin.yml`,
   dispatched on `main` (no tag trigger). Resync the mirror only from the live tarball:
   `node scripts/resync-eliza-plugin.mjs --version <live>`.
@@ -104,6 +104,6 @@ needs to re-sync divergence between the two packages, start from that PR.
   differently, through `attribution` / `TWZRD_ATTRIBUTION_INTEGRATION` +
   `TWZRD_ATTRIBUTION_RUN_ID`.
 - `x402-solana` is an optional peer. Consumers install
-  `twzrd-x402-gate@0.28.1 x402-solana@3.0.1`. This checkout lists `x402-solana`
+  `twzrd-x402-gate@0.29.0 x402-solana@3.0.1`. This checkout lists `x402-solana`
   as a gate **devDependency** so the seat is present after root `npm ci`. It is
   still not required to typecheck, build, or run `gate-eval-refuse`.

@@ -128,7 +128,7 @@ const agent = new AgentRuntime({ plugins: [wzrdPlugin] });
 `payWrap` receives the **guarded** fetch. Opt out with `TWZRD_AUTO_GATE=0` or `{ disabled: true }`.
 Lookups carry `X-TWZRD-Integration: eliza-plugin/<version>` unless you pass your own `attribution`.
 
-On `twzrd-x402-gate` 0.26.0 the guard refuses each of these before `payWrap` signs (the 0.13 defaults, unchanged since):
+On `twzrd-x402-gate` 0.29.0 the guard refuses each of these before `payWrap` signs (the 0.13 defaults, unchanged since):
 
 | Refused by default | Reason | Opt out (restores the 0.12.5 outcome) |
 |---|---|---|
@@ -158,6 +158,37 @@ const agent = new AgentRuntime({ plugins: [wzrdPlugin] });
 ```
 
 Without a paying fetch, `WZRD_INTEL_TRUST` returns the HTTP 402 requirements.
+
+## 0.10.5 changes
+
+The `@elizaos/core` peer range widens from `^1.0.0` to `^1.0.0 || ^2.0.0`. On 0.10.4, `npm install`
+next to `@elizaos/core` 2.x stopped with `ERESOLVE`.
+
+- No source change. The plugin imports only types from `@elizaos/core`.
+- Tested on a real `AgentRuntime` of `@elizaos/core` 1.7.2 and 2.0.5: the four actions register,
+  and the `installTwzrdAutoGate` guard pays an allow and refuses an unanswered wash question and a
+  block before `payWrap` signs. Action handlers were not run end to end on 2.x.
+- `@elizaos/core` 2.x needs Node 24 or later. The plugin itself still runs on Node 18 and later
+  with `@elizaos/core` 1.x.
+- Do not install with `--legacy-peer-deps`: it skips `@solana/web3.js`, a peer of `@wzrd_sol/sdk`,
+  and the plugin then fails to load.
+
+## 0.10.4 changes
+
+The `twzrd-x402-gate` pin moves from `0.26.0` to `0.29.0`. npm marks gate 0.26.0 deprecated
+(GHSA-6cqg-vwmj-qw2v, fallback routing in `createTwzrdPayingFetch` and `createTwzrdPolicyFetch`),
+so installing plugin 0.10.3 prints that warning. This plugin calls neither function: its paying
+path is `installTwzrdAutoGate`.
+
+- The pin is exact, so this plugin installs its own copy of the gate: upgrade the plugin.
+- The refusal defaults in the table above are unchanged from gate 0.26.0 to 0.29.0. The plugin's
+  tests pass on 0.29.0 without a change to any expected outcome.
+- One addition on `installTwzrdAutoGate`: when a 402 lists more than one offer, an alternate offer
+  priced above the card's recommended cap is refused (`intel_recommended_cap_exceeded`, gate 0.28.0).
+- The plugin does not use what gate 0.27.0 to 0.29.0 added: the opt-in fallback route, the
+  durable spend ledger of `createBuyerFetch` and `createGuardedX402Fetch` (0.28.x), or the
+  `createBuyerFetch` first-buyer opt-in (0.29.0). The gate's CHANGELOG has the full list.
+- No other source change. `X-Twzrd-Caller` reads `eliza-plugin/0.10.4@0.29.0`.
 
 ## 0.10.3 changes
 

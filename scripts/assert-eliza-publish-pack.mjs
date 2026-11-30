@@ -70,8 +70,14 @@ export function evaluateElizaPublishPack({ pkg, indexSource, tarballEntries, sta
   if (pkg.dependencies?.["twzrd-receipt-verifier"] !== "^1.4.0") {
     errors.push("dependencies.twzrd-receipt-verifier must be ^1.4.0");
   }
-  if (pkg.dependencies?.["twzrd-x402-gate"] !== "0.26.0") {
-    errors.push("dependencies.twzrd-x402-gate must be exactly 0.26.0");
+  if (pkg.dependencies?.["twzrd-x402-gate"] !== "0.29.0") {
+    errors.push("dependencies.twzrd-x402-gate must be exactly 0.29.0");
+  }
+  if (pkg.peerDependencies?.["@elizaos/core"] !== "^1.0.0 || ^2.0.0") {
+    errors.push("peerDependencies.@elizaos/core must be ^1.0.0 || ^2.0.0");
+  }
+  if (pkg.peerDependenciesMeta?.["@elizaos/core"]?.optional !== true) {
+    errors.push("peerDependenciesMeta.@elizaos/core.optional must be true");
   }
   if (!String(pkg.dependencies?.["@wzrd_sol/sdk"] ?? "").startsWith("^0.5.")) {
     errors.push("dependencies.@wzrd_sol/sdk must stay on the 0.5 line");

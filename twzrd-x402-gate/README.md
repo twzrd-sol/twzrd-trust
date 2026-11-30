@@ -33,6 +33,14 @@ wrapper:
   `guarded:<budgetScope>`. Until 0.28.0 `createGuardedX402Fetch` kept its hour in
   memory, and `createBuyerFetch` defaulted to `.twzrd/spend.jsonl`. See
   [Spend ledger file](#spend-ledger-file).
+- `createBuyerFetch` refuses a seller Intel has never evaluated
+  (`twzrd_unevaluated_subject_unknown_subject`). From 0.29.0 a first buyer can opt in
+  with `refuseUnevaluated: false` and `refuseWashUnknown: false`, set together, plus
+  `hourlyBudgetCap`; any other combination throws at construction and no environment
+  variable opens it. The seller then signs only at or under its card's
+  `recommended_cap_usdc` and your caps. `wash_flagged: true`, a `block` decision, a
+  card with no cap and an Intel outage still refuse, and an evaluated seller without a
+  full wash answer still refuses with `twzrd_wash_unknown`.
 - `createBuyerFetch` requires `maxPricePerCall` and `allowedRecipients`, and it
   sets `unsupportedNetworkMode: "strict"`. A network the scorer marks unscored
   is refused. That includes a name containing `devnet`, `testnet`, or
@@ -82,7 +90,7 @@ sentinels: an install with evaluation off still refuses while one is in force.
 `createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
 
 ```bash
-npm install twzrd-x402-gate@0.28.1 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.29.0 @x402/core @x402/fetch
 npx twzrd-buyer-demo
 ```
 
@@ -432,7 +440,7 @@ refuse. Protects the **payer** from a risky **merchant** (`payTo`). Chain-neutra
 ### Default-on AutoGate (5 lines)
 
 ```bash
-npm install twzrd-x402-gate@0.28.1 @x402/core @x402/fetch @x402/svm
+npm install twzrd-x402-gate@0.29.0 @x402/core @x402/fetch @x402/svm
 ```
 
 ```typescript
@@ -471,7 +479,7 @@ transfer on-chain. Wash/sybil edges are primarily discounted in TWZRD scoring, n
 revenue refusal.
 
 ```bash
-npm install twzrd-x402-gate@0.28.1
+npm install twzrd-x402-gate@0.29.0
 ```
 
 ```typescript
@@ -516,7 +524,7 @@ Fixture-backed SVM extract tests live in `test/seller-hook.test.ts` +
 Install the published gate and run against wash fixtures:
 
 ```bash
-npm install twzrd-x402-gate@0.28.1
+npm install twzrd-x402-gate@0.29.0
 # from package root after install, or from a checkout:
 npm run wash-dogfood
 ```
@@ -538,7 +546,7 @@ Gate dogfood: `approved=false` `reason=twzrd_decision_block`, **USDC spent = 0**
 
 **Accurate paste line:**
 
-> Preflight returned decision=block on wash seller 7G73PL… / HuSiSpc… (preflight_id 378468 / 378469, wash_flagged=true). Gate approved=false reason=twzrd_decision_block. No USDC spent. No tx broadcast. Repro: `npm i twzrd-x402-gate@0.28.1 && npm run wash-dogfood` or gist above.
+> Preflight returned decision=block on wash seller 7G73PL… / HuSiSpc… (preflight_id 378468 / 378469, wash_flagged=true). Gate approved=false reason=twzrd_decision_block. No USDC spent. No tx broadcast. Repro: `npm i twzrd-x402-gate@0.29.0 && npm run wash-dogfood` or gist above.
 
 This is a **reproducible demonstration** that the free gate blocks known wash sellers with stamped `preflight_id`s and zero spend. It is **not** proof that external agents already default to this path at scale.
 
@@ -1566,6 +1574,30 @@ A payment is **blocked** when:
 | `refuseUnevaluated` on (the default from 0.13.0) | does not sign | `twzrd_unevaluated_subject_<null_reason>` |
 
 An approval here carries `unevaluated: true` and `score: null`, never a trust score. The free wash check still runs after it, so a wash-flagged unevaluated seller does not sign. `refuseUnevaluated` on (the 0.13.0 default, as in 0.9.9–0.9.16; `TWZRD_REFUSE_UNEVALUATED=0` turns it off): `null_reason: unknown_subject` returns reason `twzrd_unevaluated_subject_unknown_subject` and nothing unevaluated signs.
+
+**Buying from a seller intel has not evaluated yet.** A new seller starts as `unknown_subject` and stays there until independent buyers have paid it, so a buyer that wants to be one of the first has to opt in. Two defaults stand in the way, and both must be turned off:
+
+| Default | Refusal | Opt-out |
+|---|---|---|
+| `refuseUnevaluated` | `twzrd_unevaluated_subject_unknown_subject` | `refuseUnevaluated: false` or `TWZRD_REFUSE_UNEVALUATED=0` |
+| `refuseWashUnknown` (a new seller's card has `wash_flagged: null`) | `twzrd_wash_unknown` | `refuseWashUnknown: false` or `TWZRD_REFUSE_WASH_UNKNOWN=0` |
+
+`createBuyerFetch` reads neither variable. Through 0.28.1 it pins both on and cannot pay a never-evaluated seller; from 0.29.0 it takes `refuseUnevaluated: false` and `refuseWashUnknown: false` together with `hourlyBudgetCap`, and relaxes them for a never-evaluated seller only (see [Defaults by entry point](#defaults-by-entry-point)). On the client hook, use `paymentControl` and set your own caps beside the opt-outs, because the opt-outs remove the two checks that would otherwise stop a seller nobody has vetted:
+
+```typescript
+import { installTwzrdX402ClientHook, createLocalDecisionSigner, createFileSpendLedger } from "twzrd-x402-gate";
+
+// TWZRD_REFUSE_UNEVALUATED=0 and TWZRD_REFUSE_WASH_UNKNOWN=0 in this process's environment.
+installTwzrdX402ClientHook(client, {
+  paymentControl: {
+    signer: createLocalDecisionSigner(),
+    policy: { maxAmountUsd: "0.10", dailyCeilingUsd: "1.00" }, // per call, per day
+    ledger: createFileSpendLedger(".twzrd/first-buyer-spend.jsonl"),
+  },
+});
+```
+
+What still refuses with both opt-outs set: a price above the card's `recommended_cap_usdc` (at most $0.10 for a never-evaluated seller), a card with no finite cap, an unknown price, `wash_flagged: true`, a card outage, and anything over your own `policy` caps. An approval carries `unevaluated: true` and `score: null`. Scope the opt-outs to the process that makes these purchases; do not set them for an agent's whole environment.
 
 A price above `recommended_cap_usdc` returns a reason that starts with `twzrd_over_recommended_cap_`. A direct `createTwzrdBeforePaymentHook` abort of a block card returns reason `twzrd_decision_block`. That reason string is not `block` and is not `twzrd_fail_closed`. A missing `payTo` returns reason `twzrd_unidentifiable_payment_recipient` from `twzrdApprovePayment`. That reason is not `twzrd_missing_payTo`. When the buyer preflight fetch throws and `TWZRD_FAIL_OPEN` is unset, `twzrdApprovePayment` returns reason `twzrd_fail_closed`. That reason is not `twzrd_preflight_fetch_error`.
 
