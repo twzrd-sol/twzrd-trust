@@ -1,4 +1,4 @@
-// Recipe 1: @x402/fetch with the twzrd-x402-gate@0.28.1 spend guard.
+// Recipe 1: @x402/fetch with the twzrd-x402-gate@0.29.0 spend guard.
 // `client` is the x402Client you already hand to wrapFetchWithPayment, with your scheme and signer registered.
 import { createBuyerFetch } from "twzrd-x402-gate";
 
