@@ -3,13 +3,10 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@twzrd1111/mandate": "0.1.1",
+    "@twzrd1111/mandate": "0.1.2",
     "@x402/core": "2.32.0",
     "@x402/evm": "2.32.0",
     "@x402/fetch": "2.32.0",
     "viem": "2.58.4"
-  },
-  "overrides": {
-    "twzrd-x402-gate": "0.29.0"
   }
 }
