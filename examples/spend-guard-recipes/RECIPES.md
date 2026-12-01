@@ -129,7 +129,7 @@ generated in memory with viem `generatePrivateKey()` and never written. Each rec
 |---|---|---|
 | 1 | `node --import ../tripwire.mjs verify.mjs` | exit 0, `RESULT recipe1 over-cap refused before signer: PASS` |
 | 2 | `node --import ../tripwire.mjs verify.mjs` | exit 0, `RESULT recipe2 over-cap refused before credential/signer: PASS` |
-| 3 | `RUN_ROOT=<a temp dir> node verify.mjs` (preloads the tripwire into the sidecar process) | exit 0, `RESULT recipe3 over-cap refused at layer 4 before signer: PASS` |
+| 3 | `RUN_ROOT=<an existing temp dir> node verify.mjs` (preloads the tripwire into the sidecar process) | exit 0, `RESULT recipe3 over-cap refused at layer 4 before signer: PASS` |
 
 Recipe 1 (`r1-x402-fetch`), 0.01 cap:
 - A, quote 0.05: `BuyerFetchBlockedError`, `price_cap_exceeded`. Signer calls 0. Stub saw only the unpaid challenge. 0 trust calls.
