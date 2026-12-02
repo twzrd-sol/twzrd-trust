@@ -83,6 +83,18 @@ async function run() {
     assert.equal(resp.status, 402, "fail-open must not hard-block the payment path");
   }
 
+  // 6. default (no failOpen): preflight unreachable -> blocked. The allow in
+  //    case 5 is opt-in only; an unchecked seller is never handed to the payer.
+  {
+    const cfg = resolveConfig({
+      fetch: (async () => {
+        throw new Error("preflight down");
+      }) as unknown as typeof fetch,
+    });
+    assert.equal(cfg.failOpen, false, "fail-closed is the default");
+    await assert.rejects(() => wrapFetchWithTwzrdGate(merchant402, cfg)("https://merchant/paid"), /payment blocked/);
+  }
+
   console.log("wrap-fetch.test.ts: ALL PASSED");
 }
 

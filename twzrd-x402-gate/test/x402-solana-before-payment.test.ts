@@ -209,6 +209,32 @@ async function run() {
     assert.equal(proof.stock_seat_required, true);
   }
 
+  // --- default (no failOpen): trust service unreachable → abort, signer never runs ---
+  {
+    let signerInvocations = 0;
+    const beforePayment = createTwzrdBeforePaymentHook({
+      fetch: (async () => {
+        throw new Error("preflight down");
+      }) as unknown as typeof fetch,
+    });
+    const outcome = await stockClientPay({
+      beforePayment,
+      requirements: {
+        payTo: WASH_SELLER,
+        network: "solana",
+        amount: "50000",
+        asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        scheme: "exact",
+      },
+      requestUrl: RESOURCE,
+      signTransaction: async () => {
+        signerInvocations += 1;
+      },
+    });
+    assert.equal(outcome.signed, false, "an unreachable trust service must not reach signTransaction by default");
+    assert.equal(signerInvocations, 0);
+  }
+
   // --- installTwzrdAutoGate("x402-solana") returns the same seat ---
   {
     let signerInvocations = 0;

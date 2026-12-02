@@ -30,6 +30,15 @@ async function run() {
     await twzrdOnPaymentRequested(req, resolveConfig({ fetch: pf({ decision: "allow", trust_score: 77, can_spend: true }) })),
     true,
   );
+  // default (no failOpen): trust service down -> deny (false). The permit
+  // below is opt-in only.
+  assert.equal(
+    await twzrdOnPaymentRequested(
+      req,
+      resolveConfig({ fetch: (async () => { throw new Error("down"); }) as unknown as typeof fetch }),
+    ),
+    false,
+  );
   // fail-open -> permit (true)
   assert.equal(
     await twzrdOnPaymentRequested(
