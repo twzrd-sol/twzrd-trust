@@ -34,7 +34,7 @@ pip install twzrd-mcp          # Python
 | `twzrd-mcp-server` / `twzrd-mcp` (this local package) | 6 local tools | Only for paid | You want `quick_trust` / `full_trust` auto-paid locally with caps. |
 
 Start with hosted `twzrd_demo_gate` for a zero-setup, zero-spend transcript of
-the block path: a recorded example, not a live run. The hosted MCP is also [listed on Smithery](https://smithery.ai/servers/wzrd/twzrd-agent-intel).
+the block path: a recorded example, not a live run.
 
 ## The 6 local client tools
 
