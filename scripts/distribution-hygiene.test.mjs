@@ -20,7 +20,18 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SELF = "scripts/distribution-hygiene.test.mjs";
 const TEXT = /\.(md|mjs|cjs|js|ts|json|ya?ml|txt|html)$/;
-const OBSOLETE_LINK = /smithery\.ai|run\.tools|@smithery\/|\bsmithery\s+(?:mcp|auth|login|publish|deploy|search)\b/i;
+const OBSOLETE_LINK = new RegExp(
+  [
+    String.raw`smithery\.ai`,
+    String.raw`run\.tools`,
+    String.raw`@smithery\/`,
+    // the CLI through any runner, flags or version: npx -y smithery@latest, pnpm dlx smithery
+    String.raw`\b(?:npx|bunx|pnpx|(?:pnpm|yarn)\s+dlx)\s+(?:-{1,2}[\w-]+\s+)*smithery\b`,
+    // a bare CLI subcommand: smithery install, smithery run, smithery mcp publish
+    String.raw`\bsmithery(?:@\S+)?\s+(?:mcp|auth|login|logout|publish|deploy|search|install|uninstall|run|dev|build|inspect|playground|list|namespace|skills?)\b`,
+  ].join("|"),
+  "i",
+);
 const OBSOLETE_MENTION = /smithery|run\.tools/i;
 
 function trackedText() {
@@ -50,10 +61,15 @@ test("the patterns catch the links and commands they exist for", () => {
     'npx smithery mcp publish "https://intel.twzrd.xyz/mcp"',
     "SMITHERY_API_KEY=x npx @smithery/cli mcp publish",
     "connect through run.tools",
+    "npx smithery install @wzrd/twzrd-agent-intel --client claude",
+    "npx -y smithery@latest mcp publish https://intel.twzrd.xyz/mcp",
+    "smithery run wzrd/twzrd-agent-intel",
+    "pnpm dlx smithery dev",
   ]) {
     assert.match(s, OBSOLETE_LINK);
   }
   assert.doesNotMatch("Smithery shut down its hosted MCP proxy on 2026-10-31.", OBSOLETE_LINK);
+  assert.doesNotMatch("PulseMCP & Smithery listings", OBSOLETE_LINK);
   assert.doesNotMatch("Hosted MCP: https://intel.twzrd.xyz/mcp", OBSOLETE_MENTION);
 });
 
@@ -64,8 +80,10 @@ test("no tracked file links to the shut-down Smithery proxy or runs its CLI", ()
 });
 
 test("no README names Smithery or run.tools", () => {
-  const readmes = trackedText().filter(([rel]) => /(^|\/)README\.md$/.test(rel));
+  // README.publish.md is the README eliza-plugin-source packs into its tarball.
+  const readmes = trackedText().filter(([rel]) => /(^|\/)readme(\.[\w-]+)?\.md$/i.test(rel));
   assert.ok(readmes.some(([rel]) => rel === "twzrd-mcp-server/README.md"));
+  assert.ok(readmes.some(([rel]) => rel === "eliza-plugin-source/README.publish.md"));
   assert.deepEqual(hitsFor(readmes, OBSOLETE_MENTION), []);
 });
 

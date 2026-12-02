@@ -81,6 +81,20 @@ async function stockClientPay(opts: {
   return { signed: true };
 }
 
+
+// The default-config cases below test the real default, so an exported
+// TWZRD_FAIL_OPEN in the shell running the suite must not leak in.
+async function withoutFailOpenEnv<T>(fn: () => Promise<T>): Promise<T> {
+  const saved = process.env.TWZRD_FAIL_OPEN;
+  delete process.env.TWZRD_FAIL_OPEN;
+  try {
+    return await fn();
+  } finally {
+    if (saved === undefined) delete process.env.TWZRD_FAIL_OPEN;
+    else process.env.TWZRD_FAIL_OPEN = saved;
+  }
+}
+
 async function run() {
   // --- flatten: 2.1.0 string + 3.0.0 ResourceInfo ---
   {
@@ -210,7 +224,7 @@ async function run() {
   }
 
   // --- default (no failOpen): trust service unreachable → abort, signer never runs ---
-  {
+  await withoutFailOpenEnv(async () => {
     let signerInvocations = 0;
     const beforePayment = createTwzrdBeforePaymentHook({
       fetch: (async () => {
@@ -233,7 +247,7 @@ async function run() {
     });
     assert.equal(outcome.signed, false, "an unreachable trust service must not reach signTransaction by default");
     assert.equal(signerInvocations, 0);
-  }
+  });
 
   // --- installTwzrdAutoGate("x402-solana") returns the same seat ---
   {

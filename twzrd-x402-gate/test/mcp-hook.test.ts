@@ -19,6 +19,20 @@ const req = {
   context: { toolName: "surf.market.price" },
 };
 
+
+// The default-config cases below test the real default, so an exported
+// TWZRD_FAIL_OPEN in the shell running the suite must not leak in.
+async function withoutFailOpenEnv<T>(fn: () => Promise<T>): Promise<T> {
+  const saved = process.env.TWZRD_FAIL_OPEN;
+  delete process.env.TWZRD_FAIL_OPEN;
+  try {
+    return await fn();
+  } finally {
+    if (saved === undefined) delete process.env.TWZRD_FAIL_OPEN;
+    else process.env.TWZRD_FAIL_OPEN = saved;
+  }
+}
+
 async function run() {
   // block -> deny (false)
   assert.equal(
@@ -33,9 +47,11 @@ async function run() {
   // default (no failOpen): trust service down -> deny (false). The permit
   // below is opt-in only.
   assert.equal(
-    await twzrdOnPaymentRequested(
-      req,
-      resolveConfig({ fetch: (async () => { throw new Error("down"); }) as unknown as typeof fetch }),
+    await withoutFailOpenEnv(() =>
+      twzrdOnPaymentRequested(
+        req,
+        resolveConfig({ fetch: (async () => { throw new Error("down"); }) as unknown as typeof fetch }),
+      ),
     ),
     false,
   );
