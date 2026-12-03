@@ -195,7 +195,7 @@ export function createTwzrdPolicyFetch(opts: CreateTwzrdPolicyFetchInput): typeo
         // cap (one maxValidityWindowSeconds option feeds both layers), so this
         // does not fire while that check is in place. It stays so a change to
         // `washed` cannot let a long window reach evaluateIntent or the payer
-        // (0.29.0).
+        // (0.29.1).
         for (const offer of offers) {
           const windowRefusal = maxValidityWindowRefusal(offer, maxValidity);
           if (windowRefusal) throw new TwzrdWashAbortError(windowRefusal);

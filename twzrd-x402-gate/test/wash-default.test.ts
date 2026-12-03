@@ -47,7 +47,7 @@ async function run() {
   // wash_flagged true → abort
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: WASH, amount: "50000" },
+      { payTo: WASH, amount: "50000", maxTimeoutSeconds: 60 },
       { fetch: cardFetch({ wash_flagged: true }) },
     );
     assert.ok(r && r.abort === true);
@@ -57,7 +57,7 @@ async function run() {
   // adequately measured clean → proceed
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: CLEAN, amount: "50000" },
+      { payTo: CLEAN, amount: "50000", maxTimeoutSeconds: 60 },
       { fetch: cardFetch({ wash_flagged: false, wash_confidence: "full" }) },
     );
     assert.equal(r, undefined);
@@ -66,7 +66,7 @@ async function run() {
   // missing wash signal on a returned card → unknown, not twzrd_wash_ok
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: CLEAN, amount: "1" },
+      { payTo: CLEAN, amount: "1", maxTimeoutSeconds: 60 },
       { fetch: cardFetch({ in_corpus: true }) },
     );
     assert.ok(r && r.abort === true);
@@ -77,7 +77,7 @@ async function run() {
   // wash_flagged false without coverage → unknown
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: CLEAN, amount: "1" },
+      { payTo: CLEAN, amount: "1", maxTimeoutSeconds: 60 },
       { fetch: cardFetch({ wash_flagged: false }) },
     );
     assert.ok(r && r.abort === true);
@@ -87,7 +87,7 @@ async function run() {
   // Base 2-cycle half-screen → unknown
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: CLEAN, amount: "1" },
+      { payTo: CLEAN, amount: "1", maxTimeoutSeconds: 60 },
       {
         fetch: cardFetch({
           wash_flagged: false,
@@ -102,7 +102,7 @@ async function run() {
   // unevaluated ring → unknown
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: CLEAN, amount: "1" },
+      { payTo: CLEAN, amount: "1", maxTimeoutSeconds: 60 },
       {
         fetch: cardFetch({
           wash_flagged: false,
@@ -117,7 +117,7 @@ async function run() {
   // stale overlay → unknown
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: CLEAN, amount: "1" },
+      { payTo: CLEAN, amount: "1", maxTimeoutSeconds: 60 },
       {
         fetch: cardFetch({
           wash_flagged: false,
@@ -133,7 +133,7 @@ async function run() {
   // corpus-age stale is a warning, not a wash refuse
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: CLEAN, amount: "50000" },
+      { payTo: CLEAN, amount: "50000", maxTimeoutSeconds: 60 },
       {
         fetch: cardFetch({
           wash_flagged: false,
@@ -150,7 +150,7 @@ async function run() {
   // network throw → fail-closed (intel outage is not a missing wash signal)
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: WASH, amount: "1" },
+      { payTo: WASH, amount: "1", maxTimeoutSeconds: 60 },
       { fetch: downFetch() },
     );
     assert.ok(r && r.abort === true);
@@ -160,7 +160,7 @@ async function run() {
   // 503 → fail-closed
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: WASH, amount: "1" },
+      { payTo: WASH, amount: "1", maxTimeoutSeconds: 60 },
       { fetch: non2xxFetch() },
     );
     assert.ok(r && r.abort === true);
@@ -170,7 +170,7 @@ async function run() {
   // same outages proceed only when failOpen is opted in
   {
     const r = await evaluateWashOnlyBeforePayment(
-      { payTo: WASH, amount: "1" },
+      { payTo: WASH, amount: "1", maxTimeoutSeconds: 60 },
       { fetch: downFetch(), failOpen: true },
     );
     assert.equal(r, undefined);
@@ -266,7 +266,7 @@ async function run() {
       );
     }) as unknown as typeof fetch;
     await createTwzrdWashBeforePaymentHook({ fetch: fetchSpy })(
-      { payTo: CLEAN, amount: "1" },
+      { payTo: CLEAN, amount: "1", maxTimeoutSeconds: 60 },
       {},
     );
     assert.equal(calls.length, 1);

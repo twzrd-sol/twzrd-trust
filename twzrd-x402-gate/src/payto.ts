@@ -188,7 +188,7 @@ export const DEFAULT_MAX_VALIDITY_WINDOW_SECONDS = 300;
 /**
  * An `exact`/`upto` offer on any network that is not Solana whose
  * `maxTimeoutSeconds` is above the payer's validity-window cap, or is
- * missing, zero, negative, NaN, infinite or not an integer (0.29.0). Refused
+ * missing, zero, negative, NaN, infinite or not an integer (0.29.1). Refused
  * before intel and before any signature, on every payer seat that reads the
  * selected requirement. Gateway batching offers keep their own 8-day rule
  * (`gatewayBatchRefusal`), and Solana offers are not checked: x402-solana

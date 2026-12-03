@@ -24,7 +24,7 @@ const BASE_USDC = "0x833589fCd6eDb6E08f4c7C32D4f71b54bdA02913";
 const MAINNET_USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 const SOLANA_SELLER = "7G73PLhKvAPBGTzG5ESAE4coE7QrVeTTKfhTxQZbyGgC";
 
-const cleanBase = { scheme: "exact", network: "eip155:8453", payTo: CLEAN, amount: "1000", asset: BASE_USDC };
+const cleanBase = { scheme: "exact", network: "eip155:8453", payTo: CLEAN, amount: "1000", asset: BASE_USDC, maxTimeoutSeconds: 60 };
 const mainnet = { scheme: "exact", network: "eip155:1", payTo: ATTACKER, amount: "50000", asset: MAINNET_USDC };
 
 /** Intel that allows every seller it is asked about, and records who it was asked about. */
@@ -110,7 +110,7 @@ test("Base entries, alone or beside a rail an EVM signer cannot pay, are still s
   const otherRail = { scheme: "exact", network: "stellar:pubnet", payTo: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ", amount: "1000" };
   const cases: Array<[string, unknown[]]> = [
     ["Base alone", [cleanBase]],
-    ["Base by chain id", [{ scheme: "exact", chainId: 8453, payTo: CLEAN, amount: "1000" }]],
+    ["Base by chain id", [{ scheme: "exact", chainId: 8453, payTo: CLEAN, amount: "1000", maxTimeoutSeconds: 60 }]],
     ["Base by network and chain id", [{ ...cleanBase, chainId: "8453" }]],
     ["Base by v1 name", [{ ...cleanBase, network: "BASE" }]],
     ["two Base entries", [cleanBase, { ...cleanBase, amount: "2000" }]],

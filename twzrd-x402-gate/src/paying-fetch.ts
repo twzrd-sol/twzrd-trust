@@ -90,7 +90,7 @@ export type CreateTwzrdPayingFetchInput = WashDefaultOptions & {
   deliveryCapture?: boolean;
   /**
    * Longest a signed payment authorization may stay settleable, in seconds
-   * (default 300, 0.29.0). An `exact`/`upto` offer on any network that is
+   * (default 300, 0.29.1). An `exact`/`upto` offer on any network that is
    * not Solana asking for more, or with a missing, zero, negative, NaN,
    * infinite or non-integer `maxTimeoutSeconds`, aborts with
    * `max_validity_window_refused` before any card lookup and before the 402
@@ -235,7 +235,7 @@ export function createTwzrdPayingFetch(opts: CreateTwzrdPayingFetchInput): typeo
     if (offers.length === 0) throw new TwzrdWashAbortError("twzrd_unidentifiable_payment_recipient");
     if (offers.length > MAX_DISTINCT_OFFERS) throw new TwzrdWashAbortError(TOO_MANY_PAYMENT_OPTIONS);
     // Every entry the payer could take must keep its signed authorization
-    // inside the validity-window cap (0.29.0), before any card lookup. A wash
+    // inside the validity-window cap (0.29.1), before any card lookup. A wash
     // abort, so the caller never reads the refusal as a dead origin and pays
     // its fallback route instead.
     for (const offer of offers) {
@@ -246,7 +246,8 @@ export function createTwzrdPayingFetch(opts: CreateTwzrdPayingFetchInput): typeo
       if (!payToFromRequirements(offer).payTo) throw new TwzrdWashAbortError("twzrd_unidentifiable_payment_recipient");
       const decision = await evaluateWashOnlyBeforePayment(
         mapWashRequirements(offer as WashSelectedRequirements & Record<string, unknown>, { requestUrl }),
-        opts,
+        // The cap this fetch was built with, so a raised cap is not re-read as 300.
+        { ...opts, maxValidityWindowSeconds: maxValidity },
       );
       if (decision && decision.abort === true) throw new TwzrdWashAbortError(decision.reason);
     }

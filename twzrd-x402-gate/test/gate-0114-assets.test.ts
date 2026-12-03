@@ -38,7 +38,7 @@ const intel = (async (_u: unknown, init: { body: string }) => {
   seen.push(w);
   return new Response(JSON.stringify({ readiness_card: w === BWASH ? wash : ok }), { status: 200 });
 }) as unknown as typeof fetch;
-const entry = (network: string, payTo: string, amount = "1000") => ({ scheme: "exact", network, asset: BUSDC, payTo, amount });
+const entry = (network: string, payTo: string, amount = "1000") => ({ scheme: "exact", network, asset: BUSDC, payTo, amount, maxTimeoutSeconds: 60 });
 
 test("Base worker: a spelling-variant Base sibling is scored, not skipped", async () => {
   for (const variant of ["BASE", "base", "base-mainnet", "eip155:8453 ", " Eip155:8453"]) {

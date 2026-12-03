@@ -109,7 +109,7 @@ test("the Base Worker approval refuses an offer whose scheme is not exact", asyn
     readiness_card: { decision: "allow", trust_score: 90, score: 90, recommended_cap_usdc: 100, wash_flagged: false },
   }), { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
   const approve = createTwzrdCloudflareBaseApproval({ fetch: intel });
-  const exact = { scheme: "exact", network: BASE, payTo: EIP55, amount: "1000", asset: BASE_USDC };
+  const exact = { scheme: "exact", network: BASE, payTo: EIP55, amount: "1000", asset: BASE_USDC, maxTimeoutSeconds: 60 };
   assert.equal(await approve({ resource: "https://worker.example/paid-tool", accepts: [exact] }), true, "control");
   for (const scheme of ["auth-capture", "batch-settlement", "upto", "deferred"]) {
     assert.equal(

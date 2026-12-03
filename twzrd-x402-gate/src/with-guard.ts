@@ -107,7 +107,7 @@ export function withTwzrdGuard(
     }
     // firstRefusedOffer below skips `first`, and evaluate_x402_resource does not
     // read the validity window, so the entry the payer prefers is checked here,
-    // before any intel call (0.29.0). The other entries are checked inside
+    // before any intel call (0.29.1). The other entries are checked inside
     // firstRefusedOffer with the same resolved cap.
     if (offers.length > 0) {
       const firstWindow = maxValidityWindowRefusal(first, config.maxValidityWindowSeconds);

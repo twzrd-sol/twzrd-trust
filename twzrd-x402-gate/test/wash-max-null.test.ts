@@ -147,7 +147,7 @@ test("withTwzrdGuard reads the wash cap once, when it is built", async () => {
 
 test("wash-default path: the same three cases", async () => {
   const cardOnly = (async () => jsonResponse(FLAGGED)) as unknown as typeof fetch;
-  const selected = { payTo: SELLER, amount: "10000" };
+  const selected = { payTo: SELLER, amount: "10000", maxTimeoutSeconds: 60 };
   await withWashEnv("1000", async () => {
     const viaEnv = await evaluateWashOnlyBeforePayment(selected, { fetch: cardOnly });
     assert.equal(viaEnv, undefined, "left out: the env soft cap pays");

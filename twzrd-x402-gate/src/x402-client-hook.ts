@@ -56,7 +56,7 @@ export type X402SelectedRequirements = {
   /**
    * The seller-set validity window (seconds) the paying client derives the
    * authorization's `validBefore` from. Required on every non-Solana
-   * exact/upto requirement since 0.29.0: without it the max-validity-window
+   * exact/upto requirement since 0.29.1: without it the max-validity-window
    * refusal fires, so an adapter that builds this object field by field must
    * pass it through.
    */
@@ -954,11 +954,18 @@ export function mapX402SolanaRequirements(
     resourceFromReq ??
     flattenDeclaredResource(context?.declaredResource) ??
     context?.requestUrl;
-  // Keep extra on every return. Dropping it let a caller score the mapped
-  // object and never see extra.splits.
-  const carried = Object.prototype.hasOwnProperty.call(requirements, "extra")
-    ? { extra: requirements.extra as X402SelectedRequirements["extra"] }
-    : {};
+  // Keep extra and the window on every return. Dropping extra let a caller
+  // score the mapped object and never see extra.splits; dropping
+  // maxTimeoutSeconds let a refused window read clean on the copy (0.29.1).
+  // The window is carried as given, so a string or other malformed value
+  // still refuses on the copy.
+  const carried: Pick<X402SelectedRequirements, "extra" | "maxTimeoutSeconds"> = {};
+  if (Object.prototype.hasOwnProperty.call(requirements, "extra")) {
+    carried.extra = requirements.extra as X402SelectedRequirements["extra"];
+  }
+  if (Object.prototype.hasOwnProperty.call(requirements, "maxTimeoutSeconds")) {
+    carried.maxTimeoutSeconds = requirements.maxTimeoutSeconds as number;
+  }
   // A conflicted entry keeps its RAW fields. Collapsing them into one value
   // here used to launder the conflict: every check downstream saw a clean,
   // consistent entry while the client paid from the original.

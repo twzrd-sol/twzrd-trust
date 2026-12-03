@@ -8,7 +8,7 @@
  * authorization). Solana means an exact label from a fixed list, or `solana:`
  * plus one of the three Solana network references (mainnet, devnet, testnet);
  * anything else, a look-alike included, is capped.
- * 0.29.0.
+ * 0.29.1.
  *
  * Run: npx tsx --test test/max-validity-window.test.ts
  */
@@ -75,7 +75,7 @@ const evmOffer = (o: Partial<Omit<PaymentRequirements, "network">> & { network?:
 test("maxValidityWindowRefusal: over the cap refuses; at the cap passes", () => {
   assert.equal(maxValidityWindowRefusal(evmOffer({ maxTimeoutSeconds: 301 }), 300), MAX_VALIDITY_WINDOW_REFUSED);
   assert.equal(maxValidityWindowRefusal(evmOffer({ maxTimeoutSeconds: 300 }), 300), undefined);
-  // The heist's year-long offer refuses at the default.
+  // A year-long offer refuses at the default.
   assert.equal(maxValidityWindowRefusal(evmOffer({ maxTimeoutSeconds: 31_536_000 }), DEFAULT_MAX_VALIDITY_WINDOW_SECONDS), MAX_VALIDITY_WINDOW_REFUSED);
   // A raised cap signs what the default refuses.
   assert.equal(maxValidityWindowRefusal(evmOffer({ maxTimeoutSeconds: 301 }), 400), undefined);
@@ -244,7 +244,7 @@ test("resolveMaxValidityWindowSeconds: default 300, positive integers only", () 
 });
 
 /* ------------------------------------------------------------------ */
-/* createBuyerFetch seat (the heist's seat)                             */
+/* createBuyerFetch seat                                                */
 /* ------------------------------------------------------------------ */
 
 function buyerSetup(opts: { maxValidityWindowSeconds?: number; omitTimeout?: boolean; timeout?: unknown } = {}) {
@@ -292,7 +292,7 @@ function buyerSetup(opts: { maxValidityWindowSeconds?: number; omitTimeout?: boo
   return { state, fetch };
 }
 
-test("buyer-fetch: the heist's year-long authorization refuses before signing, zero intel", async () => {
+test("buyer-fetch: a year-long authorization refuses before signing, zero intel", async () => {
   const { state, fetch } = buyerSetup({ timeout: 31_536_000 });
   await assert.rejects(fetch(URL), (e: unknown) => {
     assert.ok(e instanceof BuyerFetchBlockedError);
