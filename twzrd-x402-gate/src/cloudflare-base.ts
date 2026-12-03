@@ -410,6 +410,51 @@ class OfferRefusal extends Error {
   }
 }
 
+/**
+ * Circle Gateway wallet contracts (mainnet, testnet), lowercased, and the
+ * longest windows this module signs. Restated from payto.ts because this module
+ * imports nothing; test/validity-window-bypass.test.ts checks they agree.
+ */
+const GATEWAY_WALLET_CONTRACTS: ReadonlySet<string> = new Set([
+  "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+  "0x0077777d7eba4688bdef3e311b846f25870a19b9",
+]);
+const GATEWAY_MAX_TIMEOUT_SECONDS = 8 * 24 * 60 * 60;
+const EVM_MAX_TIMEOUT_SECONDS = 60 * 60;
+
+/**
+ * The signer reads `validBefore` from the offer's `maxTimeoutSeconds`, and a
+ * Gateway batching offer's EIP-712 domain from `extra` (0.29.1). Before this
+ * the module read neither, so a ten-year window or an unpinned Gateway
+ * contract was signed after a clean preflight. Same rules as the main entry.
+ */
+function windowRefusal(accept: Record<string, unknown>): OfferRefusal | undefined {
+  const extra = accept.extra;
+  const x =
+    extra !== null && typeof extra === "object" && !Array.isArray(extra) ? (extra as Record<string, unknown>) : undefined;
+  const gateway = x?.name === "GatewayWalletBatched";
+  if (gateway) {
+    const vc = x?.verifyingContract;
+    if (typeof vc !== "string" || !GATEWAY_WALLET_CONTRACTS.has(vc.trim().toLowerCase())) {
+      return new OfferRefusal("gateway_verifying_contract_refused", "[twzrd] Gateway offer names a contract that is not a Gateway wallet");
+    }
+    // Circle's client reads a missing version as "1".
+    const v = x?.version;
+    if (v !== undefined && v !== "1" && v !== "2") {
+      return new OfferRefusal("gateway_version_refused", "[twzrd] Gateway offer names a version Circle does not sign");
+    }
+  }
+  const t = accept.maxTimeoutSeconds;
+  if (t === undefined || t === null) return undefined;
+  const cap = gateway ? GATEWAY_MAX_TIMEOUT_SECONDS : EVM_MAX_TIMEOUT_SECONDS;
+  if (typeof t !== "number" || !Number.isInteger(t) || t < 0 || t > cap) {
+    return gateway
+      ? new OfferRefusal("gateway_timeout_refused", "[twzrd] Gateway offer asks for a window above 8 days")
+      : new OfferRefusal("evm_timeout_refused", "[twzrd] Base offer asks for a window above 1 hour");
+  }
+  return undefined;
+}
+
 function refusalCode(error: unknown): string {
   return error instanceof OfferRefusal ? error.code : "invalid_base_offer";
 }
@@ -447,6 +492,8 @@ function baseOffer(requirements: CloudflareBaseRequirements): { payTo: string; p
   if (asset != null && String(asset).toLowerCase() !== BASE_USDC) {
     throw new OfferRefusal("twzrd_non_usdc_asset", "[twzrd] Base offer names an asset other than USDC");
   }
+  const refused = windowRefusal(accept as Record<string, unknown>);
+  if (refused) throw refused;
   const priceUsdc = Number(amount) / 1_000_000;
   // 400 digits overflow Number to Infinity; the Solana hook refuses that as twzrd_invalid_price.
   if (!Number.isFinite(priceUsdc)) {

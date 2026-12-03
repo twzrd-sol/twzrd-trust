@@ -2,6 +2,29 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.29.1 (unreleased)
+
+- **Validity-window check on every EVM signing seat.** The x402 EVM clients sign
+  `validBefore` (EIP-3009) or the Permit2 `deadline` as now + `maxTimeoutSeconds`, so the
+  seller sets how long a signed authorization stays spendable. Three paths reached signing
+  without a check on that window:
+  - **Plain EVM offers.** Only Circle Gateway batching offers were bounded (8 days, 0.26.0).
+    Any other EVM offer asking for more than 1 hour (`EVM_MAX_TIMEOUT_SECONDS`), or whose
+    `maxTimeoutSeconds` is not a non-negative integer, is now refused as
+    `evm_timeout_refused` on every seat that reads `resolveRequirementFields`. A string
+    `"60"` was concatenated by the client (now + "60" = "<now>60"), not added. Solana offers
+    are unchanged.
+  - **`createTwzrdPayingFetch` and `createTwzrdWashBeforePayment`.** `mapWashRequirements`
+    copied a refused entry without `maxTimeoutSeconds`, so the wash-only evaluator re-read a
+    clean copy and a refused Gateway window was signed. The copy now keeps the window, and so
+    does `mapX402SolanaRequirements`.
+  - **`twzrd-x402-gate/cloudflare-base`.** The standalone Base seat read neither `extra` nor
+    `maxTimeoutSeconds`, so a Gateway offer with any window or any `verifyingContract` was
+    approved and signed. It now restates the Gateway pins (`gateway_verifying_contract_refused`,
+    `gateway_version_refused`, `gateway_timeout_refused`) and the 1-hour EVM cap
+    (`evm_timeout_refused`).
+- New exports: `EVM_TIMEOUT_REFUSED`, `EVM_MAX_TIMEOUT_SECONDS`, `evmTimeoutRefusal`.
+
 ## 0.29.0 (2026-11-29)
 
 - **`createBuyerFetch` first-buyer opt-in.** A seller Intel has never evaluated

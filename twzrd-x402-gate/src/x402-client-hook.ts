@@ -54,6 +54,8 @@ export type X402SelectedRequirements = {
   resource?: string;
   scheme?: string;
   extra?: Record<string, unknown>;
+  /** Carried whenever present, so a refused window reads the same on the copy (0.29.1). */
+  maxTimeoutSeconds?: unknown;
 };
 
 /**
@@ -927,6 +929,10 @@ export function mapX402SolanaRequirements(
   const carried = Object.prototype.hasOwnProperty.call(requirements, "extra")
     ? { extra: requirements.extra as X402SelectedRequirements["extra"] }
     : {};
+  // Same for the window: the client signs validBefore from it.
+  if (Object.prototype.hasOwnProperty.call(requirements, "maxTimeoutSeconds")) {
+    (carried as Record<string, unknown>).maxTimeoutSeconds = requirements.maxTimeoutSeconds;
+  }
   // A conflicted entry keeps its RAW fields. Collapsing them into one value
   // here used to launder the conflict: every check downstream saw a clean,
   // consistent entry while the client paid from the original.

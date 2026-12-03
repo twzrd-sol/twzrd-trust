@@ -1690,6 +1690,7 @@ Approval reasons, for `onDecision` consumers: `twzrd_allow`, `twzrd_warn_allowed
 | `gateway_verifying_contract_refused` | A Circle Gateway batching offer (`extra.name` `GatewayWalletBatched`) names an `extra.verifyingContract` that is not Gateway's wallet contract (mainnet `0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE`, testnet `0x0077777d7EBA4688BDeF3E311b846F25870A19B9`). Circle's client signs the domain with the contract the seller names. Refused before intel and before signing on every entry point, in every mode (0.26.0+). |
 | `gateway_version_refused` | A Gateway batching offer's `extra.version` is not `"1"` or `"2"` (0.26.0+). |
 | `gateway_timeout_refused` | A Gateway batching offer's `maxTimeoutSeconds` is above 8 days or not a non-negative integer. Circle's client signs `validBefore` = now + max(`maxTimeoutSeconds`, 7 days + 100 s) (0.26.0+). |
+| `evm_timeout_refused` | An EVM offer that is not a Gateway batching offer asks for a `maxTimeoutSeconds` above 1 hour, or one that is not a non-negative integer. The EVM clients sign `validBefore` (or the Permit2 `deadline`) = now + `maxTimeoutSeconds`, and a string is concatenated, not added (0.29.1+). |
 | `payment_control_unevaluable: missing <field>` | Payment Control is on and the requirement has no amount or `payTo`. |
 | `payment_control_block:<reason codes>` | Payment Control (`paymentControl` option) refused the intent. |
 | `twzrd_escalated_warn_block (paid quick score <score> < <floor>)` | `escalateOnWarn` bought the $0.001 `/quick` score and it is below the floor. |

@@ -45,6 +45,9 @@ export {
   GATEWAY_WALLET_CONTRACTS,
   GATEWAY_MAX_TIMEOUT_SECONDS,
   gatewayBatchRefusal,
+  EVM_TIMEOUT_REFUSED,
+  EVM_MAX_TIMEOUT_SECONDS,
+  evmTimeoutRefusal,
   isBaseUnitAmount,
   TWZRD_FEE_PAYER,
 } from "./payto.js";

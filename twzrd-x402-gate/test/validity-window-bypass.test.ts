@@ -3,33 +3,31 @@
  *
  * The x402 EVM clients sign `validBefore` (EIP-3009) or `deadline` (Permit2)
  * as `now + maxTimeoutSeconds`, so the seller decides how long the signed
- * authorization stays spendable. The gate's only check on that window is the
- * Circle Gateway batching pin in payto.ts (`gatewayBatchRefusal`, 0.26.0 F4):
- * a `GatewayWalletBatched` offer asking for more than 8 days, or a
- * maxTimeoutSeconds that is not a non-negative integer, is refused as
- * `gateway_timeout_refused` through `resolveRequirementFields().conflict`.
+ * authorization stays spendable. Two checks bound that window, both read
+ * through `resolveRequirementFields().conflict`:
+ *  - a Circle Gateway batching offer (`GatewayWalletBatched`) asking for more
+ *    than 8 days is `gateway_timeout_refused` (payto.ts, 0.26.0 F4);
+ *  - any other EVM offer asking for more than 1 hour is `evm_timeout_refused`
+ *    (payto.ts, 0.29.1).
+ * Both refuse a maxTimeoutSeconds that is not a non-negative integer.
  *
- * Part 1 locks in the seats that reach that check today, so a refactor cannot
- * drop it silently. gateway-offer-pin.test.ts covers the verifyingContract pin
- * on some of these seats; nothing covered the timeout pin per seat.
+ * Part 1 locks in the seats that reached the Gateway check before 0.29.1, so a
+ * refactor cannot drop it silently.
  *
- * Part 2 records the paths that reach signing WITHOUT the check. Each is
- * marked `todo`: it runs and reports, but does not fail the suite until the
- * fix lands. Drop the `todo` with the fix.
+ * Part 2 covers the paths that reached signing WITHOUT a check until 0.29.1:
  *
- *   A. mapWashRequirements (wash-default.ts) copies a conflicted entry field
- *      by field and leaves out maxTimeoutSeconds. The wash-only evaluator
- *      re-reads the copy, the timeout is gone, and the Gateway check passes.
- *      Reached by createTwzrdPayingFetch (an @x402/fetch payer, so an EVM
- *      Gateway client) and createTwzrdWashBeforePayment. mapX402SolanaRequirements
- *      drops it too, but createTwzrdBeforePaymentHook evaluates the raw
- *      requirements, so that seat holds (Part 1).
+ *   A. mapWashRequirements (wash-default.ts) copied a conflicted entry field
+ *      by field and left out maxTimeoutSeconds. The wash-only evaluator
+ *      re-read the copy, the timeout was gone, and the check passed. Reached
+ *      by createTwzrdPayingFetch and createTwzrdWashBeforePayment. The copy
+ *      now keeps the window (mapX402SolanaRequirements too).
  *   B. cloudflare-base.ts restates the package rules without imports and
- *      never reads `extra` or maxTimeoutSeconds: a Gateway offer with any
- *      window (or any verifyingContract) is approved and signed.
- *   C. No seat checks the window on a plain `exact` EVM offer. A seller can
+ *      read neither `extra` nor maxTimeoutSeconds: a Gateway offer with any
+ *      window, or any verifyingContract, was approved and signed. It now
+ *      restates the Gateway pins and the EVM cap.
+ *   C. No seat checked the window on a plain `exact` EVM offer. A seller could
  *      ask for years, and a STRING maxTimeoutSeconds is concatenated by the
- *      official client: now + "60" is "<now>60", tens of thousands of years.
+ *      official client: now + "60" is "<now>60", about 300 years.
  *
  * Run: npx tsx --test test/validity-window-bypass.test.ts
  */
@@ -47,6 +45,8 @@ import { evaluate_x402_resource } from "../src/evaluate.js";
 import { x402RequirementsToIntent } from "../src/intent-adapters.js";
 import { twzrdOnPaymentRequested } from "../src/mcp-hook.js";
 import {
+  EVM_MAX_TIMEOUT_SECONDS,
+  EVM_TIMEOUT_REFUSED,
   GATEWAY_MAX_TIMEOUT_SECONDS,
   GATEWAY_TIMEOUT_REFUSED,
   resolveRequirementFields,
@@ -57,6 +57,7 @@ import { wrapFetchWithTwzrdGate } from "../src/wrap-fetch.js";
 import {
   createTwzrdBeforePaymentHook,
   evaluateBeforePaymentCreation,
+  mapX402SolanaRequirements,
 } from "../src/x402-client-hook.js";
 
 const MAINNET_GATEWAY = "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE";
@@ -117,7 +118,7 @@ function allowIntel() {
 }
 const quiet = { refuseWashFlagged: false, refuseWashUnknown: false } as const;
 
-// ── Part 1: seats that reach the check today ─────────────────────────────
+// ── Part 1: seats that reached the Gateway check before 0.29.1 ───────────
 
 test("the pin refuses a long or non-integer Gateway window and keeps the recipient", () => {
   for (const t of [TEN_YEARS, GATEWAY_MAX_TIMEOUT_SECONDS + 1, "60", "345600", 1.5, -1]) {
@@ -206,13 +207,12 @@ test("policy seats (x402RequirementsToIntent) refuse a 10-year Gateway window", 
   assert.throws(() => x402RequirementsToIntent(longGateway() as never, { resourceUrl: RESOURCE }), /gateway_timeout_refused/);
 });
 
-// ── Part 2: paths that reach signing without the check ───────────────────
+// ── Part 2: paths that reached signing without a check until 0.29.1 ──────
 
 test(
-  "A: mapWashRequirements keeps maxTimeoutSeconds on a conflicted entry",
-  { todo: "mapWashRequirements drops maxTimeoutSeconds, laundering gateway_timeout_refused" },
+  "A: the wash and Solana mappers keep maxTimeoutSeconds on a conflicted entry",
   () => {
-    for (const map of [mapWashRequirements]) {
+    for (const map of [mapWashRequirements, mapX402SolanaRequirements]) {
       const m = map(longGateway() as never) as Record<string, unknown>;
       assert.equal(m.maxTimeoutSeconds, TEN_YEARS, `${map.name} dropped maxTimeoutSeconds`);
       assert.equal(resolveRequirementFields(m).conflict, GATEWAY_TIMEOUT_REFUSED, `${map.name} laundered the refusal`);
@@ -222,7 +222,6 @@ test(
 
 test(
   "A: the wash-only evaluator (createTwzrdPayingFetch's check) refuses a 10-year Gateway window",
-  { todo: "createTwzrdPayingFetch scores mapWashRequirements(offer), which has no maxTimeoutSeconds" },
   async () => {
     const intel = allowIntel();
     const r = await evaluateWashOnlyBeforePayment(mapWashRequirements(longGateway() as never), { fetch: intel.fetch });
@@ -243,19 +242,20 @@ async function cloudflareBase(accepts: Array<Record<string, unknown>>) {
   const requirements = { resource: RESOURCE, accepts };
   const approved = await createTwzrdCloudflareBaseApproval({ fetch: intelFetch })(requirements);
   let signed = 0;
+  let reasons: string[] = [];
   try {
     await withTwzrdBasePreflight(requirements, { fetch: intelFetch }, async () => {
       signed += 1;
     });
   } catch (error) {
     assert.ok(error instanceof TwzrdBasePaymentBlockedError, String(error));
+    reasons = error.verdict.reasons;
   }
-  return { approved, signed };
+  return { approved, signed, reasons };
 }
 
 test(
   "B: the Cloudflare Base seat refuses a 10-year Gateway window",
-  { todo: "cloudflare-base.ts baseOffer never reads maxTimeoutSeconds" },
   async () => {
     const r = await cloudflareBase([longGateway()]);
     assert.equal(r.approved, false);
@@ -265,7 +265,6 @@ test(
 
 test(
   "B: the Cloudflare Base seat refuses an unpinned Gateway verifyingContract",
-  { todo: "cloudflare-base.ts baseOffer never reads extra, so the 0.26.0 F3 pin is missing too" },
   async () => {
     const r = await cloudflareBase([gatewayOffer({ verifyingContract: ATTACKER })]);
     assert.equal(r.approved, false);
@@ -276,7 +275,6 @@ test(
 for (const t of [TEN_YEARS, "60"]) {
   test(
     `C: the client hook refuses a plain exact EVM offer with maxTimeoutSeconds ${JSON.stringify(t)}`,
-    { todo: "no seat bounds the validity window on a non-Gateway EVM offer" },
     async () => {
       const intel = allowIntel();
       const r = await evaluateBeforePaymentCreation(exactOffer(t) as never, {
@@ -287,3 +285,84 @@ for (const t of [TEN_YEARS, "60"]) {
     },
   );
 }
+
+// ── Boundaries and agreement ─────────────────────────────────────────────
+
+test("the EVM cap: 1 hour passes, 1 hour + 1 s and non-integers are refused, a missing window passes", () => {
+  assert.equal(EVM_MAX_TIMEOUT_SECONDS, 3600);
+  for (const t of [0, 60, 300, 600, EVM_MAX_TIMEOUT_SECONDS, undefined]) {
+    assert.equal(resolveRequirementFields(exactOffer(t)).conflict, undefined, String(t));
+  }
+  for (const t of [EVM_MAX_TIMEOUT_SECONDS + 1, TEN_YEARS, "60", "3600", 1.5, -1, Number.POSITIVE_INFINITY, Number.NaN]) {
+    const f = resolveRequirementFields(exactOffer(t));
+    assert.equal(f.conflict, EVM_TIMEOUT_REFUSED, String(t));
+    assert.equal(f.payTo, SELLER);
+  }
+  // Every EVM spelling classifyNetwork knows: v1 names, other chains, and no
+  // network with a 0x recipient.
+  for (const network of ["base", "base-sepolia", "eip155:84532", "eip155:137", "polygon", undefined]) {
+    const o = { ...exactOffer(TEN_YEARS), network };
+    assert.equal(resolveRequirementFields(o).conflict, EVM_TIMEOUT_REFUSED, String(network));
+  }
+});
+
+test("the EVM cap leaves Solana and Gateway offers to their own rules", () => {
+  const sol = {
+    scheme: "exact",
+    network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    amount: "1000",
+    payTo: "F1AbWuXJcBT9arW9wc6Xr2vom5NBtngWsz6Ht16jRBLM",
+    maxTimeoutSeconds: TEN_YEARS,
+  };
+  assert.equal(resolveRequirementFields(sol).conflict, undefined, "Solana signs no validBefore");
+  assert.equal(resolveRequirementFields(gatewayOffer()).conflict, undefined, "Gateway at 4 days");
+  assert.equal(
+    resolveRequirementFields(longGateway(GATEWAY_MAX_TIMEOUT_SECONDS)).conflict,
+    undefined,
+    "Gateway at 8 days",
+  );
+  assert.equal(resolveRequirementFields(longGateway(GATEWAY_MAX_TIMEOUT_SECONDS + 1)).conflict, GATEWAY_TIMEOUT_REFUSED);
+});
+
+test("the client hook lets a 1-hour exact offer through to intel", async () => {
+  const intel = allowIntel();
+  const r = await evaluateBeforePaymentCreation(exactOffer(EVM_MAX_TIMEOUT_SECONDS) as never, {
+    fetch: intel.fetch, unsupportedNetworkMode: "strict", ...quiet,
+  });
+  assert.doesNotMatch(String(r?.reason ?? ""), /timeout_refused/);
+  assert.ok(intel.intelCalls() > 0, "a window inside the cap is scored, not refused on shape");
+});
+
+test("the mappers keep the window on a clean entry too", () => {
+  for (const map of [mapWashRequirements, mapX402SolanaRequirements]) {
+    const m = map(exactOffer(60) as never) as Record<string, unknown>;
+    assert.equal(m.maxTimeoutSeconds, 60, map.name);
+    const none = map({ ...exactOffer(60), maxTimeoutSeconds: undefined } as never) as Record<string, unknown>;
+    assert.equal(none.maxTimeoutSeconds, undefined, map.name);
+  }
+});
+
+test("the Cloudflare Base seat signs what the main entry signs and refuses with the same code", async () => {
+  const offers: Array<Record<string, unknown>> = [
+    exactOffer(60),
+    exactOffer(EVM_MAX_TIMEOUT_SECONDS),
+    exactOffer(EVM_MAX_TIMEOUT_SECONDS + 1),
+    exactOffer("60"),
+    gatewayOffer(),
+    longGateway(GATEWAY_MAX_TIMEOUT_SECONDS),
+    longGateway(GATEWAY_MAX_TIMEOUT_SECONDS + 1),
+    gatewayOffer({ verifyingContract: ATTACKER }),
+    gatewayOffer({ verifyingContract: "0x0077777d7eba4688bdef3e311b846f25870a19b9" }),
+    gatewayOffer({ version: "3" }),
+    gatewayOffer({ version: undefined }),
+  ];
+  for (const o of offers) {
+    const expected = resolveRequirementFields(o).conflict;
+    const r = await cloudflareBase([o]);
+    const label = JSON.stringify({ t: o.maxTimeoutSeconds, extra: o.extra });
+    assert.equal(r.approved, expected === undefined, label);
+    assert.equal(r.signed, expected === undefined ? 1 : 0, label);
+    if (expected !== undefined) assert.deepEqual(r.reasons, [expected], label);
+  }
+});

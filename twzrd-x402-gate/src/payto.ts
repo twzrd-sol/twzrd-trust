@@ -1,4 +1,4 @@
-import { solanaCluster, type SolanaCluster } from "./network.js";
+import { classifyNetwork, solanaCluster, type SolanaCluster } from "./network.js";
 import type { X402PaymentRequiredBody, X402PaymentRequirements } from "./types.js";
 import { base64ToUtf8Strict } from "./strict-base64.js";
 
@@ -116,6 +116,15 @@ export const GATEWAY_VERSION_REFUSED = "gateway_version_refused";
  * authorization stays spendable.
  */
 export const GATEWAY_TIMEOUT_REFUSED = "gateway_timeout_refused";
+/**
+ * An EVM offer that is not a Gateway batching offer, whose `maxTimeoutSeconds`
+ * is above EVM_MAX_TIMEOUT_SECONDS or not a non-negative integer (0.29.1).
+ * @x402/evm signs EIP-3009 `validBefore` (and the Permit2 `deadline`) as
+ * now + maxTimeoutSeconds, so the seller set how long the signed authorization
+ * stayed spendable: 315360000 signed one valid for ten years, and a string
+ * "60" was concatenated, not added ("<now>60"), which is about 300 years.
+ */
+export const EVM_TIMEOUT_REFUSED = "evm_timeout_refused";
 
 /** Circle Gateway wallet contracts (mainnet, testnet), lowercased. @circle-fin/x402-batching 4.0.0. */
 export const GATEWAY_WALLET_CONTRACTS: ReadonlySet<string> = new Set([
@@ -156,6 +165,41 @@ export function gatewayBatchRefusal(req: unknown):
     if (typeof t !== "number" || !Number.isInteger(t) || t < 0 || t > GATEWAY_MAX_TIMEOUT_SECONDS) {
       return GATEWAY_TIMEOUT_REFUSED;
     }
+  }
+  return undefined;
+}
+
+/** Longest maxTimeoutSeconds a non-Gateway EVM offer may ask for: 1 hour. */
+export const EVM_MAX_TIMEOUT_SECONDS = 60 * 60;
+
+/**
+ * EVM_TIMEOUT_REFUSED when an EVM offer's window is too long or not a
+ * non-negative integer, else undefined. "EVM" is classifyNetwork's reading
+ * (eip155:*, v1 EVM names, or no network with a 0x recipient), so Solana and
+ * other namespaces are untouched. A Gateway batching offer is left to
+ * gatewayBatchRefusal, which allows up to 8 days. A missing window is allowed,
+ * as it is for Gateway.
+ */
+export function evmTimeoutRefusal(req: unknown): typeof EVM_TIMEOUT_REFUSED | undefined {
+  if (req === null || typeof req !== "object") return undefined;
+  const r = req as Record<string, unknown>;
+  const t = r.maxTimeoutSeconds;
+  if (t === undefined || t === null) return undefined;
+  const extra = r.extra;
+  if (
+    extra !== null &&
+    typeof extra === "object" &&
+    !Array.isArray(extra) &&
+    (extra as Record<string, unknown>).name === "GatewayWalletBatched"
+  ) {
+    return undefined;
+  }
+  const network = typeof r.network === "string" ? r.network : undefined;
+  const rawPayTo = r.payTo ?? r.pay_to;
+  const payTo = typeof rawPayTo === "string" ? rawPayTo : undefined;
+  if (classifyNetwork(network, payTo).kind !== "evm") return undefined;
+  if (typeof t !== "number" || !Number.isInteger(t) || t < 0 || t > EVM_MAX_TIMEOUT_SECONDS) {
+    return EVM_TIMEOUT_REFUSED;
   }
   return undefined;
 }
@@ -224,7 +268,8 @@ export type RequirementFieldConflict =
   | typeof SVM_SPLITS_REFUSED
   | typeof GATEWAY_CONTRACT_REFUSED
   | typeof GATEWAY_VERSION_REFUSED
-  | typeof GATEWAY_TIMEOUT_REFUSED;
+  | typeof GATEWAY_TIMEOUT_REFUSED
+  | typeof EVM_TIMEOUT_REFUSED;
 
 /**
  * Whether a requirement is on Solana, read through the shared
@@ -392,7 +437,7 @@ export function resolveRequirementFields(req: unknown): {
                       ? SVM_UPTO_REFUSED
                       : hasSvmExactSplits(r)
                         ? SVM_SPLITS_REFUSED
-                        : gatewayBatchRefusal(r),
+                        : (gatewayBatchRefusal(r) ?? evmTimeoutRefusal(r)),
   };
 }
 

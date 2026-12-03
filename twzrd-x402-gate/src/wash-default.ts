@@ -102,6 +102,11 @@ export type WashSelectedRequirements = {
   scheme?: string;
   /** Carried on a conflicted entry so the re-read still sees `extra.splits`. */
   extra?: unknown;
+  /**
+   * Carried whenever present (0.29.1). Dropping it let a refused window
+   * (gateway_timeout_refused, evm_timeout_refused) read clean on the copy.
+   */
+  maxTimeoutSeconds?: unknown;
 };
 
 export type WashDeclaredResource = string | { url?: string };
@@ -188,6 +193,11 @@ export function mapWashRequirements(
     resourceFromReq ??
     flattenDeclaredResource(context?.declaredResource) ??
     context?.requestUrl;
+  // The client signs validBefore from maxTimeoutSeconds, so the copy keeps it
+  // and a re-read refuses the same window the original would.
+  const window = Object.prototype.hasOwnProperty.call(requirements, "maxTimeoutSeconds")
+    ? { maxTimeoutSeconds: requirements.maxTimeoutSeconds }
+    : {};
   // A conflicted entry keeps its RAW fields. Collapsing them into one value
   // here used to launder the conflict: every check downstream saw a clean,
   // consistent entry while the client paid from the original.
@@ -202,6 +212,7 @@ export function mapWashRequirements(
       resource,
       scheme: requirements.scheme as string | undefined,
       extra: requirements.extra,
+      ...window,
     };
   }
   return {
@@ -213,6 +224,7 @@ export function mapWashRequirements(
     asset: requirements.asset as string | undefined,
     resource,
     scheme: requirements.scheme as string | undefined,
+    ...window,
   };
 }
 

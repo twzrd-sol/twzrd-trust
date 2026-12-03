@@ -308,7 +308,10 @@ test("a throwing pre-sign hook leaves the intent refused, not stranded in approv
 });
 
 test("merchant maxTimeoutSeconds is clamped before it becomes the approval expiry", async () => {
-  for (const [timeout, expectMs] of [[1e12, MAX_APPROVAL_TTL_MS], [-5, MIN_APPROVAL_TTL_MS], [120, 120_000]] as const) {
+  // 0.29.1: a Base window above 1 hour, or negative, is refused before this
+  // point (evm_timeout_refused, next test), so the clamp is exercised inside
+  // the range the gate signs: 3600 s is still above the 10-minute ceiling.
+  for (const [timeout, expectMs] of [[3600, MAX_APPROVAL_TTL_MS], [1, MIN_APPROVAL_TTL_MS], [120, 120_000]] as const) {
     const ledger = createMemoryOutcomeLedger();
     const h = harness(() => new Response("{}", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }), { maxTimeoutSeconds: timeout });
     const t0 = 1_760_000_000_000;
@@ -317,6 +320,17 @@ test("merchant maxTimeoutSeconds is clamped before it becomes the approval expir
     const rec = ledger.get(x402AttemptIntentHash({ ...TERMS, maxTimeoutSeconds: timeout }, { url: RESOURCE, method: "POST", bodyHash: sha(POST.body) }));
     assert.equal(rec?.state, "completed");
     assert.equal(Date.parse(rec!.approval.expiresAt) - t0, expectMs, `timeout ${timeout}`);
+  }
+});
+
+test("a window the gate refuses is never signed, so it never reaches the clamp", async () => {
+  for (const timeout of [1e12, -5, 3601]) {
+    const ledger = createMemoryOutcomeLedger();
+    const h = harness(() => new Response("{}", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }), { maxTimeoutSeconds: timeout });
+    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, now: () => 1_760_000_000_000, outcomeLedger: { ledger, settlement: CONFIRMED } });
+    await assert.rejects(guarded(RESOURCE, POST), /evm_timeout_refused/, `timeout ${timeout}`);
+    assert.equal(h.signs(), 0, `timeout ${timeout}`);
+    assert.deepEqual(ledger.unresolved(), [], `timeout ${timeout}`);
   }
 });
 
