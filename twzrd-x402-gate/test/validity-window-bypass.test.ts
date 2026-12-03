@@ -17,12 +17,13 @@
  * marked `todo`: it runs and reports, but does not fail the suite until the
  * fix lands. Drop the `todo` with the fix.
  *
- *   A. mapWashRequirements (wash-default.ts) and mapX402SolanaRequirements
- *      (x402-client-hook.ts) copy a conflicted entry field by field and leave
- *      out maxTimeoutSeconds. The evaluator re-reads the copy, the timeout is
- *      gone, and the Gateway check passes. Reached by createTwzrdPayingFetch
- *      (an @x402/fetch payer, so an EVM Gateway client), createTwzrdWashBeforePayment
- *      and createTwzrdBeforePaymentHook.
+ *   A. mapWashRequirements (wash-default.ts) copies a conflicted entry field
+ *      by field and leaves out maxTimeoutSeconds. The wash-only evaluator
+ *      re-reads the copy, the timeout is gone, and the Gateway check passes.
+ *      Reached by createTwzrdPayingFetch (an @x402/fetch payer, so an EVM
+ *      Gateway client) and createTwzrdWashBeforePayment. mapX402SolanaRequirements
+ *      drops it too, but createTwzrdBeforePaymentHook evaluates the raw
+ *      requirements, so that seat holds (Part 1).
  *   B. cloudflare-base.ts restates the package rules without imports and
  *      never reads `extra` or maxTimeoutSeconds: a Gateway offer with any
  *      window (or any verifyingContract) is approved and signed.
@@ -56,7 +57,6 @@ import { wrapFetchWithTwzrdGate } from "../src/wrap-fetch.js";
 import {
   createTwzrdBeforePaymentHook,
   evaluateBeforePaymentCreation,
-  mapX402SolanaRequirements,
 } from "../src/x402-client-hook.js";
 
 const MAINNET_GATEWAY = "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE";
@@ -194,6 +194,14 @@ test("MCP hook and Cloudflare x402 approval refuse a 10-year Gateway window", as
   }
 });
 
+test("createTwzrdBeforePaymentHook refuses a 10-year Gateway window (it scores the raw requirements, not the mapped copy)", async () => {
+  const intel = allowIntel();
+  const hook = createTwzrdBeforePaymentHook({ fetch: intel.fetch, ...quiet });
+  const r = (await hook(longGateway() as never)) as { abort?: boolean; reason?: string } | void;
+  assert.ok(r && r.abort === true, `proceeded: ${JSON.stringify(r)}`);
+  assert.match(String(r.reason), /gateway_timeout_refused/);
+});
+
 test("policy seats (x402RequirementsToIntent) refuse a 10-year Gateway window", () => {
   assert.throws(() => x402RequirementsToIntent(longGateway() as never, { resourceUrl: RESOURCE }), /gateway_timeout_refused/);
 });
@@ -201,10 +209,10 @@ test("policy seats (x402RequirementsToIntent) refuse a 10-year Gateway window", 
 // ── Part 2: paths that reach signing without the check ───────────────────
 
 test(
-  "A: the requirement mappers keep maxTimeoutSeconds on a conflicted entry",
-  { todo: "mapWashRequirements and mapX402SolanaRequirements drop maxTimeoutSeconds, laundering gateway_timeout_refused" },
+  "A: mapWashRequirements keeps maxTimeoutSeconds on a conflicted entry",
+  { todo: "mapWashRequirements drops maxTimeoutSeconds, laundering gateway_timeout_refused" },
   () => {
-    for (const map of [mapWashRequirements, mapX402SolanaRequirements]) {
+    for (const map of [mapWashRequirements]) {
       const m = map(longGateway() as never) as Record<string, unknown>;
       assert.equal(m.maxTimeoutSeconds, TEN_YEARS, `${map.name} dropped maxTimeoutSeconds`);
       assert.equal(resolveRequirementFields(m).conflict, GATEWAY_TIMEOUT_REFUSED, `${map.name} laundered the refusal`);
@@ -223,17 +231,6 @@ test(
   },
 );
 
-test(
-  "A: createTwzrdBeforePaymentHook refuses a 10-year Gateway window",
-  { todo: "the hook evaluates mapX402SolanaRequirements(requirements), which has no maxTimeoutSeconds" },
-  async () => {
-    const intel = allowIntel();
-    const hook = createTwzrdBeforePaymentHook({ fetch: intel.fetch, ...quiet });
-    const r = (await hook(longGateway() as never)) as { abort?: boolean; reason?: string } | void;
-    assert.ok(r && r.abort === true, `proceeded: ${JSON.stringify(r)}`);
-    assert.match(String(r.reason), /gateway_timeout_refused/);
-  },
-);
 
 async function cloudflareBase(accepts: Array<Record<string, unknown>>) {
   const intelFetch = (async () =>
