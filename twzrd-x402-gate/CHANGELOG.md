@@ -25,29 +25,47 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   `twzrdOnPaymentRequested` hook (via the resolved config, so `createTwzrdCloudflareX402Approval`
   too), plus the wash seat and `twzrd-x402-gate/cloudflare-base` (both below). Solana is an exact, trimmed,
   case-insensitive list (`solana`, `solana-devnet`, `solana-mainnet`, `solana-testnet`,
-  `solana-mainnet-beta`, `solana:mainnet`, `solana:devnet`, `devnet`, `testnet`,
-  `localnet`) plus `solana:` followed by one of three Solana network references, compared
-  case-sensitively: mainnet `5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, devnet
+  `solana-mainnet-beta`, `solana:mainnet`, `solana:devnet`) plus `solana:` followed by one of
+  three Solana network references, compared case-sensitively: mainnet `5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, devnet
   `EtWTRABZaYq6iMfeYKouRu166VU2xqa1` and testnet `4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z`. Only
   those three Solana network references are exempt; everything else is capped, including x402
   v1 EVM names (`polygon`, `avalanche`, ...), look-alikes such as `solana-evil` or
   `solana:../x`, any other `solana:` reference (a full genesis hash, a reference one
   character off or lower-cased, a base58 word such as `solana:attacker`), an empty string and
   an offer with no network.
-  A Solana label outside the listed names (for example `solana:testnet`, `solana:localnet`, a
-  bare `mainnet-beta` or a bare genesis hash) is capped like any other network, so a Solana
-  offer under such a label needs a `maxTimeoutSeconds` within the cap. Gateway
-  batching keeps its 8-day rule, and Solana offers are not checked (x402-solana signs a
-  transfer, not a validity-window authorization). Callers that knowingly want longer windows
-  raise the option; a malformed window refuses whatever the option says. The shared check is
+  A Solana label outside the listed names (for example a bare `devnet`, `testnet` or `localnet`,
+  `solana:testnet`, `solana:localnet`, a bare `mainnet-beta` or a bare genesis hash) is capped
+  like any other network, so a Solana offer under such a label needs a `maxTimeoutSeconds`
+  within the cap. Gateway batching keeps its 8-day rule where Circle's client signs it (below),
+  and Solana offers are not checked (x402-solana signs a transfer, not a validity-window
+  authorization). Callers that knowingly want longer windows
+  raise the option; a malformed window refuses whatever the option says. The cap applies
+  whatever the offer's `scheme` says, so a scheme the gate does not know is capped too.
+  (`auth-capture` and `batch-settlement`, whose @x402/evm clients also sign now +
+  `maxTimeoutSeconds`, are refused outright on their own.) The shared check is
   exported as `maxValidityWindowRefusal(requirements, maxSeconds)`, with
   `resolveMaxValidityWindowSeconds`, `MAX_VALIDITY_WINDOW_REFUSED` and
   `DEFAULT_MAX_VALIDITY_WINDOW_SECONDS`.
+- **Every `accepts` entry is checked, including one that differs from another only in its
+  window.** `withTwzrdGuard`, `wrapFetchWithTwzrdGate`, `safeFetch`, `createTwzrdPayingFetch`,
+  `createTwzrdPolicyFetch` and the MCP hook check each distinct entry of a 402, and two entries
+  counted as one when recipient, amount, asset and network (lower-cased) agreed. A seller could list a 60 s
+  entry the client passes over (a scheme in another case, or an `extra.paymentFlow` it ranks
+  lower) next to a one-year entry it signs, and only the 60 s entry was checked. Two entries now
+  count as one only when `scheme`, `maxTimeoutSeconds` and `extra` agree as well, and the
+  network as written (@x402/core matches it case-sensitively), so such variants also count
+  separately toward the eight-offer limit.
+- **Gateway's 8-day rule covers only what Circle's client signs.** A Gateway batching offer
+  keeps the 8-day rule only when it is `exact` and signs EIP-3009 (`extra.assetTransferMethod`
+  absent or `eip3009`). @x402/evm signs a Permit2 transfer when `assetTransferMethod` is
+  `permit2`, and for `upto`, whatever `extra.name` says, with a deadline of now +
+  `maxTimeoutSeconds`. A Gateway-named offer that asks for either is now capped like any other,
+  in the main entry and in `twzrd-x402-gate/cloudflare-base`.
 - **Adapters must pass `maxTimeoutSeconds` through.** Code that builds an
   `X402SelectedRequirements` field by field for `evaluateBeforePaymentCreation` or
   `createTwzrdBeforePaymentHook` and drops `maxTimeoutSeconds` now refuses every non-Solana
   offer. The APN prepare/approve example did; it now copies the field.
-- Behavior change (shared spend ledger): a signed payment now counts against the hourly budget until the earlier of its authorization expiry (validBefore) and your configured maxValidityWindowSeconds (default 300 s), not only for one hour. Under the default cap this changes nothing, including Gateway batching offers with long validity. Ledger files from older versions still load and behave as before.
+- Behavior change (shared spend ledger): a signed payment's hold counts against the hourly budget for one hour, or until its authorization expires if that is later. The expiry is the validBefore the payment header signs (signing time + maxTimeoutSeconds when the header names none), and never later than signing time + maxValidityWindowSeconds. Under the default 300 s cap that is always the hour, so nothing changes unless you raise the cap; a Gateway batching authorization (up to 8 days) still counts for one hour (see the known gap below). Ledger files from older versions still load and behave as before.
 - **The wash seat checks the window it hands on.** `evaluateWashOnlyBeforePayment`,
   `createTwzrdWashBeforePaymentHook` and `createTwzrdPayingClient` refuse
   `max_validity_window_refused` before intel, under the same rules, with a
@@ -76,7 +94,8 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   `validBefore` = now + max(`maxTimeoutSeconds`, 7 days + 100 s), so a 300 s cap cannot hold
   there and Gateway keeps its 8-day rule. An unsettled Gateway authorization can stay collectable
   for days while its spend-ledger hold counts for one hour under the default cap. The exposure is
-  bounded by the buyer's Gateway balance.
+  bounded by the buyer's Gateway balance. The exemption covers only an `exact` offer that signs
+  EIP-3009, so the stock @x402/evm Permit2 path cannot use it.
 
 ## 0.29.0 (2026-11-29)
 

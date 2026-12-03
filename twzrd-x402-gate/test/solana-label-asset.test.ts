@@ -49,11 +49,13 @@ test("control: the same seller is blocked by preflight under the mainnet label",
   assert.equal(intel.preflights(), 1);
 });
 
-// "solana:localnet" is the one label here outside the validity-window cap's
-// Solana list (0.29.0: "localnet" is not a base58 reference), so it carries a
-// 60 s window; every other label is exempt and keeps the original offer.
+// "solana:localnet" and a bare "devnet" are the labels here outside the
+// validity-window cap's Solana list (0.29.1: "localnet" is not a base58
+// reference, and a bare cluster name names no chain), so they carry a 60 s
+// window; every other label is exempt and keeps the original offer.
+const CAPPED_LABELS: ReadonlySet<string> = new Set(["solana:localnet", "devnet"]);
 const labelled = (network: string, asset: string | undefined) =>
-  network === "solana:localnet" ? { ...offer(network, asset), maxTimeoutSeconds: 60 } : offer(network, asset);
+  CAPPED_LABELS.has(network) ? { ...offer(network, asset), maxTimeoutSeconds: 60 } : offer(network, asset);
 
 test("a devnet, testnet or localnet label does not carry a mainnet mint past the gate", async () => {
   for (const network of KEYWORD_LABELS) {

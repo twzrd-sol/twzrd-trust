@@ -312,6 +312,10 @@ test("A: createTwzrdPayingClient hands maxValidityWindowSeconds to its hook, not
   assert.match(reasonOf(r), /max_validity_window_refused/);
 });
 
+function withExtra(offer: Record<string, unknown>, more: Record<string, unknown>): Record<string, unknown> {
+  return { ...offer, extra: { ...(offer.extra as Record<string, unknown>), ...more } };
+}
+
 async function cloudflareBase(accepts: Array<Record<string, unknown>>, extra: { maxValidityWindowSeconds?: number } = {}) {
   const intelFetch = (async () =>
     new Response(
@@ -404,6 +408,14 @@ test("B: the Cloudflare Base seat signs what the main entry signs and refuses wi
     gatewayOffer({ version: "3" }),
     gatewayOffer({ version: undefined }),
     ...[...GATEWAY_WALLET_CONTRACTS].map((c) => gatewayOffer({ verifyingContract: c })),
+    // 0.29.1: the 8-day rule holds only for an exact EIP-3009 batch.
+    withExtra(gatewayOffer(), { assetTransferMethod: "permit2" }),
+    withExtra(gatewayOffer(), { assetTransferMethod: "eip3009" }),
+    withExtra(gatewayOffer(), { assetTransferMethod: "Permit2" }),
+    withExtra(longGateway(GATEWAY_MAX_TIMEOUT_SECONDS), { assetTransferMethod: "permit2" }),
+    { ...withExtra(gatewayOffer(), { assetTransferMethod: "permit2" }), maxTimeoutSeconds: CAP },
+    { ...longGateway(GATEWAY_MAX_TIMEOUT_SECONDS), scheme: undefined },
+    // upto is in the test below: this seat refuses any scheme but exact first, with its own code.
   ];
   for (const o of offers) {
     const expected = resolveRequirementFields(o).conflict ?? maxValidityWindowRefusal(o, CAP);
@@ -413,6 +425,22 @@ test("B: the Cloudflare Base seat signs what the main entry signs and refuses wi
     assert.equal(r.signed, expected === undefined ? 1 : 0, label);
     if (expected !== undefined) assert.deepEqual(r.reasons, [expected], label);
   }
+});
+
+test("B: the Cloudflare Base seat caps a Gateway-named offer that asks for Permit2 or upto", async () => {
+  const eightDays = longGateway(GATEWAY_MAX_TIMEOUT_SECONDS);
+  const cases: Array<[Record<string, unknown>, string]> = [
+    [withExtra(eightDays, { assetTransferMethod: "permit2" }), MAX_VALIDITY_WINDOW_REFUSED],
+    [{ ...eightDays, scheme: "upto" }, "scheme_not_exact"],
+  ];
+  for (const [offer, code] of cases) {
+    const r = await cloudflareBase([offer]);
+    assert.equal(r.approved, false, JSON.stringify(offer));
+    assert.equal(r.signed, 0, JSON.stringify(offer));
+    assert.deepEqual(r.reasons, [code], JSON.stringify(offer));
+    assert.equal(resolveRequirementFields(offer).conflict ?? maxValidityWindowRefusal(offer, CAP), MAX_VALIDITY_WINDOW_REFUSED);
+  }
+  assert.equal((await cloudflareBase([eightDays])).signed, 1);
 });
 
 test("Cloudflare x402 approval refuses a window above the cap before intel, and reads a raised cap", async () => {

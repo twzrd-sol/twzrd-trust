@@ -450,8 +450,9 @@ function windowCap(value: unknown): number {
  * Gateway batching offer's EIP-712 domain from `extra`. Before 0.29.1 this
  * module read neither, so a ten-year window or an unpinned Gateway contract was
  * signed after a clean preflight. Same rules as the main entry:
- * gatewayBatchRefusal for a Gateway batching offer, maxValidityWindowRefusal
- * for every other exact offer.
+ * gatewayBatchRefusal for a Gateway batching offer, which skips the cap only
+ * when it is an exact EIP-3009 batch (Circle's client), and
+ * maxValidityWindowRefusal for every other offer.
  */
 function windowRefusal(accept: Record<string, unknown>, maxSeconds: number): OfferRefusal | undefined {
   const extra = accept.extra;
@@ -470,7 +471,14 @@ function windowRefusal(accept: Record<string, unknown>, maxSeconds: number): Off
     if (t !== undefined && t !== null && (typeof t !== "number" || !Number.isInteger(t) || t < 0 || t > GATEWAY_MAX_TIMEOUT_SECONDS)) {
       return new OfferRefusal("gateway_timeout_refused", "[twzrd] Gateway offer asks for a window above 8 days");
     }
-    return undefined;
+    // Circle's client signs a batch as an exact EIP-3009 authorization. A
+    // Gateway-named offer that asks for Permit2, or for upto, is signed by the
+    // stock EVM client with deadline = now + maxTimeoutSeconds: capped below.
+    const scheme = accept.scheme;
+    const method = x.assetTransferMethod;
+    if (typeof scheme === "string" && scheme.trim().toLowerCase() === "exact" && (method === undefined || method === "eip3009")) {
+      return undefined;
+    }
   }
   // Number.isInteger is false for NaN and ±Infinity; a zero window cannot be signed.
   if (typeof t !== "number" || !Number.isInteger(t) || t <= 0 || t > maxSeconds) {

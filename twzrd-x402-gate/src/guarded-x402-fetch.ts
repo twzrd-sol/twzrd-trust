@@ -48,7 +48,7 @@ export type GuardedX402FetchOptions = {
   allowedRecipients?: readonly string[];
   /**
    * Longest a signed payment authorization may stay settleable, in seconds
-   * (default 300). An `exact`/`upto` offer on any network that is not Solana
+   * (default 300). An offer of any scheme on any network that is not Solana
    * asking for more — or with a missing, zero, negative, NaN, infinite or
    * non-integer `maxTimeoutSeconds` — refuses with
    * `max_validity_window_refused` before signing. Gateway batching keeps its

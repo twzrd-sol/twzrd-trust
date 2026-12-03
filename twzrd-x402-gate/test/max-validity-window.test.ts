@@ -1,6 +1,6 @@
 /**
  * maxValidityWindowSeconds: the cap on how long a signed authorization may
- * stay settleable. An exact/upto offer on any network that is not Solana
+ * stay settleable. An offer of any scheme on any network that is not Solana
  * asking for more — or whose maxTimeoutSeconds is missing, zero, negative,
  * NaN, infinite or non-integer — refuses with `max_validity_window_refused`
  * before intel and before any signature, on every payer seat. Gateway batching
@@ -109,7 +109,7 @@ test("maxValidityWindowRefusal: missing, zero, negative, NaN, infinite and non-i
   assert.equal(maxValidityWindowRefusal(evmOffer({ maxTimeoutSeconds: 1 }), 300), undefined);
 });
 
-/* Networks the cap applies to: every exact/upto network that is not Solana. */
+/* Networks the cap applies to: every network that is not Solana. */
 const CAPPED_NETWORKS = [
   "polygon", "polygon-amoy", "polygon-devnet", "arbitrum", "ethereum", "avalanche", "avalanche-testnet",
   "sei", "iotex", "base", "base-sepolia", "eip155:1", "eip155:8453", "eip155:137",
@@ -117,21 +117,22 @@ const CAPPED_NETWORKS = [
 /** The exempt list, exactly as payto.ts spells it. */
 const SOLANA_LABELS = [
   "solana", "solana-devnet", "solana-mainnet", "solana-testnet", "solana-mainnet-beta",
-  "solana:mainnet", "solana:devnet", "devnet", "testnet", "localnet",
+  "solana:mainnet", "solana:devnet",
 ];
 const UNCAPPED_SOLANA = [
   ...SOLANA_LABELS,
   // Trimmed and case-insensitive.
-  "SOLANA", " Solana-Devnet ", "LOCALNET", "\tsolana:devnet\n",
+  "SOLANA", " Solana-Devnet ", "\tsolana:devnet\n",
   // `solana:` plus one of the three network references (the prefix in any case).
   SOL_NETWORK, "SOLANA:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z",
 ];
 /**
- * Strings that look Solana-ish but are not on the list. Each is capped. Base58
- * has no 0, O, I or l, so `solana:localnet` is capped while bare `localnet` is not.
+ * Strings that look Solana-ish but are not on the list. Each is capped,
+ * including a bare cluster name (0.29.1). Base58 has no 0, O, I or l, so
+ * `solana:localnet` is capped.
  */
 const SOLANA_LOOKALIKES = [
-  "", "   ", "solana:", "solana-evil", "xsolana", "solana:../x", "solana:a/b", "solana: 5eykt",
+  "", "   ", "devnet", "testnet", "localnet", "LOCALNET", "solana:", "solana-evil", "xsolana", "solana:../x", "solana:a/b", "solana: 5eykt",
   "solana:0abc", "solana:abcO", "solana:Iabc", "solana:localnet", "solana-devnet-evil", "devnet2",
   "mainnet-beta", "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
   // Base58, but not one of the three references: short words, a truncated or
@@ -230,8 +231,14 @@ test("maxValidityWindowRefusal: upto is checked; Solana and Gateway batching are
   const gatewayYear = evmOffer({ maxTimeoutSeconds: 31_536_000, extra: gatewayExtra });
   assert.equal(maxValidityWindowRefusal(gatewayYear, 300), undefined);
   assert.equal(gatewayBatchRefusal(gatewayYear), GATEWAY_TIMEOUT_REFUSED);
-  // A scheme the payment clients do not register is not the cap's business.
-  assert.equal(maxValidityWindowRefusal({ ...evmOffer(), scheme: "something-else" }, 300), undefined);
+  // Every scheme is capped (0.29.1): @x402/evm's auth-capture and
+  // batch-settlement clients sign now + maxTimeoutSeconds too, and a missing,
+  // empty or non-string scheme is no reason to skip the check.
+  for (const scheme of ["auth-capture", "batch-settlement", "something-else", "", "  ", 5, null, undefined]) {
+    const label = JSON.stringify(scheme) ?? "undefined";
+    assert.equal(maxValidityWindowRefusal({ ...evmOffer(), scheme, maxTimeoutSeconds: 31_536_000 }, 300), MAX_VALIDITY_WINDOW_REFUSED, label);
+    assert.equal(maxValidityWindowRefusal({ ...evmOffer(), scheme, maxTimeoutSeconds: 60 }, 300), undefined, label);
+  }
 });
 
 test("resolveMaxValidityWindowSeconds: default 300, positive integers only", () => {

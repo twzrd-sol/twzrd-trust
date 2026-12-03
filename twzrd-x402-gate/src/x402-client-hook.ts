@@ -56,7 +56,7 @@ export type X402SelectedRequirements = {
   /**
    * The seller-set validity window (seconds) the paying client derives the
    * authorization's `validBefore` from. Required on every non-Solana
-   * exact/upto requirement since 0.29.1: without it the max-validity-window
+   * requirement, whatever its scheme, since 0.29.1: without it the max-validity-window
    * refusal fires, so an adapter that builds this object field by field must
    * pass it through.
    */

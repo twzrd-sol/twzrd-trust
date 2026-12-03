@@ -156,7 +156,7 @@ export type WashDefaultOptions = {
    */
   washMaxUsdc?: number | null;
   /**
-   * Longest `maxTimeoutSeconds` a non-Solana `exact`/`upto` offer may ask for
+   * Longest `maxTimeoutSeconds` a non-Solana offer of any scheme may ask for
    * (default 300). Above it, or missing, zero, negative or not an integer, the
    * offer refuses with `max_validity_window_refused` before intel (0.29.1).
    * Gateway batching keeps its 8-day rule. Anything but a positive integer

@@ -140,6 +140,21 @@ function isGatewayBatch(req: Record<string, unknown>): boolean {
 }
 
 /**
+ * A Gateway batching offer keeps its 8-day rule only where Circle's client
+ * signs it: an `exact` offer that signs EIP-3009 (`extra.assetTransferMethod`
+ * absent or "eip3009"). @x402/evm signs a Permit2 transfer for "permit2", and
+ * its `upto` scheme signs Permit2 too, whatever `extra.name` says, with
+ * deadline = now + `maxTimeoutSeconds`: such an offer is capped like any
+ * other (0.29.1).
+ */
+function gatewayWindowExempt(req: Record<string, unknown>): boolean {
+  if (!isGatewayBatch(req)) return false;
+  if (typeof req.scheme !== "string" || req.scheme.trim().toLowerCase() !== "exact") return false;
+  const method = (req.extra as Record<string, unknown>).assetTransferMethod;
+  return method === undefined || method === "eip3009";
+}
+
+/**
  * Why a Circle Gateway batching offer is refused, or undefined when it is not
  * one or passes. Detection matches Circle's client (`extra.name` exactly
  * "GatewayWalletBatched"), so an offer this misses is one that client will not
@@ -186,7 +201,7 @@ export function gatewayBatchRefusal(req: unknown):
 export const DEFAULT_MAX_VALIDITY_WINDOW_SECONDS = 300;
 
 /**
- * An `exact`/`upto` offer on any network that is not Solana whose
+ * An offer of any scheme on any network that is not Solana whose
  * `maxTimeoutSeconds` is above the payer's validity-window cap, or is
  * missing, zero, negative, NaN, infinite or not an integer (0.29.1). Refused
  * before intel and before any signature, on every payer seat that reads the
@@ -200,7 +215,9 @@ export const MAX_VALIDITY_WINDOW_REFUSED = "max_validity_window_refused";
  * Network labels the validity-window cap treats as Solana, matched exactly
  * after trimming and lower-casing. Deliberately not `solanaCluster`, which
  * matches substrings (`raw.includes("solana")`): a look-alike such as
- * `solana-evil` must stay capped.
+ * `solana-evil` must stay capped. A bare cluster name (`devnet`, `testnet`,
+ * `localnet`) is capped too (0.29.1): it names no chain, and the Solana
+ * clients spell their networks `solana`, `solana-devnet` or `solana:<reference>`.
  */
 const SOLANA_WINDOW_EXEMPT_LABELS: ReadonlySet<string> = new Set([
   "solana",
@@ -210,9 +227,6 @@ const SOLANA_WINDOW_EXEMPT_LABELS: ReadonlySet<string> = new Set([
   "solana-mainnet-beta",
   "solana:mainnet",
   "solana:devnet",
-  "devnet",
-  "testnet",
-  "localnet",
 ]);
 
 /**
@@ -253,11 +267,13 @@ export function resolveMaxValidityWindowSeconds(value: unknown): number {
 }
 
 /**
- * Why an exact/upto offer's `maxTimeoutSeconds` is refused, or undefined
- * when the requirement is on Solana, is Gateway batching, or the field is a
- * positive integer within `maxSeconds`. A missing scheme is read as `exact`
- * (fail closed, as the splits detector does on SVM); a scheme the payment
- * clients do not register is left to them to refuse.
+ * Why an offer's `maxTimeoutSeconds` is refused, or undefined when the
+ * requirement is on Solana, is a Gateway batch Circle's client signs
+ * (gatewayWindowExempt), or the field is a positive integer within
+ * `maxSeconds`. Every scheme is capped, not only exact and upto (0.29.1): a
+ * scheme the gate does not know may sign `validBefore` or a deadline as now +
+ * `maxTimeoutSeconds`, as @x402/evm's auth-capture and batch-settlement
+ * clients do (those two are refused outright by resolveRequirementFields).
  */
 export function maxValidityWindowRefusal(
   req: unknown,
@@ -265,9 +281,8 @@ export function maxValidityWindowRefusal(
 ): typeof MAX_VALIDITY_WINDOW_REFUSED | undefined {
   if (req === null || typeof req !== "object") return undefined;
   const r = req as Record<string, unknown>;
-  if (isGatewayBatch(r)) return undefined; // its own 8-day rule applies
+  if (gatewayWindowExempt(r)) return undefined; // its own 8-day rule applies
   if (isSolanaNetwork(r.network)) return undefined;
-  if (schemeName(r) !== undefined && schemeName(r) !== "exact" && schemeName(r) !== "upto") return undefined;
   const t = r.maxTimeoutSeconds;
   // Number.isInteger is false for NaN and ±Infinity; a zero window cannot be signed.
   if (typeof t !== "number" || !Number.isInteger(t) || t <= 0) return MAX_VALIDITY_WINDOW_REFUSED;

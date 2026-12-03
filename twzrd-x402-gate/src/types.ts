@@ -116,7 +116,7 @@ export type TwzrdGateConfig = {
   intelBase?: string;
   /**
    * Longest a signed payment authorization may stay settleable, in seconds
-   * (default 300). An `exact`/`upto` offer on any network that is not Solana
+   * (default 300). An offer of any scheme on any network that is not Solana
    * whose `maxTimeoutSeconds` exceeds it (or is missing, zero, negative, NaN,
    * infinite or non-integer) refuses with
    * `max_validity_window_refused` before intel and before any signature.
