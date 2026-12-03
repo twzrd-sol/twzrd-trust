@@ -19,7 +19,7 @@
   "scripts": {
     "build": "npm run build --workspace=twzrd-x402-gate",
     "build:mandate": "npm run build && npm run build --workspace=twzrd-log-verifier && npm run build --workspace=@twzrd1111/mandate",
-    "test": "npm run build && npm run test --workspace=twzrd-x402-gate && npm run test --workspace=twzrd-log-verifier && npm run test:merkle-bridge && npm run test:agent-killswitch && npm run test:e2e && npm run test --workspace=@twzrd1111/mandate && npm run test:e2e:mandate && npm run test:sentinel && npm run test --workspace=@wzrd_sol/eliza-plugin-source && npm run test:eliza-pack && npm run test:artifacts && npm run test:ecosystem && npm run test:guard-vectors && npm run test:mirror-sync && npm run test:house-caller && npm run test:plugin-layout && npm run test:npm-verify && npm run test:killswitch-workflows && npm run test:publish-ref-guard && npm run test:intel-receipt-doc",
+    "test": "npm run build && npm run test --workspace=twzrd-x402-gate && npm run test --workspace=twzrd-log-verifier && npm run test:merkle-bridge && npm run test:agent-killswitch && npm run test:e2e && npm run test --workspace=@twzrd1111/mandate && npm run test:e2e:mandate && npm run test:sentinel && npm run test --workspace=@wzrd_sol/eliza-plugin-source && npm run test:eliza-pack && npm run test:artifacts && npm run test:ecosystem && npm run test:guard-vectors && npm run test:mirror-sync && npm run test:house-caller && npm run test:plugin-layout && npm run test:npm-verify && npm run test:killswitch-workflows && npm run test:publish-ref-guard && npm run test:intel-receipt-doc && npm run test:distribution-hygiene",
     "test:eliza-pack": "node scripts/assert-eliza-publish-pack.mjs",
     "pack:eliza": "node scripts/pack-eliza-plugin.mjs",
     "resync:eliza": "node scripts/resync-eliza-plugin.mjs",
@@ -39,6 +39,7 @@
     "test:killswitch-workflows": "node --test scripts/killswitch-workflows-build-gate.test.mjs",
     "test:publish-ref-guard": "node --test scripts/publish-workflows-ref-guard.test.mjs",
     "test:intel-receipt-doc": "node --test scripts/verify-intel-receipt-doc.test.mjs",
+    "test:distribution-hygiene": "node --test scripts/distribution-hygiene.test.mjs",
     "test:e2e": "node --test e2e/pipeline.test.mjs",
     "test:e2e:mandate": "node --test e2e/mandate-*.test.mjs",
     "test:sentinel": "node --test examples/autonomous-sentinel/test/*.test.mjs",

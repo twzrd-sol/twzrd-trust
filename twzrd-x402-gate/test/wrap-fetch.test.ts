@@ -25,6 +25,20 @@ const merchant402: typeof fetch = (async () =>
     { status: 402, headers: { "content-type": "application/json" } },
   )) as unknown as typeof fetch;
 
+
+// The default-config cases below test the real default, so an exported
+// TWZRD_FAIL_OPEN in the shell running the suite must not leak in.
+async function withoutFailOpenEnv<T>(fn: () => Promise<T>): Promise<T> {
+  const saved = process.env.TWZRD_FAIL_OPEN;
+  delete process.env.TWZRD_FAIL_OPEN;
+  try {
+    return await fn();
+  } finally {
+    if (saved === undefined) delete process.env.TWZRD_FAIL_OPEN;
+    else process.env.TWZRD_FAIL_OPEN = saved;
+  }
+}
+
 async function run() {
   // 1. BLOCK decision -> gate throws before the caller can attach payment
   {
@@ -82,6 +96,18 @@ async function run() {
     const resp = await wrapFetchWithTwzrdGate(merchant402, cfg)("https://merchant/paid");
     assert.equal(resp.status, 402, "fail-open must not hard-block the payment path");
   }
+
+  // 6. default (no failOpen): preflight unreachable -> blocked. The allow in
+  //    case 5 is opt-in only; an unchecked seller is never handed to the payer.
+  await withoutFailOpenEnv(async () => {
+    const cfg = resolveConfig({
+      fetch: (async () => {
+        throw new Error("preflight down");
+      }) as unknown as typeof fetch,
+    });
+    assert.equal(cfg.failOpen, false, "fail-closed is the default");
+    await assert.rejects(() => wrapFetchWithTwzrdGate(merchant402, cfg)("https://merchant/paid"), /payment blocked/);
+  });
 
   console.log("wrap-fetch.test.ts: ALL PASSED");
 }
