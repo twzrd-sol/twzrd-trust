@@ -53,12 +53,6 @@
       "alone": "The server package behind the hosted checks. Run it yourself behind a firewall; a local run serves a small static snapshot, not live data.",
       "plugged_in": "Point a self-hosted instance at live data with its environment variables.",
       "install": "`pip install twzrd-agent-intel`, then `twzrd-agent-intel-mcp`"
-    },
-    {
-      "name": "Seller starters: [`x402-solana-starter`](https://github.com/twzrd-sol/x402-solana-starter), [`x402-seller-starter`](https://github.com/twzrd-sol/x402-seller-starter)",
-      "alone": "Cloudflare Worker templates for selling a paid API to agents over x402: `x402-solana-starter` is the production-style Solana storefront (x402 v2), `x402-seller-starter` a minimal wedge.",
-      "plugged_in": "Both default to the TWZRD facilitator. `x402-solana-starter` also runs a settle guard, advisory and fail-open, that screens payers through the hosted checks.",
-      "install": "Deploy button in each repo"
     }
   ],
   "recipes": [

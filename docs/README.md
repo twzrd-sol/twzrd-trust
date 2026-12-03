@@ -63,11 +63,11 @@ where the current state lives.
 
 ## Package mirrors
 
-These READMEs are copies of the published tarball and are re-synced, never edited here. Registry versions read 2026-11-13: gate 0.20.2, killswitch 0.2.1, mcp-server 0.6.3, eliza-plugin 0.10.2, trustgate 0.3.12, log-verifier 0.5.1, receipt-verifier 1.4.4, x402-solana 3.0.1.
+These READMEs are copies of the published tarball and are re-synced, never edited here. Registry versions read 2026-12-03: gate 0.29.0, killswitch 0.5.0, mcp-server 0.6.8, eliza-plugin 0.10.5, trustgate 0.3.12, log-verifier 0.5.4, receipt-verifier 1.4.6, x402-solana 3.0.1.
 
 | Document | Status | Mirrors |
 |---|---|---|
-| [twzrd-mcp-server/README.md](../twzrd-mcp-server/README.md) | canonical mirror | `twzrd-mcp-server@0.6.7` on npm; this tree is 0.6.8 (gate 0.29.0), npm publish pending |
+| [twzrd-mcp-server/README.md](../twzrd-mcp-server/README.md) | canonical mirror | `twzrd-mcp-server@0.6.8` on npm (gate 0.29.0) |
 | [eliza-plugin/README.md](../eliza-plugin/README.md) | canonical mirror | `@wzrd_sol/eliza-plugin@0.10.5` on npm (identical on 2026-11-30) |
 | [plugin-trustgate/README.md](../plugin-trustgate/README.md) | canonical mirror | `@wzrd_sol/plugin-trustgate@0.3.12` on npm (identical on 2026-11-13); do not hand-edit here |
 | [eliza-plugin-source/README.md](../eliza-plugin-source/README.md) | canonical | The TypeScript source the Eliza plugin is published from; `README.publish.md` beside it is the README packed into the tarball |
