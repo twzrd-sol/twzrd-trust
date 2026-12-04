@@ -3,7 +3,7 @@
 ## 0.2.0 (unreleased)
 
 MCP tool pinning. Off unless `--mcp-tool-pins` is given; without it the
-proxy behaves as 0.1.2 did.
+proxy behaves as 0.1.3 does.
 
 - `mandate pin` lists an MCP upstream's tools, shows what is new or
   changed (escaped), asks for approval per tool, and writes a signed
@@ -65,7 +65,6 @@ proxy behaves as 0.1.2 did.
   recorded once per stale period, so an upstream cannot flood the ledger.
   The first refusal for each pinned tool, and the first instructions
   change, are always recorded.
-- MCP payment terms are read only from the answer to the call's own id.
 - Empty, nested and non-object JSON-RPC batches are refused with -32600
   and not forwarded, with pins on or off. With pins on, a batch of the
   client's answers is not forwarded while spending is halted, and its
@@ -78,6 +77,13 @@ proxy behaves as 0.1.2 did.
   startup; pin files and the record are 0600 also over an existing file.
 - Test vectors in `test/vectors/mcp-tool-pins-v1.json`;
   `npm run demo:rug-pull`.
+## 0.1.3 (2026-12-04)
+
+Security fix. Upgrade from 0.1.2.
+
+- Over MCP, the payment terms of a paid tool call are read only from the
+  answer to that call's own JSON-RPC id, on the first try and on the paid
+  retry.
 
 ## 0.1.2 (2026-11-30)
 
