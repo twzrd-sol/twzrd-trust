@@ -208,6 +208,11 @@ where a retry has a new JSON-RPC id, the key is the tool name and arguments,
 and `params._meta["twzrd/idempotency-key"]` names a new purchase). `serve --dedupe-window <seconds>`
 changes the window; `--dedupe-window off` turns the check off.
 
+The sidecar is the only payer. A `tools/call` whose `params._meta` has a key
+starting with `x402` in any case or NFKC form (`x402/payment`, `X402/Payment`,
+`x402Version`), or a `__proto__`, `constructor` or `prototype` key at any
+depth, is refused with nothing forwarded.
+
 ## After a payment
 
 - The spend is written to disk, at the signed amount, before the payment

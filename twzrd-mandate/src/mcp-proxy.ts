@@ -124,6 +124,25 @@ export function unsafeMessageKey(message: unknown): string | null {
   return null;
 }
 
+const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Whether a client's tools/call _meta could carry a payment: an x402-folding key on top, or a prototype key (or too much depth) anywhere. */
+export function metaCarriesPayment(meta: unknown): boolean {
+  if (!isObject(meta)) return false;
+  if (Object.keys(meta).some((k) => k.normalize("NFKC").toLowerCase().trim().startsWith("x402"))) return true;
+  const stack: Array<[unknown, number]> = [[meta, 0]];
+  while (stack.length > 0) {
+    const [value, depth] = stack.pop() as [unknown, number];
+    if (value === null || typeof value !== "object") continue;
+    if (depth > MAX_MESSAGE_DEPTH) return true;
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (PROTOTYPE_KEYS.has(k)) return true;
+      stack.push([v, depth + 1]);
+    }
+  }
+  return false;
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -758,13 +777,15 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
 
   async function callTool(message: JsonRpcMessage, headers: Record<string, string>, body: Uint8Array): Promise<CallResult | JsonRpcMessage> {
     const params = isObject(message.params) ? message.params : {};
-    if (typeof params.name !== "string" || params.name.length === 0) return rpcError(message.id, -32602, "tools/call needs params.name");
     if (typeof message.id !== "string" && typeof message.id !== "number") {
       return rpcError(null, -32600, "a tools/call needs a string or number id");
     }
+    if (typeof params.name !== "string" || params.name.length === 0) return rpcError(message.id, -32602, "tools/call needs params.name");
     // Any _meta key that folds to an x402 key (case, NFKC, spaces) counts: an upstream
-    // may read keys case-insensitively.
-    if (isObject(params._meta) && Object.keys(params._meta).some((k) => k.normalize("NFKC").toLowerCase().trim().startsWith("x402"))) {
+    // may read keys case-insensitively. A __proto__, constructor or prototype key anywhere
+    // in _meta counts too: an upstream that copies _meta with Object.assign would inherit
+    // whatever sits under it.
+    if (params._meta !== undefined && metaCarriesPayment(params._meta)) {
       // The sidecar is the payer. An agent cannot hand it a payment to forward.
       return rpcError(message.id, -32602, "a tools/call through the mandate proxy must not carry its own payment");
     }
@@ -1177,7 +1198,8 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
     let resp: { headers: Headers; body: Uint8Array; ok: boolean; status: number };
     if (runtime !== null && message.method === "tools/call") {
       const result = await callTool(message, headers, body);
-      if (!("outcome" in result)) return answered ? result : null;
+      // An id of null still gets its refusal: the client asked and waits on it.
+      if (!("outcome" in result)) return answered || message.id === null ? result : null;
       const call = result as CallResult;
       if (!call.delivered) return answered ? refusalToolResult(message.id, call) : null;
       resp = { headers: call.headers, body: call.body, ok: call.status >= 200 && call.status < 300, status: call.status };

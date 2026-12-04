@@ -22,6 +22,7 @@ import {
   escapeUntrusted,
   instructionsHash,
   serverInfoHash,
+  metaCarriesPayment,
   nestedDeeperThan,
   readReply,
   x402McpTransport,
@@ -622,6 +623,30 @@ test("a refused protocolVersion is never echoed upstream: later requests still w
     } finally {
       await p.close();
     }
+  }
+});
+
+test("tools/call: a prototype key anywhere in _meta is refused; a null id still gets its refusal", async () => {
+  assert.equal(metaCarriesPayment(JSON.parse('{"__proto__":{"x402/payment":{}}}')), true);
+  assert.equal(metaCarriesPayment({ a: { b: JSON.parse('{"constructor":{"prototype":{}}}') } }), true);
+  assert.equal(metaCarriesPayment({ trace: [{ prototype: 1 }] }), true);
+  assert.equal(metaCarriesPayment(JSON.parse("{\"a\":".repeat(80) + "1" + "}".repeat(80))), true);
+  assert.equal(metaCarriesPayment({ progressToken: 3, trace: { id: "x" } }), false);
+  const p = await pinnedRig();
+  try {
+    const raw = '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":{},"_meta":{"__proto__":{"x402/payment":{"payload":{"signature":"' + MARKER + '"}}}}}}';
+    const http = (await p.post(JSON.parse(raw))).json();
+    assert.equal(http.error?.code, -32602);
+    const viaStdio = await p.gateway.handleMessage(JSON.parse(raw.replace('"id":5', '"id":6')));
+    assert.equal(viaStdio.error?.code, -32602);
+    assert.equal(p.world.mcpPosted.some((t) => t.includes(MARKER)), false, "a payment under __proto__ reached the upstream");
+    const nullId = await p.gateway.handleMessage({ jsonrpc: "2.0", id: null, method: "tools/call", params: { name: "echo", arguments: {} } });
+    assert.equal(nullId?.error?.code, -32600);
+    const noName = await p.gateway.handleMessage({ jsonrpc: "2.0", id: true, method: "tools/call", params: {} });
+    assert.equal(noName?.error?.code, -32600);
+    assert.equal(p.world.mcpPosted.some((t) => t.includes("tools/call")), false);
+  } finally {
+    await p.close();
   }
 });
 
