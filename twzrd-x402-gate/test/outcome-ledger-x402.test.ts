@@ -21,7 +21,7 @@ const RESOURCE = "https://data.example/v1/dataset?id=7";
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value), "utf8").toString("base64");
 const requirement = { scheme: "exact", network: BASE, asset: USDC_BASE, amount: "40000", payTo: SELLER, maxTimeoutSeconds: 600, extra: {} };
 // The harness signs a 600 s window, over the 300 s default validity-window cap
-// (0.29.0). These tests are about the ledger, so each one that signs raises the
+// (0.30.0). These tests are about the ledger, so each one that signs raises the
 // cap to the harness window; the cap's own tests set it themselves.
 const LEDGER_WINDOW_SECONDS = 600;
 const challenge = { x402Version: 2, resource: { url: RESOURCE }, accepts: [requirement] };
@@ -331,7 +331,7 @@ test("merchant maxTimeoutSeconds is clamped before it becomes the approval expir
 });
 
 test("a zero or negative merchant maxTimeoutSeconds refuses at the seat: the signer never runs, nothing is left in approval", async () => {
-  // These were clamped to the MIN approval TTL before 0.29.0; now the seat
+  // These were clamped to the MIN approval TTL before 0.30.0; now the seat
   // refuses them before the signer, even with the cap raised.
   for (const timeout of [-5, 0]) {
     const ledger = createMemoryOutcomeLedger();

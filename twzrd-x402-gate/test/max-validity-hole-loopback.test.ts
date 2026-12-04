@@ -1,5 +1,5 @@
 /**
- * Loopback proof of the validity-window hole and of the 0.29.0 cap, on the
+ * Loopback proof of the validity-window hole and of the 0.30.0 cap, on the
  * real createBuyerFetch seat, the real file spend ledger and a real EIP-712
  * TransferWithAuthorization (EIP-3009) signature from a throwaway key made in
  * this test. No network: every fetch is a local stub.
