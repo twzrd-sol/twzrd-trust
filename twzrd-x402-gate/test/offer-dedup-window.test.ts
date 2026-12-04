@@ -286,6 +286,9 @@ test("distinctOffers: an array with a hole or a named property is not plain data
   assert.equal(sameOffer(holed, holed), false, "an array with a hole matches nothing");
   assert.equal(sameOffer(named, list([1, 2, 3])), false, "a named property on an array counts");
   assert.equal(sameOffer(named, named), false, "an array with a named property matches nothing");
+  // One hole and one named property leave the count of own names unchanged.
+  const both = list(Object.assign([1, , 3], { x: "permit2" }));
+  assert.equal(sameOffer(both, dense), false, "a hole and a named property together");
 });
 
 test("variants of one offer count toward the eight-offer limit", async () => {

@@ -67,8 +67,9 @@ function canonical(value: unknown, ancestors: Set<object>, budget: { values: num
     if (length > MAX_KEY_ARRAY) return undefined;
     const names = Object.getOwnPropertyNames(obj);
     if (names.length > budget.values) return undefined; // each name holds a value
-    // A dense array's own names are its indices and "length"; anything more or
-    // less is a named property or a hole, and JSON.parse makes neither.
+    // A dense array's own names are its indices and "length". A hole is caught
+    // in the loop below; with no hole, any other name is a named property.
+    // JSON.parse makes neither.
     if (isArray && names.length !== length + 1) return undefined;
     const keys = isArray ? Array.from({ length }, (_, i) => String(i)) : names.sort();
     const parts: string[] = [];
@@ -78,8 +79,9 @@ function canonical(value: unknown, ancestors: Set<object>, budget: { values: num
         if (budget.chars < 0) return undefined;
       }
       const d = Object.getOwnPropertyDescriptor(obj, k);
-      if (d !== undefined && !("value" in d)) return undefined; // a getter or a setter
-      const part = canonical(d?.value, ancestors, budget);
+      if (d === undefined) return undefined; // a hole, or a name a Proxy listed and then denied
+      if (!("value" in d)) return undefined; // a getter or a setter
+      const part = canonical(d.value, ancestors, budget);
       if (part === undefined) return undefined;
       parts.push(isArray ? part : JSON.stringify(k) + ":" + part);
     }
