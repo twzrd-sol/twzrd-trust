@@ -24,6 +24,8 @@ import {
   createLocalDecisionSigner,
   createTwzrdPolicyFetch,
   PAYMENT_REQUIRED_UNREADABLE,
+  MAX_VALIDITY_WINDOW_REFUSED,
+  DEFAULT_MAX_VALIDITY_WINDOW_SECONDS,
   readSentinelState,
   resolveConfig,
   twzrdApprovePayment,
@@ -914,6 +916,11 @@ export function createMandateRuntime(options: MandateRuntimeOptions): MandateRun
       if (halt) return halt;
       if (err.message.includes(PAYMENT_REQUIRED_UNREADABLE)) {
         return { layer: 6, code: "payment_required_unreadable", detail: "the payment gate could not read the 402" };
+      }
+      // Gate 0.30.0: an offer off Solana whose maxTimeoutSeconds is missing, invalid or over the
+      // cap (DEFAULT_MAX_VALIDITY_WINDOW_SECONDS; mandate sets none of its own) is refused before anything is signed. A 402 check, not a trust verdict.
+      if (err.message.includes(MAX_VALIDITY_WINDOW_REFUSED)) {
+        return { layer: 6, code: MAX_VALIDITY_WINDOW_REFUSED, detail: `the offer's validity window (maxTimeoutSeconds) is missing, invalid or over ${DEFAULT_MAX_VALIDITY_WINDOW_SECONDS} seconds; nothing was signed` };
       }
       return { layer: 5, code: "trust_gate_refused", detail: `payment gate: ${err.message}` };
     }
