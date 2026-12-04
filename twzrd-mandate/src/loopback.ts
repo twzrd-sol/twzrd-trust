@@ -102,6 +102,8 @@ export interface LoopbackWorld {
   mcpInitExtra: Record<string, unknown>;
   /** When set, a POST to /mcp is answered with exactly this SSE text: `{id}` is replaced by the request's id as JSON. */
   mcpRawSse: string | null;
+  /** Raw bodies POSTed to /mcp, in order. */
+  mcpPosted: string[];
   /** When true, GET /mcp answers with a JSON body instead of a stream. */
   mcpGetJson: boolean;
   paidCount: number;
@@ -212,6 +214,7 @@ export async function startLoopbackWorld(payerKey: crypto.KeyObject, opts: { por
     mcpStatus: 200,
     mcpInitExtra: {},
     mcpRawSse: null,
+    mcpPosted: [],
     mcpGetJson: false,
     paidCount: 0,
     receivedMicro: 0,
@@ -335,6 +338,7 @@ export async function startLoopbackWorld(payerKey: crypto.KeyObject, opts: { por
       }
       if (pathname === "/mcp") {
         const message = (posted ?? {}) as { id?: unknown; method?: string; params?: Record<string, unknown> };
+        world.mcpPosted.push(Buffer.concat(chunks).toString("utf8"));
         note(`mcp:${message.method ?? "?"}`);
         const answer = (result: unknown): void => {
           const doc = { jsonrpc: "2.0", id: message.id ?? null, result };

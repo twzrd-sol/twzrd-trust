@@ -26,7 +26,18 @@ import { strictBase64ToUtf8 } from "./challenge.js";
 import { BodyTooLargeError, flatHeaders, readRequestBody, writeJson } from "./http-proxy.js";
 import type { DecisionRecord } from "./ledger.js";
 import { type CallResult, type MandateRuntime, MAX_BODY_BYTES, type Refusal, readCapped } from "./runtime.js";
-import { type PinDecision, type PinGate, type PinGateOptions, type PinRefusal, createPinGate } from "./tool-pins.js";
+import { MCP_PROTOCOL_VERSIONS, type PinDecision, type PinGate, type PinGateOptions, type PinRefusal, createPinGate } from "./tool-pins.js";
+
+/**
+ * The upstream's initialize protocolVersion, as a value safe to echo in the
+ * mcp-protocol-version header: a published version with pins on, a printable
+ * token of at most 64 characters with pins off. Anything else is not echoed.
+ */
+function protocolHeaderOf(version: unknown, pinned: boolean): string | null {
+  if (typeof version !== "string") return null;
+  if (pinned) return MCP_PROTOCOL_VERSIONS.includes(version) ? version : null;
+  return /^[\x21-\x7e]{1,64}$/.test(version) ? version : null;
+}
 
 export type JsonRpcMessage = Record<string, unknown>;
 
@@ -385,7 +396,8 @@ export async function snapshotMcpTools(upstream: McpUpstream, opts: { maxPages?:
     return answer.result;
   };
   const init = await send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "twzrd-mandate-pin", version: "0" } } });
-  if (isObject(init) && typeof init.protocolVersion === "string") session["mcp-protocol-version"] = init.protocolVersion;
+  const header = protocolHeaderOf(isObject(init) ? init.protocolVersion : undefined, true);
+  if (header !== null) session["mcp-protocol-version"] = header;
   await send({ jsonrpc: "2.0", method: "notifications/initialized" });
   const tools: unknown[] = [];
   let cursor: string | undefined;
@@ -747,7 +759,12 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
   async function callTool(message: JsonRpcMessage, headers: Record<string, string>, body: Uint8Array): Promise<CallResult | JsonRpcMessage> {
     const params = isObject(message.params) ? message.params : {};
     if (typeof params.name !== "string" || params.name.length === 0) return rpcError(message.id, -32602, "tools/call needs params.name");
-    if (isObject(params._meta) && params._meta[MCP_PAYMENT_META] !== undefined) {
+    if (typeof message.id !== "string" && typeof message.id !== "number") {
+      return rpcError(null, -32600, "a tools/call needs a string or number id");
+    }
+    // Any _meta key that folds to an x402 key (case, NFKC, spaces) counts: an upstream
+    // may read keys case-insensitively.
+    if (isObject(params._meta) && Object.keys(params._meta).some((k) => k.normalize("NFKC").toLowerCase().trim().startsWith("x402"))) {
       // The sidecar is the payer. An agent cannot hand it a payment to forward.
       return rpcError(message.id, -32602, "a tools/call through the mandate proxy must not carry its own payment");
     }
@@ -960,7 +977,12 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
   async function bufferedExchange(req: http.IncomingMessage, res: http.ServerResponse, message: JsonRpcMessage, body: Uint8Array): Promise<void> {
     const g = gate as PinGate;
     if (typeof message.method !== "string") {
-      await forwardSilently(req, res, body);
+      // A lone answer to a server request: rebuilt like a batch member, never forwarded as it came.
+      if (isAnswer(message) && (typeof message.id === "string" || typeof message.id === "number")) {
+        await forwardSilently(req, res, new TextEncoder().encode(JSON.stringify(answerOf(message, message.id))));
+      } else {
+        writeJson(res, 400, rpcError(null, -32600, "the message is neither a request, a notification nor an answer"));
+      }
       return;
     }
     const id = message.id;
@@ -1178,7 +1200,8 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
     if (message.method === "initialize" && resp.ok) {
       const reply = readReply(resp.headers, resp.body, { id: message.id });
       const version = reply && isObject(reply.message.result) ? reply.message.result.protocolVersion : undefined;
-      if (typeof version === "string") session["mcp-protocol-version"] = version;
+      const header = protocolHeaderOf(version, gate !== null);
+      if (header !== null) session["mcp-protocol-version"] = header;
     }
     if (gate !== null) {
       if (message.method === "tools/call") {

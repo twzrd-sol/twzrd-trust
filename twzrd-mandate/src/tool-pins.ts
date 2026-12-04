@@ -494,7 +494,7 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
   const once = (d: PinDecision): void => {
     const key = [d.code, d.tool ?? d.toolNameSha256 ?? "", d.seenSha256 ?? ""].join("|");
     if (recorded.has(key)) return;
-    const first = d.tool !== null || d.code === "mcp_server_instructions_changed" || d.code === "mcp_server_info_changed" ? `${d.code}|${d.tool ?? ""}` : null;
+    const first = d.tool !== null || d.code === "mcp_server_instructions_changed" || d.code === "mcp_server_info_changed" || d.code === "mcp_protocol_version_refused" ? `${d.code}|${d.tool ?? ""}` : null;
     if (first !== null && !firsts.has(first)) {
       firsts.add(first);
       recorded.add(key);

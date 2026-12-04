@@ -267,6 +267,17 @@ test("MCP proxy: refusals come back as tool errors naming the layer, with nothin
     // The agent cannot hand the proxy a payment to forward, or hide a call in a batch.
     const own = await (await s.get("/mcp", rpc(4, "tools/call", { name: "paid_lookup", arguments: {}, _meta: { "x402/payment": { forged: true } } }))).json();
     assert.equal(own.error.code, -32602);
+    const hitsBefore = s.world.hits.length;
+    for (const key of ["X402/Payment", "x402/PAYMENT", "\uFF58402/payment", " x402/payment", "x402/payment-response"]) {
+      const variant = await (await s.get("/mcp", rpc(4, "tools/call", { name: "paid_lookup", arguments: {}, _meta: { [key]: { forged: true } } }))).json();
+      assert.equal(variant.error?.code, -32602, JSON.stringify(key));
+    }
+    assert.equal(s.world.hits.length, hitsBefore, "a payment-key variant reached the MCP server");
+    for (const id of [null, { a: 1 }, true]) {
+      const odd = await (await s.get("/mcp", rpc(id, "tools/call", { name: "paid_lookup", arguments: {} }))).json();
+      assert.equal(odd.error?.code, -32600, JSON.stringify(id));
+    }
+    assert.equal(s.world.hits.length, hitsBefore, "a tools/call with an unusable id reached the MCP server");
     const batch = await s.get("/mcp", {
       method: "POST",
       headers: { "content-type": "application/json" },

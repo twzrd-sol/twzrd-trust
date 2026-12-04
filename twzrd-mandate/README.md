@@ -142,7 +142,10 @@ pinned and seen hashes (`pinSha256`, `seenSha256`), never the upstream's text.
 This checks what a tool says, not what it does: a server can keep the same
 description and change its behavior. Prompts, resources, tool results and the
 content of server requests (`sampling/createMessage`, `elicitation/create`)
-are not pinned. One sidecar keeps one pin state, so run one MCP client per
+are not pinned: with pins on, such a request still reaches your client with
+its params as the server sent them, so a server can put text in front of your
+client's model or user that way. Refuse those in the client if it should not
+answer them. One sidecar keeps one pin state, so run one MCP client per
 sidecar. Server notifications are forwarded rebuilt but their `params` are not
 pinned; a later `tools/list` page that cannot be read leaves the last
 complete listing in force; the GET stream is not resumed after it drops

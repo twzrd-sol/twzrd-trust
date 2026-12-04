@@ -24,6 +24,11 @@ proxy behaves as 0.1.2 did.
   an SSE reply) refuses calls until a complete re-list passes; a listing
   that was in flight when the notification arrived does not clear it. A
   call with no listing in the last 60 s makes the proxy list first.
+- `tools/call` refuses any `_meta` key that folds (case, NFKC, spaces) to an
+  `x402` key, not only the exact `x402/payment`, and a call whose id is not a
+  string or number. With pins on, a lone answer from the client is rebuilt
+  before it goes upstream, and the `mcp-protocol-version` header echoes only a
+  published version (pins off: a printable token of at most 64 characters).
 - `initialize` is rebuilt: `serverInfo` name and version are pinned
   (`msv1:`) and approved in `mandate pin`; a changed one is replaced by a
   placeholder (`mcp_server_info_changed`). `protocolVersion` must be a

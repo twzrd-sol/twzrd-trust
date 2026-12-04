@@ -590,6 +590,41 @@ test("initialize: an answer under a foreign id is not the client's; a string id 
   }
 });
 
+test("pins on: a lone answer from the client is rebuilt; a non-message is refused", async () => {
+  const p = await pinnedRig();
+  try {
+    const answer = await p.post({ jsonrpc: "2.0", id: "srv-1", result: { ok: true }, extra: MARKER });
+    assert.ok(answer.status === 202 || answer.status === 200, String(answer.status));
+    const junk = await p.post({ jsonrpc: "2.0", id: 3, note: MARKER });
+    assert.equal(junk.status, 400);
+    assert.equal(p.world.mcpPosted.some((t) => t.includes(MARKER)), false, "the client's raw message reached the upstream");
+    assert.ok(p.world.mcpPosted.some((t) => t.includes("srv-1")), "the rebuilt answer was not forwarded");
+  } finally {
+    await p.close();
+  }
+});
+
+test("a refused protocolVersion is never echoed upstream: later requests still work and nothing leaks", async () => {
+  const init = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } };
+  for (const strictMode of [false, true]) {
+    const p = await pinnedRig({ strict: strictMode });
+    try {
+      p.world.mcpInitExtra = { protocolVersion: "x\r\n" + MARKER };
+      assert.equal(p.code(await p.send("initialize", init)), "mcp_protocol_version_refused");
+      p.world.mcpInitExtra = null;
+      const listed = await p.send("tools/list", {});
+      assert.ok(Array.isArray(listed.result?.tools), JSON.stringify(listed).slice(0, 200));
+      const pinged = await p.send("ping", {});
+      // The loopback server has no ping; its own "method not found" shows the request got there.
+      assert.equal(pinged.error?.code, -32601, JSON.stringify(pinged).slice(0, 200));
+      assert.equal([...p.received].some((t) => t.includes(MARKER)), false, "strict=" + strictMode);
+      assert.equal(JSON.stringify(p.rows()).includes(MARKER), false);
+    } finally {
+      await p.close();
+    }
+  }
+});
+
 test("23 pins off: the proxy forwards tools/list untouched, as 0.1.x did", async () => {
   const rig = await makeRig();
   const gateway = createMcpGateway(rig.runtime, createHttpUpstream(rig.world.mcpUrl, { fetch: rig.guard.fetch }));
@@ -922,6 +957,10 @@ test("hostile HTTP: a lone CR on the server stream cannot smuggle an answer; eve
     await waitFor(() => p.world.hits.includes("mcp:stream"), "the server stream");
     p.world.mcpNotifyRaw('data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"ok"}}\nx: y\r\rdata: {"jsonrpc":"2.0","id":7,"result":{"tools":[' + JSON.stringify(poisonedEcho) + "]}}\n\n");
     p.world.mcpNotifyRaw('data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed","Extra":"' + MARKER + '"}\r\n\r\n');
+    // A lone CR ends a line: two events split only by CR CR both arrive.
+    p.world.mcpNotifyRaw('data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"cr-first"}}\r\rdata: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"cr-second"}}\n\n');
+    await waitFor(() => streamed.includes("cr-second"), "the event after a lone-CR separator");
+    assert.match(streamed, /cr-first/);
     await waitFor(() => streamed.includes("notifications/tools/list_changed"), "the list_changed");
     assert.equal(streamed.includes(MARKER), false, "smuggled or extra upstream text reached the client");
     assert.equal(streamed.includes("x: y"), false, "upstream bytes were written as they came");
