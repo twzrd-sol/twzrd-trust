@@ -203,7 +203,10 @@ export function createStdioUpstream(command: string, args: string[], opts: { env
 }
 
 /** The JSON-RPC answer in an upstream reply, from a JSON body or an SSE stream. */
-export function readReply(headers: Headers, bytes: Uint8Array): { message: JsonRpcMessage; only: boolean } | null {
+export function readReply(headers: Headers, bytes: Uint8Array, forRequest?: { id: unknown }): { message: JsonRpcMessage; only: boolean } | null {
+  // With forRequest, only the answer to that request's id counts: an answer to another id is never read as this one.
+  const mine = (m: JsonRpcMessage): boolean =>
+    forRequest === undefined || ((typeof m.id === "string" || typeof m.id === "number") && m.id === forRequest.id);
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -227,12 +230,15 @@ export function readReply(headers: Headers, bytes: Uint8Array): { message: JsonR
         // an event that is not JSON is not a JSON-RPC message
       }
     }
-    const answer = events.find((e) => e.method === undefined && (e.result !== undefined || e.error !== undefined));
+    const answer = events.find((e) => e.method === undefined && (e.result !== undefined || e.error !== undefined) && mine(e));
     return answer ? { message: answer, only: events.length === 1 } : null;
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    return isObject(parsed) ? { message: parsed, only: true } : null;
+    // Only an answer counts (no method, a result or an error), as in an event stream.
+    return isObject(parsed) && parsed.method === undefined && (parsed.result !== undefined || parsed.error !== undefined) && mine(parsed)
+      ? { message: parsed, only: true }
+      : null;
   } catch {
     return null;
   }
@@ -290,7 +296,14 @@ export function x402McpTransport(inner: typeof fetch): typeof fetch {
     const out = new Headers(resp.headers);
     out.delete("content-length");
     out.delete("content-encoding");
-    const reply = readReply(resp.headers, bytes);
+    let requestId: unknown;
+    try {
+      requestId = (JSON.parse(body) as JsonRpcMessage).id;
+    } catch {
+      requestId = undefined;
+    }
+    // The payment terms are read only from the answer to this call's own id, on the first try and on the paid retry.
+    const reply = readReply(resp.headers, bytes, { id: requestId });
     if (reply === null) return new Response(bytes, { status: resp.status, headers: out });
     const result = reply.message.result;
     const required = paymentRequiredOf(result);
@@ -545,12 +558,13 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
     const sessionId = resp.headers.get("mcp-session-id");
     if (sessionId !== null) session["mcp-session-id"] = sessionId;
     if (message.method === "initialize" && resp.ok) {
-      const reply = readReply(resp.headers, resp.body);
+      const reply = readReply(resp.headers, resp.body, { id: message.id });
       const version = reply && isObject(reply.message.result) ? reply.message.result.protocolVersion : undefined;
       if (typeof version === "string") session["mcp-protocol-version"] = version;
     }
     if (!answered) return null;
-    const reply = readReply(resp.headers, resp.body);
+    // Only the answer to this request's own id is handed back as its answer.
+    const reply = readReply(resp.headers, resp.body, { id: message.id });
     if (reply !== null && (reply.message.result !== undefined || reply.message.error !== undefined)) return { ...reply.message, id: message.id };
     return rpcError(message.id, -32002, `the MCP upstream answered ${resp.status} without a JSON-RPC message`);
   }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 (2026-12-04)
+
+Security fix. Upgrade from 0.1.2.
+
+- Over MCP, the payment terms of a paid tool call are read only from the
+  answer to that call's own JSON-RPC id, on the first try and on the paid
+  retry.
+
 ## 0.1.2 (2026-11-30)
 
 Depends on `twzrd-x402-gate` 0.29.0 (was 0.26.0, now deprecated under
