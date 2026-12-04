@@ -70,7 +70,7 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   `X402SelectedRequirements` field by field for `evaluateBeforePaymentCreation` or
   `createTwzrdBeforePaymentHook` and drops `maxTimeoutSeconds` now refuses every non-Solana
   offer. The APN prepare/approve example did; it now copies the field.
-- Behavior change (shared spend ledger): a signed payment's hold counts against the hourly budget for one hour, or until its authorization expires if that is later. The expiry is the validBefore the payment header signs (signing time + maxTimeoutSeconds when the header names none), and never later than signing time + maxValidityWindowSeconds. Under the default 300 s cap that is always the hour, so nothing changes unless you raise the cap; a Gateway batching authorization (up to 8 days) still counts for one hour (see the known gap below). Ledger files from older versions still load and behave as before.
+- Behavior change (shared spend ledger): a signed payment's hold counts against the hourly budget for one hour, or until its authorization expires if that is later. The expiry is the validBefore the payment header signs (signing time + maxTimeoutSeconds when the header names none), and never later than signing time + maxValidityWindowSeconds. Committing the payment does not end that count. A settlement header claiming success, or the cleanup of a dead process's hold, commits the spend, which then counts from the commit for one hour or until the expiry, whichever is later: the claim is the seller's word, and an authorization that never settled can still be collected until it expires. So with a raised cap, an honest settlement also holds the budget until its authorization expires. Under the default 300 s cap a commit always counts for the hour, so nothing changes unless you raise the cap; a Gateway batching authorization (up to 8 days) still counts for one hour (see the known gap below). Ledger files from older versions still load and behave as before. A 0.29.0 or older process sharing the file counts each signed payment for one hour only.
 - **The wash seat checks the window it hands on.** `evaluateWashOnlyBeforePayment`,
   `createTwzrdWashBeforePaymentHook` and `createTwzrdPayingClient` refuse
   `max_validity_window_refused` before intel, under the same rules, with a
@@ -101,9 +101,10 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   for days while its spend-ledger hold counts for one hour under the default cap. The exposure is
   bounded by the buyer's Gateway balance. The exemption covers only an `exact` offer that signs
   EIP-3009, so the stock @x402/evm Permit2 path cannot use it. The gate cannot tell which client
-  will sign: @x402/evm's own `exact` client signs such an offer for the domain name
-  "GatewayWalletBatched" with the `asset` address as `verifyingContract`, and USDC does not
-  accept a signature made for that domain.
+  will sign. @x402/evm's own `exact` client signs such an offer for the domain name
+  "GatewayWalletBatched" with the offer's `asset` as `verifyingContract`. When `asset` is
+  USDC, USDC does not accept that signature. When `asset` is the Gateway wallet, the signature
+  is made for Gateway's own domain, and the same 8-day rule and this gap apply.
 
 ## 0.29.0 (2026-11-29)
 

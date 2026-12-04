@@ -45,10 +45,13 @@ type Row = { at: number; scope: string; micro: string; prev: string; v?: 2; type
  * `expiresAt` (ms since epoch, on a signed hold only): when the signed
  * authorization stops being settleable. Recorded on the hold_signed row; a row
  * without it (every writer before this field) leaves the hold on the hourly
- * window alone.
+ * window alone. A commit of the hold keeps counting until then too (addTail);
+ * the commit row itself is unchanged.
  */
 type Hold = { id: string; scope: string; micro: bigint; at: number; pid: number; hostname: string; signed: boolean; channelId?: string; voucherTotal?: bigint; expiresAt?: number };
-type State = { ledger: ReturnType<typeof createMemorySpendLedger>; hash: string; holds: Map<string, Hold>; resolved: Set<string>; refs: Set<string>; channels: Map<string, bigint>; torn: boolean };
+/** A commit of a signed hold that counts past its window, until `expiresAt` (addTail). */
+type Tail = { scope: string; micro: bigint; at: number; expiresAt: number };
+type State = { ledger: ReturnType<typeof createMemorySpendLedger>; hash: string; holds: Map<string, Hold>; resolved: Set<string>; refs: Set<string>; channels: Map<string, bigint>; tails: Tail[]; torn: boolean };
 const GENESIS = "genesis";
 
 /**
@@ -255,7 +258,7 @@ function amountOf(value: string, path: string): bigint {
  * a writer under the lock refuses the file rather than chain onto it.
  */
 function replay(path: string, tornTail: "ignore" | "refuse"): State {
-  const ledger = createMemorySpendLedger(), holds = new Map<string, Hold>(), resolved = new Set<string>(), refs = new Set<string>(), channels = new Map<string, bigint>();
+  const ledger = createMemorySpendLedger(), holds = new Map<string, Hold>(), resolved = new Set<string>(), refs = new Set<string>(), channels = new Map<string, bigint>(), tails: Tail[] = [];
   let hash = GENESIS;
   let raw = "";
   try { raw = readFileSync(path, "utf8"); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
@@ -286,9 +289,11 @@ function replay(path: string, tornTail: "ignore" | "refuse"): State {
         const hold = holds.get(row.hold_id);
         if (hold) { hold.signed = true; if (expiresAt !== undefined) hold.expiresAt = expiresAt; }
       } else if ((row.type === "commit" || row.type === "release") && !resolved.has(row.hold_id)) {
+        const hold = holds.get(row.hold_id); // undefined for a journal fold or a holdless settlement
         holds.delete(row.hold_id); resolved.add(row.hold_id);
         if (row.type === "commit") {
           ledger.record(row.scope, amount, row.at);
+          addTail(tails, row.scope, amount, row.at, hold?.expiresAt);
           if (row.reference) refs.add(row.reference);
           if (row.channel_id && row.voucher_total_micro !== undefined) raiseChannel({ channels }, row.channel_id, amountOf(row.voucher_total_micro, path));
         }
@@ -296,7 +301,7 @@ function replay(path: string, tornTail: "ignore" | "refuse"): State {
     }
     hash = sha256(line);
   }
-  return { ledger, hash, holds, resolved, refs, channels, torn };
+  return { ledger, hash, holds, resolved, refs, channels, tails, torn };
 }
 
 function raiseChannel(state: Pick<State, "channels">, channelId: string, total: bigint): void {
@@ -327,9 +332,23 @@ function resolveOrphans(state: State, write?: (hold: Hold, at: number, value: bi
     state.holds.delete(hold.id); state.resolved.add(hold.id);
     if (hold.signed) {
       state.ledger.record(hold.scope, value, at);
+      addTail(state.tails, hold.scope, value, at, hold.expiresAt);
       if (hold.channelId && hold.voucherTotal !== undefined) raiseChannel(state, hold.channelId, hold.voucherTotal);
     }
   }
+}
+
+/**
+ * A commit records its amount at the commit time, which counts for one window.
+ * A commit of a signed hold whose authorization can still be settled keeps
+ * counting after that window, until the recorded expiry: a settlement claim is
+ * the seller's word, and an orphan's owner can no longer say whether it paid,
+ * so either way the seller may still hold a collectable authorization.
+ * Committing a signed hold therefore never shortens the time it counts. Replay
+ * rebuilds the same tail from the hold_signed row's expiry and the commit row.
+ */
+function addTail(tails: Tail[], scope: string, micro: bigint, at: number, expiresAt: number | undefined): void {
+  if (expiresAt !== undefined && expiresAt > at && micro > 0n) tails.push({ scope, micro, at, expiresAt });
 }
 
 function heldAndSpent(s: State, scope: string, windowMs: number, now: number): bigint {
@@ -339,6 +358,11 @@ function heldAndSpent(s: State, scope: string, windowMs: number, now: number): b
   // budget while the seller can still collect it.
   for (const h of s.holds.values()) {
     if (h.scope === scope && (now - h.at <= windowMs || (h.expiresAt !== undefined && h.expiresAt > now))) total += h.micro;
+  }
+  // The same for a committed signed hold: the ledger counts it inside its
+  // window (now - at <= windowMs), its tail from there until the expiry.
+  for (const t of s.tails) {
+    if (t.scope === scope && now - t.at > windowMs && t.expiresAt > now) total += t.micro;
   }
   return total;
 }
@@ -448,8 +472,9 @@ export type FileSpendLedger = SpendLedger & {
   /**
    * `expiresAt` (ms since epoch, optional): when the signed authorization stops
    * being settleable (EIP-3009 `validBefore`). The hold then counts until the
-   * later of its window and `expiresAt`. Without it the hold counts for its
-   * window only, as before.
+   * later of its window and `expiresAt`, and so does its commit (a settlement
+   * claim is the seller's word) or its resolution as an orphan, each from the
+   * time it is written. Without it the hold counts for its window only, as before.
    */
   markSignedAsync(holdId: string, expiresAt?: number): Promise<boolean>;
   commitAsync(holdId: string, reference?: string, amount?: bigint, channelId?: string, voucherTotal?: bigint): Promise<boolean>;
@@ -550,7 +575,8 @@ export function createFileSpendLedger(filePath: string): FileSpendLedger {
   // whoever holds it, and every signal after signing (a failure status, `success: false`, a
   // missing settlement header, a reused reference) comes from the seller. A signed hold stays
   // counted until a settlement commits it, its owner dies (committed), or both its window and its
-  // recorded expiry (when markSigned was given one) have passed.
+  // recorded expiry (when markSigned was given one) have passed. A commit of a signed hold with an
+  // expiry is the seller's word too, so it keeps counting until that expiry (addTail).
   const release = (s: State, holdId: string): boolean => {
     const h = s.holds.get(holdId); if (!h || s.resolved.has(holdId) || h.signed) return false;
     append(s, "release", h.scope, 0n, Date.now(), h); s.holds.delete(holdId); s.resolved.add(holdId); return true;
@@ -573,6 +599,7 @@ export function createFileSpendLedger(filePath: string): FileSpendLedger {
     const at = Date.now();
     append(s, "commit", h.scope, value, at, h, duplicate ? undefined : reference, boundChannel, boundVoucherTotal);
     s.holds.delete(holdId); s.resolved.add(holdId); s.ledger.record(h.scope, value, at); if (reference && !duplicate) s.refs.add(reference);
+    addTail(s.tails, h.scope, value, at, h.expiresAt);
     if (boundChannel && boundVoucherTotal !== undefined) {
       raiseChannel(s, boundChannel, boundVoucherTotal);
       // Session vouchers are cumulative: a signed voucher on this channel whose total the

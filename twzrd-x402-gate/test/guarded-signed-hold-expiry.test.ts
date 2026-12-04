@@ -31,8 +31,10 @@ const overCap = /hourly_budget_exceeded/;
 /**
  * `extra`: the offer's extra (default: the USDC EIP-712 domain fields).
  * `defaultCap`: leave maxValidityWindowSeconds at its default (300 s) instead of raising it.
+ * `settle`: the seller answers a payment with a PAYMENT-RESPONSE claiming success and a fresh
+ * transaction, which commits the hold (nothing settles).
  */
-function guardedSeat(t: { after: (fn: () => void) => void }, maxTimeoutSeconds: number, opts: { opaque?: boolean; extra?: Record<string, unknown>; defaultCap?: boolean } = {}) {
+function guardedSeat(t: { after: (fn: () => void) => void }, maxTimeoutSeconds: number, opts: { opaque?: boolean; extra?: Record<string, unknown>; defaultCap?: boolean; settle?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "twzrd-guarded-expiry-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const spendLedgerFile = join(dir, "spend.jsonl");
@@ -57,12 +59,17 @@ function guardedSeat(t: { after: (fn: () => void) => void }, maxTimeoutSeconds: 
   };
   const payment: PaymentRequired = { x402Version: 2, resource: { url: URL }, accepts: [offer] };
   const outside: string[] = [];
+  let claims = 0;
   const transport: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
     if (!request.url.startsWith(URL)) { outside.push(request.url); return new Response(null, { status: 599 }); }
     // The seller: 402 until the request carries a payment, then 200 with no settlement header,
-    // so each signed hold stays an open signed hold.
-    if (request.headers.has("payment-signature")) return Response.json({ ok: true });
+    // so each signed hold stays an open signed hold (with `settle`: a success claim).
+    if (request.headers.has("payment-signature")) {
+      if (!opts.settle) return Response.json({ ok: true });
+      const claim = { success: true, transaction: `0x${String(++claims).padStart(64, "0")}`, network: NETWORK };
+      return Response.json({ ok: true }, { headers: { "payment-response": Buffer.from(JSON.stringify(claim)).toString("base64") } });
+    }
     return new Response(null, { status: 402, headers: { "payment-required": Buffer.from(JSON.stringify(payment)).toString("base64") } });
   };
   const pay = createGuardedX402Fetch({
@@ -81,6 +88,7 @@ function guardedSeat(t: { after: (fn: () => void) => void }, maxTimeoutSeconds: 
     pay, state, validBefores, outside,
     holdTimes: () => rows().filter((row) => row.type === "hold").map((row) => row.at),
     signedExpiries: () => rows().filter((row) => row.type === "hold_signed").map((row) => row.expires_at),
+    commitTimes: () => rows().filter((row) => row.type === "commit").map((row) => row.at),
   };
 }
 
@@ -103,6 +111,28 @@ test("guarded fetch, cap raised: a far-future validBefore keeps the signed hold 
   assert.equal((await seat.pay(URL)).status, 200);
   assert.equal(seat.validBefores.length, 2);
   assert.deepEqual(seat.holdTimes(), [T0, (validBefore + 1) * 1000], "the refused attempt reserved nothing");
+  assert.deepEqual(seat.outside, [], "no request left loopback");
+});
+
+test("guarded fetch, cap raised, a seller that claims settlement: the commit still counts until validBefore, so payment 2 at 61 minutes refuses", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 }); // the ledger stamps a commit with Date.now()
+  const seat = guardedSeat(t, YEAR, { settle: true });
+  const setNow = (ms: number) => { seat.state.now = ms; t.mock.timers.setTime(ms); };
+  assert.equal((await seat.pay(URL)).status, 200, "payment 1 signs at t = 0");
+  const validBefore = Math.floor(T0 / 1000) + YEAR;
+  assert.equal(seat.validBefores[0], validBefore);
+  assert.deepEqual(seat.commitTimes(), [T0], "the claim committed hold 1");
+
+  setNow(T0 + 61 * 60_000);
+  await assert.rejects(seat.pay(URL), overCap);
+  setNow(validBefore * 1000 - 1);
+  await assert.rejects(seat.pay(URL), overCap);
+  assert.equal(seat.validBefores.length, 1, "no second signature before validBefore");
+
+  setNow((validBefore + 1) * 1000);
+  assert.equal((await seat.pay(URL)).status, 200);
+  assert.equal(seat.validBefores.length, 2);
+  assert.deepEqual(seat.commitTimes(), [T0, (validBefore + 1) * 1000]);
   assert.deepEqual(seat.outside, [], "no request left loopback");
 });
 

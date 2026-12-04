@@ -157,6 +157,12 @@ makes reads and writes refuse instead of counting less.
   the next writer: committed if it was signed, released if not. A hold from
   another host is settled the same way after 15 minutes. A settled session
   voucher counts only what it adds above the channel's committed high-water.
+- **Expiry.** A signed hold counts for its hour, or until its authorization
+  expires if that is later: the `validBefore` the payment header signs, and
+  never later than signing time + `maxValidityWindowSeconds`. Its commit keeps
+  counting the same way from the commit time, because a settlement header is
+  the seller's word and an unsettled authorization can be collected until it
+  expires.
 - **Several processes.** Writes take `<file>.lock`, which is created whole (a
   temp file, hard-linked into place) and held for one read and one append,
   never across a network call. A waiter backs off on timers, so the event loop
@@ -1102,8 +1108,9 @@ until the response settles it: `PAYMENT-RESPONSE` (or v1 `X-PAYMENT-RESPONSE`)
 with `success: true` and a transaction commits it. `success: false`, a failed
 response with no settlement header and a reused settlement reference do not
 release it: those come from the seller, which can still settle what was signed.
-A signed hold that is never settled stays counted for its hour, and once its
-process is gone it is committed. The
+A signed hold that is never settled stays counted for its hour (or until its
+authorization expires, if that is later), and once its process is gone it is
+committed. The
 existing `TWZRD_AUTO_GATE=0` / `TWZRD_GATE_ENABLED=false` switches disable the
 remote TWZRD evaluation only; local caps, the recipient allowlist and the
 `.kill` / `.pause` sentinels remain on (a halted payment reserves no budget).

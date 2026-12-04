@@ -1,6 +1,8 @@
 /**
  * A signed hold counts until the later of its hourly window and the expiry its
  * signer recorded (the authorization's validBefore), on the file spend ledger.
+ * So does its commit, by a settlement claim or as an orphan: from the commit,
+ * for the later of an hour and that expiry.
  *
  * The ledger keeps no state between calls: every call replays the file. So
  * each case reads two ways: spentMicro (the lock-free snapshot) and
@@ -107,17 +109,59 @@ test("an unsigned hold ignores expiry: a release still frees it", async (t) => {
   assert.equal(spent(file, T + 1), 0n);
 });
 
-test("a settled hold stops counting at its commit's hour: the expiry ends with the hold", async (t) => {
+test("a commit keeps the expiry: a settlement claim is the seller's word, so the spend counts until the later of the commit's hour and the expiry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T }); // the ledger stamps a commit with Date.now()
   const file = tmpLedger(t, "settled");
   const ledger = createFileSpendLedger(file);
   assert.equal(await ledger.reserveAsync("s", CAP, "h", CAP, HOUR, T), true);
-  assert.equal(await ledger.markSignedAsync("h", T + 10 * HOUR), true);
+  const expiresAt = T + 10 * HOUR;
+  assert.equal(await ledger.markSignedAsync("h", expiresAt), true);
+  const committedAt = T + 30 * 60_000;
+  t.mock.timers.setTime(committedAt);
   assert.equal(await ledger.commitAsync("h", "tx-1"), true);
   const [commit] = rows(file).filter((row) => row.type === "commit");
-  assert.equal(Object.hasOwn(commit, "expires_at"), false);
-  const committedAt = commit.at as number;
-  assert.equal(spent(file, committedAt + HOUR), CAP);
-  assert.equal(spent(file, committedAt + HOUR + 1), 0n, "a settled authorization cannot be collected again");
+  assert.equal(commit.at, committedAt);
+  assert.equal(Object.hasOwn(commit, "expires_at"), false, "the commit row is unchanged: replay reads the expiry from the hold_signed row");
+  for (const at of [committedAt, committedAt + HOUR, committedAt + HOUR + 1, T + 5 * HOUR, expiresAt - 1]) {
+    assert.equal(ledger.spentMicro("s", HOUR, at), CAP, `counted once at T+${at - T} ms (writer)`);
+    assert.equal(spent(file, at), CAP, `counted once at T+${at - T} ms (fresh replay)`);
+    assert.equal(await capFull(file, at), true, `cap full at T+${at - T} ms (locked reserve)`);
+  }
+  for (const at of [expiresAt, expiresAt + 1]) {
+    assert.equal(ledger.spentMicro("s", HOUR, at), 0n, `free at T+${at - T} ms (writer)`);
+    assert.equal(spent(file, at), 0n, `free at T+${at - T} ms (fresh replay)`);
+    assert.equal(await capFull(file, at), false, `a new reservation fits at T+${at - T} ms`);
+  }
+  assert.equal(await ledger.commitAsync("h", "tx-2"), false, "the commit is final");
+});
+
+test("a commit at or after the expiry counts for its own hour only", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const file = tmpLedger(t, "late-commit");
+  const ledger = createFileSpendLedger(file);
+  assert.equal(await ledger.reserveAsync("s", CAP, "h", CAP, HOUR, T), true);
+  const expiresAt = T + 2 * HOUR;
+  assert.equal(await ledger.markSignedAsync("h", expiresAt), true);
+  t.mock.timers.setTime(expiresAt);
+  assert.equal(await ledger.commitAsync("h", "tx-late"), true);
+  assert.equal(spent(file, expiresAt + HOUR), CAP, "counted for the commit's hour");
+  assert.equal(spent(file, expiresAt + HOUR + 1), 0n, "and no longer");
+});
+
+test("a reused settlement reference commits the second signed hold at its own amount, and it counts until its expiry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const file = tmpLedger(t, "duplicate");
+  const ledger = createFileSpendLedger(file);
+  assert.equal(await ledger.reserveAsync("s", 4n, "h1", undefined, HOUR, T), true);
+  assert.equal(await ledger.markSignedAsync("h1"), true, "no expiry: hold 1 counts for its hour");
+  assert.equal(await ledger.commitAsync("h1", "tx-same"), true);
+  assert.equal(await ledger.reserveAsync("s", 6n, "h2", undefined, HOUR, T), true);
+  assert.equal(await ledger.markSignedAsync("h2", T + 10 * HOUR), true);
+  assert.equal(await ledger.commitAsync("h2", "tx-same"), false, "the seller reuses the reference");
+  assert.equal(spent(file, T + HOUR), 10n);
+  assert.equal(spent(file, T + HOUR + 1), 6n, "hold 1 leaves with its hour; hold 2 counts until its expiry");
+  assert.equal(spent(file, T + 10 * HOUR - 1), 6n);
+  assert.equal(spent(file, T + 10 * HOUR), 0n);
 });
 
 test("markSignedAsync refuses an expiry that is not a finite, non-negative time and leaves the hold unsigned", async (t) => {
@@ -191,7 +235,7 @@ test("a hold_signed row whose expires_at is not a finite, non-negative number fa
 /* Orphan resolution                                                     */
 /* ------------------------------------------------------------------ */
 
-test("a dead owner's signed hold with an expiry is committed as before, at resolution time, and the commit carries no expiry", async (t) => {
+test("a dead owner's signed hold with an expiry is committed at resolution time and counts until the later of that hour and its expiry", async (t) => {
   const file = tmpLedger(t, "orphan");
   const modulePath = resolve("src/spend-ledger-file.ts");
   const expiresAt = Date.now() + 365 * 24 * HOUR;
@@ -202,17 +246,22 @@ test("a dead owner's signed hold with an expiry is committed as before, at resol
     child.on("error", fail); child.on("close", (code) => code === 0 ? done() : fail(new Error(err)));
   });
   assert.equal(signedRow(file, "dead-signed")?.expires_at, expiresAt, "the dead owner recorded its expiry");
+  // A lock-free read resolves the orphan in its own snapshot, the same way.
+  assert.equal(createFileSpendLedger(file).spentMicro("s", HOUR, Date.now() + 2 * HOUR), 9n, "lock-free read: still counted two hours on");
 
   const ledger = createFileSpendLedger(file);
   assert.equal(await ledger.reserveAsync("other", 1n, "trigger", undefined, HOUR, Date.now()), true, "a locked call settles the orphan");
   const commit = rows(file).find((row) => row.type === "commit" && row.hold_id === "dead-signed");
   assert.ok(commit, "the dead owner's signed hold is committed");
   assert.equal(commit.micro, "9");
-  assert.equal(Object.hasOwn(commit, "expires_at"), false, "the commit row carries no expiry");
+  assert.equal(Object.hasOwn(commit, "expires_at"), false, "the commit row is unchanged");
   assert.equal(await ledger.commitAsync("dead-signed", "late-tx"), false, "first resolution is final");
   const resolvedAt = commit.at as number;
-  assert.equal(ledger.spentMicro("s", HOUR, resolvedAt + HOUR), 9n, "counted for an hour from resolution");
-  assert.equal(ledger.spentMicro("s", HOUR, resolvedAt + HOUR + 1), 0n, "and not until the dead owner's expiry (documented limit)");
+  for (const at of [resolvedAt + HOUR, resolvedAt + HOUR + 1, expiresAt - 1]) {
+    assert.equal(ledger.spentMicro("s", HOUR, at), 9n, `counted at resolution + ${at - resolvedAt} ms`);
+    assert.equal(spent(file, at), 9n, `counted at resolution + ${at - resolvedAt} ms (fresh replay)`);
+  }
+  assert.equal(spent(file, expiresAt), 0n, "free at the dead owner's expiry");
 });
 
 /* ------------------------------------------------------------------ */

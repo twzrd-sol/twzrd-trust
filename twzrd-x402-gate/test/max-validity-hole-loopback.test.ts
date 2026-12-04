@@ -21,7 +21,9 @@
  * (what a 0.28.x writer records): the hourly cap frees a signed hold after an
  * hour while its authorization is still settleable. 2 is the default cap.
  * 3 raises the cap on the current writer, where a signed hold records its
- * authorization's validBefore and counts until then.
+ * authorization's validBefore and counts until then. With `settle`, the seller
+ * answers each payment with a settlement header claiming success, which commits
+ * the hold; the commit keeps the expiry, since the claim is the seller's word.
  *
  * Run: npx tsx --test test/max-validity-hole-loopback.test.ts
  */
@@ -117,8 +119,12 @@ function recoveredSigner(auth: Authorization, signature: string, req: PaymentReq
 /* The buyer seat on loopback                                            */
 /* ------------------------------------------------------------------ */
 
-/** `extra`: the offer's extra (default: the USDC EIP-712 domain fields). */
-function buyer(maxTimeoutSeconds: number, maxValidityWindowSeconds?: number, opts: SchemeOptions & { extra?: Record<string, unknown> } = {}) {
+/**
+ * `extra`: the offer's extra (default: the USDC EIP-712 domain fields).
+ * `settle`: the seller answers a payment with a PAYMENT-RESPONSE claiming success and a fresh
+ * transaction (nothing settles: the claim is all the buyer sees).
+ */
+function buyer(maxTimeoutSeconds: number, maxValidityWindowSeconds?: number, opts: SchemeOptions & { extra?: Record<string, unknown>; settle?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "twzrd-maxvalidity-loopback-"));
   const spendLedgerFile = join(dir, "spend.jsonl");
   const secretKey = secp256k1.utils.randomPrivateKey(); // throwaway, never funded, never written to disk
@@ -132,6 +138,7 @@ function buyer(maxTimeoutSeconds: number, maxValidityWindowSeconds?: number, opt
   };
   const payment: PaymentRequired = { x402Version: 2, resource: { url: URL }, accepts: [offer] };
   const outside: string[] = [];
+  let claims = 0;
   const transport: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
     if (request.url.includes("/v1/intel/preflight")) {
@@ -140,7 +147,11 @@ function buyer(maxTimeoutSeconds: number, maxValidityWindowSeconds?: number, opt
     if (request.url.includes("/v1/intel/merchant_card/")) return Response.json({ wash_flagged: false, wash_confidence: "full" });
     if (!request.url.startsWith(URL)) outside.push(request.url);
     // The seller: 402 until the request carries a payment, then 200.
-    if (request.headers.has("payment-signature")) return Response.json({ ok: true });
+    if (request.headers.has("payment-signature")) {
+      if (!opts.settle) return Response.json({ ok: true });
+      const claim = { success: true, transaction: `0x${String(++claims).padStart(64, "0")}`, network: NETWORK };
+      return Response.json({ ok: true }, { headers: { "payment-response": Buffer.from(JSON.stringify(claim)).toString("base64") } });
+    }
     return new Response(null, {
       status: 402,
       headers: { "payment-required": Buffer.from(JSON.stringify(payment)).toString("base64") },
@@ -167,8 +178,13 @@ function buyer(maxTimeoutSeconds: number, maxValidityWindowSeconds?: number, opt
     .map((line) => JSON.parse(line) as { type?: string; expires_at?: number })
     .filter((row) => row.type === "hold_signed")
     .map((row) => row.expires_at);
+  /** Times of the commit rows on the real ledger file, in order. */
+  const commitTimes = () => readFileSync(spendLedgerFile, "utf8").trim().split("\n")
+    .map((line) => JSON.parse(line) as { at: number; type?: string })
+    .filter((row) => row.type === "commit")
+    .map((row) => row.at);
   const cleanup = () => rmSync(dir, { recursive: true, force: true });
-  return { pay, signed, holdTimes, signedExpiries, spendLedgerFile, outside, cleanup, from: addressOf(secp256k1.getPublicKey(secretKey, false)) };
+  return { pay, signed, holdTimes, signedExpiries, commitTimes, spendLedgerFile, outside, cleanup, from: addressOf(secp256k1.getPublicKey(secretKey, false)) };
 }
 
 const seconds = (ms: number) => BigInt(ms / 1000);
@@ -323,6 +339,56 @@ test("phase 3, cap raised: a signed hold counts until its authorization's validB
     assert.equal(b.signed.filter((s) => BigInt(s.auth.validBefore) > seconds(after)).length, 1);
     assert.deepEqual(b.holdTimes(), [T0, after]);
     assert.deepEqual(b.signedExpiries(), [Number(validBefore) * 1000, Number(seconds(after) + BigInt(YEAR)) * 1000]);
+    assert.deepEqual(b.outside, [], "no request left loopback");
+  } finally {
+    b.cleanup();
+  }
+});
+
+test("phase 3, a seller that claims settlement: its success header commits the hold, and the commit still counts until validBefore, so payment 2 at 61 minutes refuses", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  noNetwork(t);
+  const b = buyer(YEAR, Number.MAX_SAFE_INTEGER, { settle: true });
+  const refusedOverCap = (err: unknown) => err instanceof BuyerFetchBlockedError && err.reason === "hourly_budget_exceeded";
+  try {
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.equal(b.signed.length, 1);
+    const validBefore = seconds(T0) + BigInt(YEAR);
+    assert.equal(b.signed[0].auth.validBefore, String(validBefore));
+    assert.deepEqual(b.commitTimes(), [T0], "the claim committed hold 1 at t = 0");
+
+    // t = 61 min: the commit's hour is over, but nothing proves authorization 1 settled,
+    // and it can still be collected for a year, so payment 2 refuses.
+    t.mock.timers.setTime(T0 + 61 * 60_000);
+    await assert.rejects(b.pay(URL), refusedOverCap);
+    t.mock.timers.setTime(Number(validBefore - 1n) * 1000);
+    await assert.rejects(b.pay(URL), refusedOverCap);
+    assert.equal(b.signed.length, 1, "no second signature before validBefore");
+
+    const after = Number(validBefore + 1n) * 1000;
+    t.mock.timers.setTime(after);
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.equal(b.signed.length, 2);
+    assert.deepEqual(b.commitTimes(), [T0, after]);
+    assert.deepEqual(b.outside, [], "no request left loopback");
+  } finally {
+    b.cleanup();
+  }
+});
+
+test("default cap, a seller that claims settlement: the commit counts for its hour, so payment 2 at 61 minutes signs", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  noNetwork(t);
+  const b = buyer(300, undefined, { settle: true });
+  const refusedOverCap = (err: unknown) => err instanceof BuyerFetchBlockedError && err.reason === "hourly_budget_exceeded";
+  try {
+    assert.equal((await b.pay(URL)).status, 200);
+    assert.deepEqual(b.commitTimes(), [T0]);
+    t.mock.timers.setTime(T0 + 30 * 60_000);
+    await assert.rejects(b.pay(URL), refusedOverCap, "the commit's hour still counts");
+    t.mock.timers.setTime(T0 + 61 * 60_000);
+    assert.equal((await b.pay(URL)).status, 200, "a 300 s authorization expired long before the hour ended");
+    assert.equal(b.signed.length, 2);
     assert.deepEqual(b.outside, [], "no request left loopback");
   } finally {
     b.cleanup();
