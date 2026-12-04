@@ -23,9 +23,10 @@ export const MAX_DISTINCT_OFFERS = 8;
 export const TOO_MANY_PAYMENT_OPTIONS = "too_many_payment_options";
 
 let opaqueOffers = 0;
-/** Deepest nesting, and longest array, a key part reads before it gives up. */
+/** Deepest nesting, longest array, and most values a key part reads before it gives up. */
 const MAX_KEY_DEPTH = 32;
 const MAX_KEY_ARRAY = 10_000;
+const MAX_KEY_VALUES = 100_000;
 
 /**
  * A value as canonical text, or undefined when it is not plain data: what
@@ -33,11 +34,14 @@ const MAX_KEY_ARRAY = 10_000;
  * objects whose prototype is Object.prototype or null holding only data
  * properties. Values are tagged by type, so 60 and "60" differ, and so do 0
  * and -0; object keys are sorted, so key order does not split one offer in
- * two. Nothing here calls toJSON or a getter, and a non-enumerable property
- * counts, because the cap and the signer read properties directly (0.29.1:
- * JSON.stringify keyed an extra by what its toJSON method returned).
+ * two. Nothing here calls toJSON or an accessor, and a non-enumerable
+ * property counts, because the cap and the signer read properties directly
+ * (0.29.1: JSON.stringify keyed an extra by what its toJSON method returned).
+ * A Proxy's traps still run, and a Proxy can answer them differently from
+ * what the cap later reads; an offer parsed from JSON cannot be one.
  */
-function canonical(value: unknown, ancestors: Set<object>): string | undefined {
+function canonical(value: unknown, ancestors: Set<object>, budget: { values: number }): string | undefined {
+  if (--budget.values < 0) return undefined; // a shared subtree can expand without end
   if (value === undefined) return "u";
   if (value === null) return "null";
   if (typeof value === "boolean") return value ? "true" : "false";
@@ -58,7 +62,7 @@ function canonical(value: unknown, ancestors: Set<object>): string | undefined {
     for (const k of keys) {
       const d = Object.getOwnPropertyDescriptor(obj, k);
       if (d !== undefined && !("value" in d)) return undefined; // a getter or a setter
-      const part = canonical(d?.value, ancestors);
+      const part = canonical(d?.value, ancestors, budget);
       if (part === undefined) return undefined;
       parts.push(isArray ? part : JSON.stringify(k) + ":" + part);
     }
@@ -70,11 +74,17 @@ function canonical(value: unknown, ancestors: Set<object>): string | undefined {
 
 /**
  * One field of an offer as a key part. A value that is not plain data (a
- * BigInt, a cycle, a class instance, a getter, a toJSON method) never
- * matches another entry, so each such entry is checked on its own.
+ * BigInt, a cycle, a class instance, an accessor, a toJSON method), that is
+ * too large to read, or whose Proxy traps throw never matches another entry,
+ * so each such entry is checked on its own.
  */
 function keyPart(value: unknown): string {
-  const part = canonical(value, new Set());
+  let part: string | undefined;
+  try {
+    part = canonical(value, new Set(), { values: MAX_KEY_VALUES });
+  } catch {
+    part = undefined; // a Proxy trap threw
+  }
   if (part !== undefined) return part;
   opaqueOffers += 1;
   return "opaque:" + opaqueOffers;

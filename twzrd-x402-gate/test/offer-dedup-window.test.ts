@@ -23,7 +23,8 @@
  * "permit2", or the upto scheme) is capped on every seat, while an exact
  * EIP-3009 batch keeps Gateway's 8-day rule; and an extra that is not plain
  * data (a toJSON method, a getter, a class instance) never merges with
- * another entry, so a programmatic caller cannot make two extras key alike.
+ * another entry. (A Proxy can still answer differently from what the cap
+ * reads; an offer parsed from JSON cannot be one.)
  *
  * The seat tests drive the real @x402/fetch client (x402Client and
  * wrapFetchWithPayment) with a scheme that records the window it signs. Intel
@@ -232,6 +233,30 @@ test("distinctOffers: a non-enumerable extra field counts; plain data without a 
   assert.equal(distinctOffers([a, offer(60, { extra: hidden })]).length, 2);
   const bare = Object.assign(Object.create(null) as Offer, USDC_EXTRA);
   assert.equal(distinctOffers([a, offer(60, { extra: bare }), JSON.parse(JSON.stringify(a)) as Offer]).length, 1);
+});
+
+test("distinctOffers: an extra whose Proxy traps throw, or that is too large to read, matches nothing and does not throw", () => {
+  const trap = () => {
+    throw new Error("trap");
+  };
+  const throwing: ReadonlyArray<[string, Offer]> = [
+    ["getPrototypeOf trap", offer(60, { extra: new Proxy({ ...USDC_EXTRA }, { getPrototypeOf: trap }) })],
+    ["ownKeys trap", offer(60, { extra: new Proxy({ ...USDC_EXTRA }, { ownKeys: trap }) })],
+  ];
+  for (const [label, o] of throwing) {
+    assert.equal(distinctOffers([o, o]).length, 2, label);
+    assert.equal(sameOffer(o, o), false, label);
+  }
+  // A programmatic extra that shares one subtree at every level: about a
+  // million values to read, which the key gives up on instead of expanding.
+  let shared: unknown = 1;
+  for (let i = 0; i < 5; i += 1) shared = Array.from({ length: 16 }, () => shared);
+  const huge = offer(60, { extra: { ...USDC_EXTRA, shared } });
+  assert.equal(distinctOffers([huge, huge]).length, 2, "too large to read");
+  // An ordinary large extra still keys as one offer.
+  const wide = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => ["k" + i, i]));
+  const big = offer(60, { extra: { ...USDC_EXTRA, wide } });
+  assert.equal(distinctOffers([big, structuredClone(big)]).length, 1, "a 1000-key extra");
 });
 
 test("variants of one offer count toward the eight-offer limit", async () => {

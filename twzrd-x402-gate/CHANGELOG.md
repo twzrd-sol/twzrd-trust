@@ -56,9 +56,9 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   network as written (@x402/core matches it case-sensitively), so such variants also count
   separately toward the eight-offer limit: a seller that lists one asset on five networks, each
   as an EIP-3009 and a Permit2 entry, now shows ten offers and is refused
-  `too_many_payment_options` (0.29.0 counted five). An `extra` that is not plain JSON data (a
-  class instance, a getter, a `toJSON` method, a cycle) never counts as the same offer as
-  another entry.
+  `too_many_payment_options` (0.29.0 counted five). An `extra` that is a class instance, has a
+  getter or a `toJSON` method, holds a cycle, or is too large to read never counts as the same
+  offer as another entry.
 - **Gateway's 8-day rule covers only what Circle's client signs.** A Gateway batching offer
   keeps the 8-day rule only when its scheme is exactly `exact` (compared as written, as
   @x402/core matches it) and it signs EIP-3009 (`extra.assetTransferMethod` absent or exactly
