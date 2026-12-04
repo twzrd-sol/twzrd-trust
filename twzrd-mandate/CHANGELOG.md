@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.3 (unreleased)
+## 0.1.3 (2026-12-04)
 
 Security fix. Upgrade from 0.1.2.
 
