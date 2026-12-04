@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-04)
 
 MCP tool pinning. Off unless `--mcp-tool-pins` is given. Without it the
 proxy forwards as 0.1.3 does, except that the `tools/call` `_meta` and id
