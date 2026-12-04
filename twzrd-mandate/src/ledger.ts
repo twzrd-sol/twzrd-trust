@@ -55,6 +55,12 @@ export interface DecisionRecord {
    * runtime handed it back. On the outcome line of a call that signed a payment.
    */
   responseSha256?: string;
+  /** MCP tool pinning: the approved hash (mtp1:/msi1:) of the tool or instructions the decision is about. */
+  pinSha256?: string;
+  /** MCP tool pinning: the hash of what the upstream actually sent. */
+  seenSha256?: string;
+  /** MCP tool pinning: SHA-256 (hex) of a tool name the allow-list cannot name, written instead of `tool`. */
+  toolNameSha256?: string;
   prev: string;
 }
 

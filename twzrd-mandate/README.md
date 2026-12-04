@@ -106,6 +106,39 @@ address, so a web page cannot drive it. The agent can reach the sidecar's
 port, so resume is gated on a token written to `control.token` (mode 0600)
 in the state directory; `mandate resume` reads it for you.
 
+## Tool pinning (MCP)
+
+With `--mcp-tool-pins <file>`, the proxy forwards only MCP tools whose name,
+title, description, input and output schemas, annotations and icons match a
+hash you approved with `mandate pin`. A changed or new tool is removed from
+`tools/list` before your agent sees it, and calls to it are refused at layer 3
+with nothing signed. Changed `initialize` instructions are withheld the same
+way. `--mcp-pins-strict` refuses the whole listing (and such an
+`initialize`) instead of withholding what changed.
+
+```bash
+mandate pin --key ./operator.json --mcp-upstream-cmd "node ./server.mjs" --out mcp-tool-pins.json
+mandate serve --trust-issuer <operator pubkey> --mcp-upstream-cmd "node ./server.mjs" --mcp-tool-pins mcp-tool-pins.json
+```
+
+`mandate pin` shows each new or changed tool, escaped, and asks you to approve
+it. `--yes` re-signs only when nothing changed. The pin file holds hashes, is
+signed with the mandate's issuer key, names the upstream and the mandate, and
+expires with the mandate. With a self-mandated agent the agent's own key signs
+pins, so the agent can re-pin; `serve` warns, and `--trust-issuer` requires an
+operator key instead. Refusals are recorded on the decision ledger with the
+pinned and seen hashes (`pinSha256`, `seenSha256`), never the upstream's text.
+
+This checks what a tool says, not what it does: a server can keep the same
+description and change its behavior. Prompts, resources and tool results are
+not pinned (`--mcp-deny-prompts-resources` refuses `prompts/*` and
+`resources/*` outright). Pinning applies to MCP traffic through the mandate
+proxy only. It does not limit spending in Claude Code, Cursor, Codex or any
+other client, and agent-killswitch, which the sidecar uses for `/v1`, speaks
+OpenAI chat completions only. The format is in
+[docs/MCP-TOOL-PINS-SPEC.md](docs/MCP-TOOL-PINS-SPEC.md); `npm run
+demo:rug-pull` shows it on loopback.
+
 ## Paying
 
 The sidecar never holds a key. Payment is a module you supply:

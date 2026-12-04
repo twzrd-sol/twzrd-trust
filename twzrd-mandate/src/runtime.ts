@@ -210,6 +210,8 @@ export interface MandateRuntime {
   admit(tool: string, target: string): Refusal | null;
   /** Record a refusal made outside the pipeline (a request the sidecar cannot carry at all). */
   note(tool: string, target: string, code: string, detail: string): DecisionRecord;
+  /** Record a decision made outside the pipeline with its own fields (MCP tool pinning). The target is made public first. */
+  record(input: DecisionInput): DecisionRecord;
   /** Layers 1 and 2 only, nothing written: is this runtime allowed to do anything at all right now? */
   precheck(): Refusal | null;
   status(): RuntimeStatus;
@@ -1471,6 +1473,9 @@ export function createMandateRuntime(options: MandateRuntimeOptions): MandateRun
         inclusion: null,
         detail,
       });
+    },
+    record(input: DecisionInput): DecisionRecord {
+      return write({ ...input, target: input.target === null ? null : publicUrl(input.target) });
     },
     precheck(): Refusal | null {
       if (clock() >= options.expiresAtMs) return { layer: 1, code: "mandate_expired", detail: `the mandate expired at ${mandate.expiresAt}` };

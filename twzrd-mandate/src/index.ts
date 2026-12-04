@@ -12,6 +12,7 @@ export * from "./runtime.js";
 export * from "./heartbeat.js";
 export * from "./http-proxy.js";
 export * from "./mcp-proxy.js";
+export * from "./tool-pins.js";
 export * from "./server.js";
 export * from "./loopback.js";
 export * from "./breakers.js";

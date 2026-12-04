@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+MCP tool pinning. Off unless `--mcp-tool-pins` is given; without it the
+proxy behaves as 0.1.2 did.
+
+- `mandate pin` lists an MCP upstream's tools, shows what is new or
+  changed (escaped), asks for approval per tool, and writes a signed
+  `twzrd.mcp-tool-pins.v1` file of hashes. `--yes` is refused when any
+  tool is new or changed or the instructions changed.
+- `serve` / `mcp-stdio --mcp-tool-pins <file>`: a tool whose definition
+  does not match its pin, or has no pin, is withheld from `tools/list`
+  and a `tools/call` to it is refused at layer 3 with nothing signed.
+  Nine new refusal codes (`mcp_tool_pins_invalid`, `mcp_tool_unpinned`,
+  `mcp_tool_pin_mismatch`, `mcp_tool_unhashable`,
+  `mcp_tools_list_duplicate_name`, `mcp_tools_list_changed`,
+  `mcp_tools_list_unreadable`, `mcp_tools_list_batch`,
+  `mcp_server_instructions_changed`). A bad pin file stops startup.
+- `notifications/tools/list_changed` (stdio, the HTTP GET stream, or inside
+  an SSE reply) refuses calls until a complete re-list passes; a listing
+  that was in flight when the notification arrived does not clear it. A
+  call with no listing in the last 60 s makes the proxy list first.
+- Changed `initialize` instructions are withheld. `--mcp-pins-strict`
+  refuses the whole listing, and such an `initialize`, instead.
+  `--mcp-deny-prompts-resources` refuses `prompts/*` and `resources/*`.
+- Forwarded tools are rebuilt from their pinned members only; `_meta`,
+  unknown members, `__proto__`/`constructor`/`prototype` keys and keys
+  that collide under case folding or NFKC are never forwarded.
+- Decision lines may carry `pinSha256`, `seenSha256` and
+  `toolNameSha256`. They are optional; older ledgers still verify.
+- With pins on, the stdio proxy forwards server notifications to the client
+  (0.1.x dropped them).
+- Test vectors in `test/vectors/mcp-tool-pins-v1.json`;
+  `npm run demo:rug-pull`.
+
 ## 0.1.2 (2026-11-30)
 
 Depends on `twzrd-x402-gate` 0.29.0 (was 0.26.0, now deprecated under
