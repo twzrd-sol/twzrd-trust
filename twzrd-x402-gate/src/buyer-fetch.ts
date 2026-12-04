@@ -4,7 +4,9 @@ import { resolve } from "node:path";
 import { resolveConfig } from "./config.js";
 import { sharedFileDecisionLedger, type DecisionLedgerRow } from "./decision-ledger-file.js";
 import { wrapFetchRecordFulfillment, type FulfillmentRecord } from "./fulfillment-record.js";
-import { toMicroUsd } from "./intent.js";
+import { fromMicroUsd, toMicroUsd } from "./intent.js";
+import { intelCodes, printable, reasonDetail, refusalMessage, refusalSetting, sellerLabel } from "./buyer-refusal.js";
+import { createIntelFetchCache } from "./intel-fetch-cache.js";
 import {
   approvedRequirementOf,
   paymentBindingRefusal,
@@ -89,16 +91,64 @@ export type BuyerFetchOptions = {
   /** Timeout for each free intelligence call. Default: 2000ms. */
   intelTimeoutMs?: number;
   /**
+   * How long a merchant card that intel answered (2xx, a JSON object) is reused
+   * for the same seller, in ms, counted from when it was requested on both the
+   * monotonic and the wall clock. Default 0: no card is kept and every payment
+   * reads it, as 0.30.0 did. At most 300000. A kept card can delay a wash flag
+   * that appears on it by up to this long. At most 256 cards are kept per
+   * instance, oldest dropped first. Preflight answers are never kept, so every
+   * payment gets its own intel decision.
+   * An identical intel request still in flight, sent less than intelTimeoutMs
+   * earlier, is always shared, whatever this is set to (0.30.1).
+   */
+  merchantCardCacheMs?: number;
+  /**
+   * Opt-in run attribution on the free preflight, as on the other seats:
+   * `X-TWZRD-Integration`, `X-TWZRD-Run-Id`, and `X-Twzrd-Caller` set to
+   * `<integration>@<gate version>`. Each value is 1-128 printable ASCII
+   * characters with no leading or trailing space, or construction throws.
+   * Omitted, nothing is added and no `TWZRD_ATTRIBUTION_*` variable is read
+   * (0.30.1).
+   */
+  attribution?: { integration: string; runId: string };
+  /**
    * Opt-in local fulfillment record for each paid call, as on
    * `createGuardedX402Fetch`. Never sent anywhere; never changes a decision.
    */
   onFulfillment?: (record: FulfillmentRecord) => void;
 };
 
+export type BuyerFetchBlockedErrorOptions = ErrorOptions & {
+  /** The selected offer's payTo, when the refusal came after it was read. */
+  seller?: string;
+  /** More from the check that refused, e.g. the intel status behind an outage. */
+  detail?: string;
+  /** Intel's own reason codes from the readiness card, comma-separated. */
+  intel?: string;
+};
+
+/**
+ * `reason` is the exact refusal code, as written to the decision row. The
+ * message is `[twzrd-buyer-fetch] <reason>; seller: <payTo>; setting: <option>`,
+ * then `; intel: <codes>` and `; detail: <text>` when there are any (0.30.1).
+ * `setting` names the createBuyerFetch option that governs the refusal, or
+ * reads "none (...)" when no option changes it.
+ */
 export class BuyerFetchBlockedError extends Error {
   override name = "BuyerFetchBlockedError";
-  constructor(public readonly reason: string, options?: ErrorOptions) {
-    super(`[twzrd-buyer-fetch] ${reason}`, options);
+  /** The seller's payTo as one printable line, when the refusal came after it was read. */
+  readonly seller?: string;
+  /** The createBuyerFetch option that governs this refusal, or "none (...)". */
+  readonly setting: string;
+  constructor(public readonly reason: string, options?: BuyerFetchBlockedErrorOptions) {
+    const seller = sellerLabel(options?.seller);
+    const setting = refusalSetting(reason);
+    super(
+      refusalMessage(reason, setting, { seller, detail: printable(options?.detail, 200, ","), intel: options?.intel }),
+      options !== undefined && "cause" in options ? { cause: options.cause } : undefined,
+    );
+    this.seller = seller;
+    this.setting = setting;
   }
 }
 
@@ -189,6 +239,33 @@ function firstBuyerOptIn(options: BuyerFetchOptions, hourly: bigint | undefined)
   return off[0];
 }
 
+const MAX_CARD_CACHE_MS = 300_000;
+
+function merchantCardCacheMs(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_CARD_CACHE_MS) {
+    throw new TypeError(`merchantCardCacheMs must be an integer from 0 to ${MAX_CARD_CACHE_MS}`);
+  }
+  return value;
+}
+
+const ATTRIBUTION_VALUE = /^[\x21-\x7e](?:[\x20-\x7e]{0,126}[\x21-\x7e])?$/;
+
+/** The caller's attribution, checked and copied, or undefined when omitted. */
+function attributionOf(value: unknown): { integration: string; runId: string } | undefined {
+  if (value === undefined) return undefined;
+  const fields = value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
+  const out: Record<"integration" | "runId", string> = { integration: "", runId: "" };
+  for (const name of ["integration", "runId"] as const) {
+    const field = fields[name];
+    if (typeof field !== "string" || !ATTRIBUTION_VALUE.test(field)) {
+      throw new TypeError(`attribution.${name} must be 1-128 printable ASCII characters with no leading or trailing space`);
+    }
+    out[name] = field;
+  }
+  return out;
+}
+
 function recipientKey(value: string): string {
   return value.startsWith("0x") ? value.toLowerCase() : value;
 }
@@ -221,6 +298,8 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     throw new TypeError("allowedRecipients must be an explicit array of recipient addresses");
   }
   const firstBuyer = firstBuyerOptIn(options, hourly);
+  const cardCacheMs = merchantCardCacheMs(options.merchantCardCacheMs);
+  const attribution = attributionOf(options.attribution);
   const recipients = new Set(options.allowedRecipients.map(recipientKey));
   const decisionPath = resolve(options.decisionFile ?? ".twzrd/decisions.jsonl");
   const spendPath = resolve(options.spendLedgerFile ?? DEFAULT_SPEND_LEDGER_FILE);
@@ -250,7 +329,13 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     unsupportedNetworkMode: "strict",
   });
   cfg.washMaxUsdc = null;
-  cfg.attribution = undefined;
+  // Opt-in only: no TWZRD_ATTRIBUTION_* variable reaches this seat.
+  cfg.attribution = attribution;
+  // Shares identical in-flight intel requests and, when merchantCardCacheMs is
+  // set, keeps merchant cards briefly.
+  // It decides nothing: an outage still refuses below.
+  cfg.fetch = createIntelFetchCache(cfg.fetch,
+    { intelBase: cfg.intelBase, cardTtlMs: cardCacheMs, maxJoinMs: cfg.intelTimeoutMs });
   // First-buyer opt-in: the relaxed config is used only after the strict one
   // refused the seller as never evaluated, so an evaluated seller without a
   // wash answer stays refused.
@@ -267,23 +352,28 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
       await decisions.flush();
       attempt.recorded = true;
     } catch (cause) {
-      attempt.blocked = new BuyerFetchBlockedError("decision_log_unavailable", { cause });
+      attempt.blocked = new BuyerFetchBlockedError("decision_log_unavailable", { cause, seller: attempt.input.pay_to });
       throw attempt.blocked;
     }
   }
-  async function refuse(attempt: Attempt, reason: string, cause?: unknown): Promise<never> {
+  async function refuse(attempt: Attempt, reason: string, cause?: unknown,
+    text?: { detail?: string; intel?: string }): Promise<never> {
     if (attempt.reservationId) {
       try { await ledger.releaseAsync(attempt.reservationId); } catch { /* fail closed below on decision write */ }
       attempt.reservationId = undefined;
     }
     await record(attempt, "block", reason);
-    attempt.blocked = new BuyerFetchBlockedError(reason, cause === undefined ? undefined : { cause });
+    attempt.blocked = new BuyerFetchBlockedError(reason, {
+      seller: attempt.input.pay_to, ...text, ...(cause === undefined ? {} : { cause }) });
     throw attempt.blocked;
   }
 
   client.onBeforePaymentCreation(async context => {
     const attempt = attempts.getStore();
-    if (!attempt) throw new BuyerFetchBlockedError("use_buyer_fetch_for_payment");
+    if (!attempt) {
+      throw new BuyerFetchBlockedError("use_buyer_fetch_for_payment", {
+        seller: resolveRequirementFields(context.selectedRequirements ?? context.requirements ?? {}).payTo });
+    }
     // Each creation is approved on its own; an earlier approval does not carry over.
     attempt.approved = undefined;
     const selected = context.selectedRequirements ?? context.requirements ?? {};
@@ -298,7 +388,10 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     if (!isUsdcRequirement(selected)) return refuse(attempt, "unsupported_or_non_usdc_asset");
     if (fields.amount === undefined || !/^\d+$/.test(fields.amount)) return refuse(attempt, "amount_missing_or_malformed");
     const micro = BigInt(fields.amount);
-    if (micro > max) return refuse(attempt, "price_cap_exceeded");
+    if (micro > max) {
+      return refuse(attempt, "price_cap_exceeded", undefined,
+        { detail: `price ${fromMicroUsd(micro)} over maxPricePerCall ${fromMicroUsd(max)}` });
+    }
     if (micro > BigInt(Number.MAX_SAFE_INTEGER)) return refuse(attempt, "amount_out_of_range");
     if (expected !== undefined) {
       let want: bigint;
@@ -309,12 +402,18 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
         if (attempt.signal?.aborted) return refuse(attempt, "request_aborted");
         return refuse(attempt, "expected_amount_unavailable", cause);
       }
-      if (micro !== want) return refuse(attempt, "expected_amount_mismatch");
+      if (micro !== want) {
+        return refuse(attempt, "expected_amount_mismatch", undefined,
+          { detail: `offer ${fromMicroUsd(micro)}, expected ${fromMicroUsd(want)}` });
+      }
     }
     const now = Date.now();
     const holdId = randomUUID();
     try {
-      if (!await ledger.reserveAsync(scope, micro, holdId, hourly, HOUR_MS, now)) return refuse(attempt, "hourly_budget_exceeded");
+      if (!await ledger.reserveAsync(scope, micro, holdId, hourly, HOUR_MS, now)) {
+        return refuse(attempt, "hourly_budget_exceeded", undefined, hourly === undefined ? undefined
+          : { detail: `price ${fromMicroUsd(micro)} does not fit hourlyBudgetCap ${fromMicroUsd(hourly)}` });
+      }
     } catch (cause) { return refuse(attempt, "spend_ledger_unavailable", cause); }
     attempt.reservationId = holdId;
     attempt.maxTimeoutSeconds = offerTimeoutSeconds(selected);
@@ -330,20 +429,32 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
       if (!approval.approved && firstBuyerCfg && approval.reason.startsWith("twzrd_unevaluated_subject_")) {
         approval = await twzrdApprovePayment(request, firstBuyerCfg);
         // The second read must still be the never-evaluated seller the first one refused.
-        if (approval.approved && approval.unevaluated !== true) return refuse(attempt, "twzrd_wash_unknown");
+        if (approval.approved && approval.unevaluated !== true) {
+          return refuse(attempt, "twzrd_wash_unknown", undefined,
+            { detail: "intel evaluated the seller between the strict read and the first-buyer read" });
+        }
       }
-      if (!approval.approved) return refuse(attempt, approval.reason.split(/[ (]/)[0]);
+      const intel = intelCodes(approval.card);
+      if (!approval.approved) {
+        const code = approval.reason.split(/[ (]/)[0];
+        return refuse(attempt, code, undefined, { detail: reasonDetail(approval.reason, code), intel });
+      }
       const capUsdc = approval.card.maximum_recommended_spend_usdc ?? approval.card.recommended_cap_usdc;
       if (typeof capUsdc === "number" && Number.isFinite(capUsdc) && capUsdc >= 0) {
         let capMicro: bigint;
         try { capMicro = toMicroUsd(String(capUsdc)); }
-        catch { return refuse(attempt, "intel_recommended_cap_exceeded"); }
-        if (micro > (capMicro < max ? capMicro : max)) return refuse(attempt, "intel_recommended_cap_exceeded");
+        catch { return refuse(attempt, "intel_recommended_cap_exceeded", undefined, { detail: `intel cap ${capUsdc} unreadable`, intel }); }
+        if (micro > (capMicro < max ? capMicro : max)) {
+          return refuse(attempt, "intel_recommended_cap_exceeded", undefined,
+            { detail: `price ${fromMicroUsd(micro)} over intel cap ${fromMicroUsd(capMicro)}`, intel });
+        }
       }
-      if (approval.card.decision === "block") return refuse(attempt, "intel_decision_block");
-      if (approval.card.decision === "warn" && options.allowWarn === false) return refuse(attempt, "intel_warn_not_allowed");
+      if (approval.card.decision === "block") return refuse(attempt, "intel_decision_block", undefined, { intel });
+      if (approval.card.decision === "warn" && options.allowWarn === false) {
+        return refuse(attempt, "intel_warn_not_allowed", undefined, { intel });
+      }
       if (approval.card.decision !== "allow" && approval.card.decision !== "warn") {
-        return refuse(attempt, "invalid_preflight_decision");
+        return refuse(attempt, "invalid_preflight_decision", undefined, { intel });
       }
       if (attempt.signal?.aborted) return refuse(attempt, "request_aborted");
       await record(attempt, approval.verdict === "warn" ? "warn" : "allow", approval.reason);
@@ -351,7 +462,10 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
       if (attempt.signal?.aborted) return refuse(attempt, "request_aborted");
       // Same for the sentinels: the approval read them before that write was awaited.
       const halted = twzrdSentinelRefusal(cfg);
-      if (halted !== undefined) return refuse(attempt, halted.split(/[ (]/)[0]);
+      if (halted !== undefined) {
+        const code = halted.split(/[ (]/)[0];
+        return refuse(attempt, code, undefined, { detail: reasonDetail(halted, code) });
+      }
       attempt.approved = approvedRequirementOf(selected);
     } finally {
       const left = (inFlight.get(scope) ?? 0n) - micro;
@@ -446,7 +560,7 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
         const reason = /spendControls/.test(String(error)) ? "core_spend_controls"
           : attempt.challengeSeen ? "payment_client_refused" : "request_failed";
         await record(attempt, attempt.challengeSeen ? "block" : "error", reason);
-        throw new BuyerFetchBlockedError(reason, { cause: error });
+        throw new BuyerFetchBlockedError(reason, { cause: error, seller: attempt.input.pay_to });
       }
     });
   };

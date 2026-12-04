@@ -90,7 +90,7 @@ sentinels: an install with evaluation off still refuses while one is in force.
 `createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
 
 ```bash
-npm install twzrd-x402-gate@0.30.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.30.1 @x402/core @x402/fetch
 npx twzrd-buyer-demo
 ```
 
@@ -446,7 +446,7 @@ refuse. Protects the **payer** from a risky **merchant** (`payTo`). Chain-neutra
 ### Default-on AutoGate (5 lines)
 
 ```bash
-npm install twzrd-x402-gate@0.30.0 @x402/core @x402/fetch @x402/svm
+npm install twzrd-x402-gate@0.30.1 @x402/core @x402/fetch @x402/svm
 ```
 
 ```typescript
@@ -485,7 +485,7 @@ transfer on-chain. Wash/sybil edges are primarily discounted in TWZRD scoring, n
 revenue refusal.
 
 ```bash
-npm install twzrd-x402-gate@0.30.0
+npm install twzrd-x402-gate@0.30.1
 ```
 
 ```typescript
@@ -530,7 +530,7 @@ Fixture-backed SVM extract tests live in `test/seller-hook.test.ts` +
 Install the published gate and run against wash fixtures:
 
 ```bash
-npm install twzrd-x402-gate@0.30.0
+npm install twzrd-x402-gate@0.30.1
 # from package root after install, or from a checkout:
 npm run wash-dogfood
 ```
@@ -552,7 +552,7 @@ Gate dogfood: `approved=false` `reason=twzrd_decision_block`, **USDC spent = 0**
 
 **Accurate paste line:**
 
-> Preflight returned decision=block on wash seller 7G73PL… / HuSiSpc… (preflight_id 378468 / 378469, wash_flagged=true). Gate approved=false reason=twzrd_decision_block. No USDC spent. No tx broadcast. Repro: `npm i twzrd-x402-gate@0.30.0 && npm run wash-dogfood` or gist above.
+> Preflight returned decision=block on wash seller 7G73PL… / HuSiSpc… (preflight_id 378468 / 378469, wash_flagged=true). Gate approved=false reason=twzrd_decision_block. No USDC spent. No tx broadcast. Repro: `npm i twzrd-x402-gate@0.30.1 && npm run wash-dogfood` or gist above.
 
 This is a **reproducible demonstration** that the free gate blocks known wash sellers with stamped `preflight_id`s and zero spend. It is **not** proof that external agents already default to this path at scale.
 
@@ -1757,7 +1757,16 @@ or a secret flag) checked before these calls.
 
 ### `createBuyerFetch`
 
-Thrown as `BuyerFetchBlockedError` with `reason`; message `[twzrd-buyer-fetch] <reason>`.
+Thrown as `BuyerFetchBlockedError`. `reason` is the exact code below, as written
+to the decision row. From 0.30.1 the message also names the seller and the
+option that governs the refusal:
+`[twzrd-buyer-fetch] <reason>; seller: <payTo>; setting: <option>`, then
+`; intel: <codes>` (the readiness card's `reason_codes`) and `; detail: <text>`
+(for example `[twzrd] preflight HTTP 429` on an outage) when there are any. The
+error's `seller` and `setting` properties carry the same values. `setting` reads
+`none (...)` when no option changes the outcome, as for an intel `block` or an
+intel outage (fail-closed is fixed here). The seller is printed as one line of
+printable ASCII with no spaces or `;`. Match on `reason`, not on the message.
 Refusals are flushed to the decision file before the error is thrown, except
 `use_buyer_fetch_for_payment` and `decision_log_unavailable`. Rows are in the
 order the checks run. The buyer approval above runs between
@@ -1789,6 +1798,31 @@ reasons also refuse here.
 | `core_spend_controls` | The x402 client's own spend controls refused before this wrapper's hook ran. |
 | `payment_client_refused` | The x402 client failed after a 402 for another reason. |
 | `request_failed` | The request failed before any 402 (recorded as an `error` row, not a `block`). |
+
+Each payment makes two free intel reads, the preflight and the merchant card.
+From 0.30.1 an identical read still in flight, sent less than `intelTimeoutMs`
+earlier, is shared, not sent twice, and
+a merchant card that answered 2xx with a JSON object can be reused for the same
+seller for `merchantCardCacheMs` (default 0, which keeps none, so each payment
+reads the card or joins an identical read still in flight; at most 300000; at
+most 256 cards per instance). A kept card can delay a wash flag that appears on
+it by up to that long. A card's age runs from when it was
+requested, on both the monotonic and the wall clock, and it is read again once
+either clock says it is too old. Only the answer to the newest request for a
+card is kept: when an answer to an earlier request arrives after a newer one, no
+card is kept and the next payment reads it again. The preflight is never reused,
+so every payment still gets its own decision, and an intel outage still refuses.
+
+With a card kept, the first-buyer re-read (`refuseUnevaluated: false`) gets the
+same card from the cache, so a change to the card between the two reads is not
+seen; only the re-read's fresh preflight can show it. Identical payments in
+flight share one preflight answer, its `preflight_id` included, so intel counts
+one preflight for them; each payment still gets its own decision row.
+
+`attribution: { integration, runId }` (0.30.1, opt-in) adds
+`X-TWZRD-Integration` and `X-TWZRD-Run-Id` to the free preflight and sets
+`X-Twzrd-Caller` to `<integration>@<gate version>`. Omitted, nothing is added;
+`createBuyerFetch` does not read `TWZRD_ATTRIBUTION_*`.
 
 ### `createGuardedX402Fetch` local caps
 

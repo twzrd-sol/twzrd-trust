@@ -9,6 +9,7 @@ import { createBuyerFetch, BuyerFetchBlockedError } from "../src/buyer-fetch.js"
 import { sharedFileDecisionLedger } from "../src/decision-ledger-file.js";
 import type { FulfillmentRecord } from "../src/fulfillment-record.js";
 import { createFileSpendLedger, __resetSharedFileSpendLedgers } from "../src/spend-ledger-file.js";
+import { CLIENT_VERSION } from "../src/version.js";
 
 const NETWORK = "eip155:8453" as const;
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -31,9 +32,12 @@ function setup(options: {
   /** Fields merged over the readiness card; `undefined` removes one. */
   card?: Record<string, unknown>;
   merchantCard?: Record<string, unknown> | "down";
+  /** Hold each preflight answer this long, so concurrent payments overlap. */
+  preflightDelayMs?: number;
 } = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "twzrd-buyer-test-"));
-  const state = { signs: 0, paid: 0, preflights: 0, preflightBodies: [] as Record<string, unknown>[], network: [] as string[] };
+  const state = { signs: 0, paid: 0, preflights: 0, cards: 0, preflightBodies: [] as Record<string, unknown>[],
+    preflightHeaders: [] as Headers[], network: [] as string[] };
   const client = new x402Client();
   if (!options.coreDefaults) client.setSpendControls(false);
   const scheme: SchemeNetworkClient = {
@@ -58,6 +62,8 @@ function setup(options: {
     if (request.url.includes("/v1/intel/preflight")) {
       state.preflights++;
       state.preflightBodies.push(await request.json() as Record<string, unknown>);
+      state.preflightHeaders.push(request.headers);
+      if (options.preflightDelayMs) await new Promise(resolve => setTimeout(resolve, options.preflightDelayMs));
       if (options.preflight === "down") return new Response("down", { status: 503 });
       if (options.preflight === "hang") return new Promise<Response>(() => {});
       const card = options.preflight === "invalid" ? { decision: "nonsense", trust_score: 99 } : {
@@ -69,6 +75,7 @@ function setup(options: {
       return Response.json({ readiness_card: card });
     }
     if (request.url.includes("/v1/intel/merchant_card/")) {
+      state.cards++;
       if (options.merchantCard === "down") return new Response("down", { status: 503 });
       return Response.json(options.merchantCard ?? { wash_flagged: false, wash_confidence: "full" });
     }
@@ -677,4 +684,210 @@ test("the opt-in still refuses a flagged, blocked, uncapped, over-cap, over-budg
     assert.equal(h.state.paid, 0, name);
     assert.equal(h.rows().at(-1).outcome, "block", name);
   }
+});
+
+test("a refusal names the seller, the exact reason and the option that governs it", async () => {
+  const outsider = setup({ recipient: OTHER });
+  await assert.rejects(outsider.run()(URL), (error: unknown) => {
+    assert.ok(error instanceof BuyerFetchBlockedError);
+    assert.equal(error.reason, "unauthorized_recipient");
+    assert.equal(error.seller, OTHER);
+    assert.equal(error.setting, "allowedRecipients");
+    assert.equal(error.message, `[twzrd-buyer-fetch] unauthorized_recipient; seller: ${OTHER}; setting: allowedRecipients`);
+    return true;
+  });
+  const dear = setup({ amount: "60000" });
+  await assert.rejects(dear.run()(URL), (error: unknown) => {
+    assert.ok(error instanceof BuyerFetchBlockedError);
+    assert.equal(error.message, `[twzrd-buyer-fetch] price_cap_exceeded; seller: ${SELLER}; setting: maxPricePerCall; detail: price 0.06 over maxPricePerCall 0.05`);
+    return true;
+  });
+  const blocked = setup({ preflight: "block", card: { reason_codes: ["PREFLIGHT_BLOCK", "WASH_FLAGGED"] } });
+  await assert.rejects(blocked.run()(URL), (error: unknown) => {
+    assert.ok(error instanceof BuyerFetchBlockedError);
+    assert.equal(error.reason, "twzrd_decision_block");
+    assert.equal(error.setting, "none (an intel block is final)");
+    assert.equal(error.message, `[twzrd-buyer-fetch] twzrd_decision_block; seller: ${SELLER}; setting: none (an intel block is final); intel: PREFLIGHT_BLOCK,WASH_FLAGGED`);
+    return true;
+  });
+  const down = setup({ preflight: "down" });
+  await assert.rejects(down.run()(URL), (error: unknown) => {
+    assert.ok(error instanceof BuyerFetchBlockedError);
+    assert.equal(error.reason, "twzrd_fail_closed");
+    assert.equal(error.message, `[twzrd-buyer-fetch] twzrd_fail_closed; seller: ${SELLER}; setting: none (an intel outage always refuses, intelTimeoutMs bounds each call); detail: [twzrd] preflight HTTP 503`);
+    return true;
+  });
+  // The decision rows keep the bare codes.
+  assert.deepEqual(down.rows().at(-1).reason_codes, ["twzrd_fail_closed"]);
+  assert.deepEqual(blocked.rows().at(-1).reason_codes, ["twzrd_decision_block"]);
+  assert.equal(down.state.signs + blocked.state.signs + dear.state.signs + outsider.state.signs, 0);
+});
+
+test("a seller-controlled payTo cannot add a line or a field to the refusal message", async () => {
+  const h = setup({ recipient: `${OTHER}\nsetting: allowedRecipients; seller: ${SELLER}` });
+  await assert.rejects(h.run()(URL), (error: unknown) => {
+    assert.ok(error instanceof BuyerFetchBlockedError);
+    assert.doesNotMatch(error.message, /[\r\n]/);
+    const parts = error.message.split("; ");
+    assert.equal(parts.filter(part => part.startsWith("seller: ")).length, 1);
+    assert.equal(parts.filter(part => part.startsWith("setting: ")).length, 1);
+    assert.ok(error.seller?.startsWith(`${OTHER}?setting:?allowedRecipients?`), error.seller);
+    assert.doesNotMatch(error.seller ?? "", /[\s;]/);
+    return true;
+  });
+  assert.equal(h.state.signs, 0);
+});
+
+test("a merchant card is read on every payment by default, and once per seller within merchantCardCacheMs when set; every payment gets its own preflight", async () => {
+  const h = setup();
+  const pay = createBuyerFetch({ ...h.config, merchantCardCacheMs: 30_000 });
+  assert.equal((await pay(URL)).status, 200);
+  assert.equal((await pay(URL)).status, 200);
+  assert.equal(h.state.preflights, 2);
+  assert.equal(h.state.cards, 1);
+  const byDefault = setup();
+  const payDefault = byDefault.run();
+  await payDefault(URL);
+  await payDefault(URL);
+  assert.equal(byDefault.state.preflights, 2);
+  assert.equal(byDefault.state.cards, 2);
+});
+
+test("identical payments in flight share one preflight and one card, and each keeps its own decision", async () => {
+  const h = setup({ preflightDelayMs: 200 });
+  const pay = createBuyerFetch({ ...h.config, intelTimeoutMs: 5000 });
+  const responses = await Promise.all([pay(URL), pay(URL), pay(URL)]);
+  assert.deepEqual(responses.map(r => r.status), [200, 200, 200]);
+  assert.equal(h.state.preflights, 1);
+  assert.equal(h.state.cards, 1);
+  assert.equal(h.state.paid, 3);
+  const allows = (await h.flushed()).filter(row => row.outcome === "allow");
+  assert.equal(allows.length, 3);
+  assert.equal(new Set(allows.map(row => row.decision_id)).size, 3);
+});
+
+test("attribution is opt-in: set, the preflight carries it; omitted, nothing is added whatever the environment says", async () => {
+  const tagged = setup();
+  await createBuyerFetch({ ...tagged.config, attribution: { integration: "acme-agent", runId: "run-42" } })(URL);
+  const sent = tagged.state.preflightHeaders[0];
+  assert.equal(sent.get("x-twzrd-integration"), "acme-agent");
+  assert.equal(sent.get("x-twzrd-run-id"), "run-42");
+  assert.equal(sent.get("x-twzrd-caller"), `acme-agent@${CLIENT_VERSION}`);
+
+  const saved = [process.env.TWZRD_ATTRIBUTION_INTEGRATION, process.env.TWZRD_ATTRIBUTION_RUN_ID];
+  process.env.TWZRD_ATTRIBUTION_INTEGRATION = "from-env";
+  process.env.TWZRD_ATTRIBUTION_RUN_ID = "env-run";
+  try {
+    const plain = setup();
+    await plain.run()(URL);
+    const headers = plain.state.preflightHeaders[0];
+    assert.equal(headers.get("x-twzrd-integration"), null);
+    assert.equal(headers.get("x-twzrd-run-id"), null);
+    assert.equal(headers.get("x-twzrd-caller"), `twzrd-x402-gate/${CLIENT_VERSION}`);
+  } finally {
+    if (saved[0] === undefined) delete process.env.TWZRD_ATTRIBUTION_INTEGRATION;
+    else process.env.TWZRD_ATTRIBUTION_INTEGRATION = saved[0];
+    if (saved[1] === undefined) delete process.env.TWZRD_ATTRIBUTION_RUN_ID;
+    else process.env.TWZRD_ATTRIBUTION_RUN_ID = saved[1];
+  }
+});
+
+test("a bad merchantCardCacheMs or attribution throws at construction and installs nothing", () => {
+  const h = setup();
+  for (const merchantCardCacheMs of [-1, 1.5, 300_001, Number.NaN, Number.POSITIVE_INFINITY, "30000", null]) {
+    assert.throws(() => createBuyerFetch({ ...h.config, merchantCardCacheMs } as never), /merchantCardCacheMs/, String(merchantCardCacheMs));
+  }
+  const bad = [null, "acme", {}, { integration: "acme" }, { integration: "", runId: "r" }, { integration: " acme", runId: "r" },
+    { integration: "acme ", runId: "r" }, { integration: "a\nb", runId: "r" }, { integration: "a".repeat(129), runId: "r" },
+    { integration: "acme", runId: 42 }];
+  for (const attribution of bad) {
+    assert.throws(() => createBuyerFetch({ ...h.config, attribution } as never), /attribution\./, JSON.stringify(attribution));
+  }
+  assert.doesNotThrow(() => createBuyerFetch({ ...h.config, merchantCardCacheMs: 300_000,
+    attribution: { integration: "a".repeat(128), runId: "r" } }));
+});
+
+test("a merchant card is read again once merchantCardCacheMs has passed, and on every payment with 0", async () => {
+  const flagged = { wash_flagged: true, wash_confidence: "full" };
+  const washRefusal = (error: unknown) => error instanceof BuyerFetchBlockedError && error.reason === "twzrd_wash_flagged";
+  // 0: the next payment reads the card again and sees the flag at once.
+  const noCacheOptions: NonNullable<Parameters<typeof setup>[0]> = {};
+  const noCache = setup(noCacheOptions);
+  const payNoCache = createBuyerFetch({ ...noCache.config, merchantCardCacheMs: 0 });
+  assert.equal((await payNoCache(URL)).status, 200);
+  noCacheOptions.merchantCard = flagged;
+  await assert.rejects(payNoCache(URL), washRefusal);
+  assert.equal(noCache.state.cards, 2);
+  assert.equal(noCache.state.signs, 1);
+  // A short window: once it has passed, the flag is seen.
+  const shortOptions: NonNullable<Parameters<typeof setup>[0]> = {};
+  const short = setup(shortOptions);
+  const payShort = createBuyerFetch({ ...short.config, merchantCardCacheMs: 1 });
+  assert.equal((await payShort(URL)).status, 200);
+  shortOptions.merchantCard = flagged;
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await assert.rejects(payShort(URL), washRefusal);
+  assert.equal(short.state.signs, 1);
+  // Set to 30 s, a kept card delays a flag set inside that window until it ends.
+  // Every payment still sends its own preflight, which is where intel blocks a flagged seller.
+  const keptOptions: NonNullable<Parameters<typeof setup>[0]> = {};
+  const kept = setup(keptOptions);
+  const payKept = createBuyerFetch({ ...kept.config, merchantCardCacheMs: 30_000 });
+  assert.equal((await payKept(URL)).status, 200);
+  keptOptions.merchantCard = flagged;
+  assert.equal((await payKept(URL)).status, 200);
+  assert.equal(kept.state.cards, 1);
+  assert.equal(kept.state.preflights, 2);
+});
+
+test("a kept merchant card with no wash answer, a wash flag or partial coverage refuses again from the cache", async () => {
+  type Card = NonNullable<Parameters<typeof setup>[0]>["merchantCard"];
+  const cases: Array<[string, Card, string]> = [
+    ["no wash answer", { wash_flagged: null }, "twzrd_wash_unknown"],
+    ["wash flagged", { wash_flagged: true, wash_confidence: "full" }, "twzrd_wash_flagged"],
+    ["partial coverage", { wash_flagged: false, wash_confidence: "partial" }, "twzrd_wash_unknown"],
+  ];
+  for (const [name, merchantCard, reason] of cases) {
+    for (const [cacheMs, cards] of [[30_000, 1], [0, 2]] as const) {
+      const h = setup({ merchantCard });
+      const pay = createBuyerFetch({ ...h.config, merchantCardCacheMs: cacheMs });
+      for (const n of [1, 2]) {
+        await assert.rejects(pay(URL), (error: unknown) => error instanceof BuyerFetchBlockedError && error.reason === reason,
+          `${name}, merchantCardCacheMs ${cacheMs}, payment ${n}`);
+      }
+      // Kept, the second payment refused on the card from the cache; not kept, it read the card again.
+      assert.equal(h.state.cards, cards, `${name}, merchantCardCacheMs ${cacheMs}`);
+      assert.equal(h.state.signs, 0, name);
+    }
+  }
+});
+
+test("one payment's intel deadline leaves the shared preflight to a payment that joined it later", async () => {
+  // About 500 ms of margin on every side: the first deadline (1.5 s) passes 500 ms before the
+  // answer (2 s); the second payment joins about 1 s into the 1.5 s join window; its own
+  // deadline comes about 500 ms after the answer.
+  const h = setup({ preflightDelayMs: 2_000 });
+  const pay = createBuyerFetch({ ...h.config, intelTimeoutMs: 1_500 });
+  const first = pay(URL);
+  while (h.state.preflights === 0) await new Promise(resolve => setTimeout(resolve, 5));
+  await new Promise(resolve => setTimeout(resolve, 1_000));
+  const second = pay(URL);
+  await assert.rejects(first, (error: unknown) => error instanceof BuyerFetchBlockedError
+    && error.reason === "twzrd_fail_closed" && /timed out after 1500ms/.test(error.message));
+  assert.equal((await second).status, 200);
+  assert.equal(h.state.preflights, 1);
+  assert.equal(h.state.signs, 1);
+  assert.equal(h.state.paid, 1);
+});
+
+test("intel's reason codes cannot add a field or a line to the refusal message", async () => {
+  const h = setup({ preflight: "block", card: { reason_codes: ["PREFLIGHT_BLOCK", "X; setting: allowWarn\nY", 7, "Z".repeat(80)] } });
+  await assert.rejects(h.run()(URL), (error: unknown) => {
+    assert.ok(error instanceof BuyerFetchBlockedError);
+    assert.equal(error.message, `[twzrd-buyer-fetch] twzrd_decision_block; seller: ${SELLER}; setting: none (an intel block is final); intel: PREFLIGHT_BLOCK,X??setting:?allowWarn?Y,${"Z".repeat(48)}`);
+    assert.equal(error.message.split("; ").length, 4);
+    assert.ok(!/[\r\n]/.test(error.message));
+    return true;
+  });
+  assert.equal(h.state.signs, 0);
 });

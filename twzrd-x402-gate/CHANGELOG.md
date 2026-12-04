@@ -2,6 +2,37 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.30.1 (2026-12-04)
+
+Patch release on 0.30.0 for `createBuyerFetch` only: fewer duplicate free intel reads, refusal
+messages that name the seller and the governing option, and opt-in attribution. The merchant-card
+cache is opt-in: `merchantCardCacheMs` defaults to 0, so every payment reads the card as 0.30.0
+did, except that an identical read still in flight, sent less than `intelTimeoutMs` earlier, is
+shared. Set, the cache can delay a wash flag that appears on a seller's card by up to that long.
+The preflight is never kept.
+
+- `createBuyerFetch` shares an identical free intel read already in flight (the preflight or
+  the merchant card) instead of sending it again. With the new opt-in `merchantCardCacheMs`
+  (default 0, none kept; at most 300000 and 256 cards per instance) it reuses a merchant card that
+  answered 2xx with a JSON object for the same seller for that long. Preflight answers are never
+  reused, so each payment still gets its own decision. Outages, 4xx, 429 and unreadable cards are
+  never kept, and an intel outage still refuses. Each caller keeps its own deadline: one caller's
+  timeout does not cancel the shared read for the others. A read is shared only with payments that
+  start less than `intelTimeoutMs` after it was sent. A card's age counts on both the monotonic and
+  the wall clock, so neither a clock step nor a suspended host stretches it. Only the answer to the
+  newest request for a card is kept: when an answer to an earlier request arrives after a newer
+  one, no card is kept and the next read asks intel again.
+- `BuyerFetchBlockedError` messages name the seller, the exact reason code and the option that
+  governs it: `[twzrd-buyer-fetch] <reason>; seller: <payTo>; setting: <option>`, then
+  `; intel: <reason_codes>` and `; detail: <text>` when present (an outage now shows the intel
+  status, such as `[twzrd] preflight HTTP 429`). New `seller` and `setting` properties. `reason`,
+  the decision rows and every default are unchanged. Code that compared the whole message to
+  `[twzrd-buyer-fetch] <reason>` should compare `reason`.
+- `createBuyerFetch` takes an opt-in `attribution: { integration, runId }` for the free preflight
+  (`X-TWZRD-Integration`, `X-TWZRD-Run-Id`, and `X-Twzrd-Caller` set to `<integration>@<version>`).
+  Omitted, nothing is added and no `TWZRD_ATTRIBUTION_*` variable is read, as before. A malformed
+  value throws at construction.
+
 ## 0.30.0 (2026-12-04)
 
 Minor release, because allows become refusals: on a network that is not Solana, every payer
