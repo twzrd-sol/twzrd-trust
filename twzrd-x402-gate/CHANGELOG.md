@@ -2,7 +2,11 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
-## 0.30.0 (unreleased)
+## 0.30.0 (2026-12-04)
+
+Minor release, because allows become refusals: on a network that is not Solana, every payer
+seat now refuses an offer whose validity window is missing, malformed or over the cap (300 s by
+default) before anything is signed.
 
 - Breaking: a payment requirement with no maxTimeoutSeconds, or with one that is zero, negative, or not a whole number, is now refused on every non-Solana network (a requirement that names no network counts as non-Solana), before anything is signed. The default cap is 300 seconds (maxValidityWindowSeconds). Adapters that rebuild X402SelectedRequirements field by field must pass maxTimeoutSeconds through.
 - **Signed payment authorizations are capped at a 300 s validity window.** An `exact` (or
@@ -70,7 +74,7 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   `X402SelectedRequirements` field by field for `evaluateBeforePaymentCreation` or
   `createTwzrdBeforePaymentHook` and drops `maxTimeoutSeconds` now refuses every non-Solana
   offer. The APN prepare/approve example did; it now copies the field.
-- Behavior change (shared spend ledger): a signed payment's hold counts against the hourly budget for one hour, or until its authorization expires if that is later. The expiry is the validBefore the payment header signs (signing time + maxTimeoutSeconds when the header names none), and never later than signing time + maxValidityWindowSeconds. Committing the payment does not end that count. A settlement header claiming success, or the cleanup of a dead process's hold, commits the spend, which then counts from the commit for one hour or until the expiry, whichever is later: the claim is the seller's word, and an authorization that never settled can still be collected until it expires. So with a raised cap, an honest settlement also holds the budget until its authorization expires. Under the default 300 s cap a commit always counts for the hour, so nothing changes unless you raise the cap; a Gateway batching authorization (up to 8 days) still counts for one hour (see the known gap below). Ledger files from older versions still load and behave as before. A 0.29.0 or older process sharing the file counts each signed payment for one hour only.
+- Behavior change (shared spend ledger): a signed payment's hold counts against the hourly budget for one hour, or until its authorization expires if that is later. The expiry is the validBefore the payment header signs (signing time + maxTimeoutSeconds when the header names none), and never later than signing time + maxValidityWindowSeconds. Committing the payment does not end that count. A settlement header claiming success, or the cleanup of a hold whose owner can no longer resolve it (a dead process on this host, or another host's hold after 15 minutes), commits the spend, which then counts from the commit for one hour or until the expiry, whichever is later: the claim is the seller's word, and an authorization that never settled can still be collected until it expires. So with a raised cap, an honest settlement also holds the budget until its authorization expires. Under the default 300 s cap a commit always counts for the hour, so nothing changes unless you raise the cap; a Gateway batching authorization (up to 8 days) still counts for one hour (see the known gap below). Ledger files from older versions still load and behave as before. A 0.29.0 or older process sharing the file counts each signed payment for one hour only.
 - **The wash seat checks the window it hands on.** `evaluateWashOnlyBeforePayment`,
   `createTwzrdWashBeforePaymentHook` and `createTwzrdPayingClient` refuse
   `max_validity_window_refused` before intel, under the same rules, with a
