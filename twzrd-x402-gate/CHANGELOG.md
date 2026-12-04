@@ -2,7 +2,13 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
-## Unreleased
+## 0.30.1 (2026-12-04)
+
+Patch release on 0.30.0 for `createBuyerFetch` only: fewer duplicate free intel reads, refusal
+messages that name the seller and the governing option, and opt-in attribution. One timing change:
+a merchant card is reused for up to `merchantCardCacheMs` (30 s by default), so a wash flag that
+appears on a seller's card inside that window is read when it ends. `merchantCardCacheMs: 0`
+reads the card on every payment, as 0.30.0 did. The preflight is still never kept.
 
 - `createBuyerFetch` shares an identical free intel read already in flight (the preflight or
   the merchant card) instead of sending it again, and reuses a merchant card that answered 2xx

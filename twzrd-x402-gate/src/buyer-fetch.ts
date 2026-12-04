@@ -97,7 +97,7 @@ export type BuyerFetchOptions = {
    * At most 256 cards are kept per instance, oldest dropped first. Preflight
    * answers are never kept, so every payment gets its own intel decision.
    * An identical intel request still in flight, sent less than intelTimeoutMs
-   * earlier, is always shared, whatever this is set to (0.31.0).
+   * earlier, is always shared, whatever this is set to (0.30.1).
    */
   merchantCardCacheMs?: number;
   /**
@@ -106,7 +106,7 @@ export type BuyerFetchOptions = {
    * `<integration>@<gate version>`. Each value is 1-128 printable ASCII
    * characters with no leading or trailing space, or construction throws.
    * Omitted, nothing is added and no `TWZRD_ATTRIBUTION_*` variable is read
-   * (0.31.0).
+   * (0.30.1).
    */
   attribution?: { integration: string; runId: string };
   /**
@@ -128,7 +128,7 @@ export type BuyerFetchBlockedErrorOptions = ErrorOptions & {
 /**
  * `reason` is the exact refusal code, as written to the decision row. The
  * message is `[twzrd-buyer-fetch] <reason>; seller: <payTo>; setting: <option>`,
- * then `; intel: <codes>` and `; detail: <text>` when there are any (0.31.0).
+ * then `; intel: <codes>` and `; detail: <text>` when there are any (0.30.1).
  * `setting` names the createBuyerFetch option that governs the refusal, or
  * reads "none (...)" when no option changes it.
  */

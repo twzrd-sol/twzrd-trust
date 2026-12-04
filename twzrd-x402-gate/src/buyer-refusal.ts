@@ -1,5 +1,5 @@
 /**
- * Refusal text for `createBuyerFetch` (0.31.0). The message names the seller,
+ * Refusal text for `createBuyerFetch` (0.30.1). The message names the seller,
  * the exact reason code, and the option that governs it, or "none (...)" when
  * no createBuyerFetch option changes the outcome. `reason`, the decision row
  * and every default are unchanged; this is wording only.

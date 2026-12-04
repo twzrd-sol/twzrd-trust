@@ -1,5 +1,5 @@
 /**
- * Free-intel transport for one `createBuyerFetch` instance (0.31.0).
+ * Free-intel transport for one `createBuyerFetch` instance (0.30.1).
  *
  * Only TWZRD's own free endpoints under the resolved `intelBase` are touched:
  * `POST /v1/intel/preflight` and `GET /v1/intel/merchant_card/{wallet}`.
