@@ -1757,7 +1757,16 @@ or a secret flag) checked before these calls.
 
 ### `createBuyerFetch`
 
-Thrown as `BuyerFetchBlockedError` with `reason`; message `[twzrd-buyer-fetch] <reason>`.
+Thrown as `BuyerFetchBlockedError`. `reason` is the exact code below, as written
+to the decision row. From 0.31.0 the message also names the seller and the
+option that governs the refusal:
+`[twzrd-buyer-fetch] <reason>; seller: <payTo>; setting: <option>`, then
+`; intel: <codes>` (the readiness card's `reason_codes`) and `; detail: <text>`
+(for example `[twzrd] preflight HTTP 429` on an outage) when there are any. The
+error's `seller` and `setting` properties carry the same values. `setting` reads
+`none (...)` when no option changes the outcome, as for an intel `block` or an
+intel outage (fail-closed is fixed here). The seller is printed as one line of
+printable ASCII with no spaces or `;`. Match on `reason`, not on the message.
 Refusals are flushed to the decision file before the error is thrown, except
 `use_buyer_fetch_for_payment` and `decision_log_unavailable`. Rows are in the
 order the checks run. The buyer approval above runs between
@@ -1789,6 +1798,18 @@ reasons also refuse here.
 | `core_spend_controls` | The x402 client's own spend controls refused before this wrapper's hook ran. |
 | `payment_client_refused` | The x402 client failed after a 402 for another reason. |
 | `request_failed` | The request failed before any 402 (recorded as an `error` row, not a `block`). |
+
+Each payment makes two free intel reads, the preflight and the merchant card.
+From 0.31.0 an identical read already in flight is shared, not sent twice, and
+a merchant card that answered 2xx with a JSON object is reused for the same
+seller for `merchantCardCacheMs` (default 30000 ms, `0` keeps none, at most
+300000; at most 256 cards per instance). The preflight is never reused, so
+every payment still gets its own decision, and an intel outage still refuses.
+
+`attribution: { integration, runId }` (0.31.0, opt-in) adds
+`X-TWZRD-Integration` and `X-TWZRD-Run-Id` to the free preflight and sets
+`X-Twzrd-Caller` to `<integration>@<gate version>`. Omitted, nothing is added;
+`createBuyerFetch` does not read `TWZRD_ATTRIBUTION_*`.
 
 ### `createGuardedX402Fetch` local caps
 

@@ -2,6 +2,26 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## Unreleased
+
+- `createBuyerFetch` shares an identical free intel read already in flight (the preflight or
+  the merchant card) instead of sending it again, and reuses a merchant card that answered 2xx
+  with a JSON object for the same seller for `merchantCardCacheMs` (new option: default 30000 ms,
+  `0` keeps none, at most 300000; at most 256 cards per instance). Preflight answers are never
+  reused, so each payment still gets its own decision. Outages, 4xx, 429 and unreadable cards are
+  never kept, and an intel outage still refuses. Each caller keeps its own deadline: one caller's
+  timeout does not cancel the shared read for the others.
+- `BuyerFetchBlockedError` messages name the seller, the exact reason code and the option that
+  governs it: `[twzrd-buyer-fetch] <reason>; seller: <payTo>; setting: <option>`, then
+  `; intel: <reason_codes>` and `; detail: <text>` when present (an outage now shows the intel
+  status, such as `[twzrd] preflight HTTP 429`). New `seller` and `setting` properties. `reason`,
+  the decision rows and every default are unchanged. Code that compared the whole message to
+  `[twzrd-buyer-fetch] <reason>` should compare `reason`.
+- `createBuyerFetch` takes an opt-in `attribution: { integration, runId }` for the free preflight
+  (`X-TWZRD-Integration`, `X-TWZRD-Run-Id`, and `X-Twzrd-Caller` set to `<integration>@<version>`).
+  Omitted, nothing is added and no `TWZRD_ATTRIBUTION_*` variable is read, as before. A malformed
+  value throws at construction.
+
 ## 0.30.0 (2026-12-04)
 
 Minor release, because allows become refusals: on a network that is not Solana, every payer
