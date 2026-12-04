@@ -266,6 +266,26 @@ test("distinctOffers: an extra whose Proxy traps throw, or that is too large to 
   const wide = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => ["k" + i, i]));
   const big = offer(60, { extra: { ...USDC_EXTRA, wide } });
   assert.equal(distinctOffers([big, structuredClone(big)]).length, 1, "a 1000-key extra");
+  // One long string referenced many times: few values, but megabytes of key text.
+  const longText = "x".repeat(200_000);
+  const heavy = offer(60, { extra: { ...USDC_EXTRA, refs: Array.from({ length: 10 }, () => longText) } });
+  assert.equal(distinctOffers([heavy, heavy]).length, 2, "two million characters of strings");
+  const longKey = offer(60, { extra: { ...USDC_EXTRA, [longText.repeat(6)]: 1 } });
+  assert.equal(distinctOffers([longKey, longKey]).length, 2, "a 1.2-million-character property name");
+  const oneLong = offer(60, { extra: { ...USDC_EXTRA, note: longText } });
+  assert.equal(distinctOffers([oneLong, structuredClone(oneLong)]).length, 1, "a 200,000-character string");
+});
+
+test("distinctOffers: an array with a hole or a named property is not plain data", () => {
+  const list = (l: unknown[]) => offer(60, { extra: { ...USDC_EXTRA, list: l } });
+  const dense = list([1, undefined, 3]);
+  const holed = list([1, , 3]);
+  const named = list(Object.assign([1, 2, 3], { assetTransferMethod: "permit2" }));
+  assert.equal(distinctOffers([dense, structuredClone(dense)]).length, 1, "a dense array keys as one offer");
+  assert.equal(sameOffer(holed, dense), false, "a hole does not key like undefined");
+  assert.equal(sameOffer(holed, holed), false, "an array with a hole matches nothing");
+  assert.equal(sameOffer(named, list([1, 2, 3])), false, "a named property on an array counts");
+  assert.equal(sameOffer(named, named), false, "an array with a named property matches nothing");
 });
 
 test("variants of one offer count toward the eight-offer limit", async () => {
