@@ -2,8 +2,9 @@
 
 ## 0.2.0 (unreleased)
 
-MCP tool pinning. Off unless `--mcp-tool-pins` is given; without it the
-proxy behaves as 0.1.3 does.
+MCP tool pinning. Off unless `--mcp-tool-pins` is given. Without it the
+proxy forwards as 0.1.3 does, except that the `tools/call` `_meta` and id
+checks and the batch refusals below apply with pins off too.
 
 - `mandate pin` lists an MCP upstream's tools, shows what is new or
   changed (escaped), asks for approval per tool, and writes a signed
