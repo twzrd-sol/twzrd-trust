@@ -173,14 +173,14 @@ is published at `https://intel.twzrd.xyz/.well-known/twzrd-receipt-pubkey`.
 
 ## Versions
 
-Registry `latest` as read on 2026-11-30; killswitch container pin last rechecked on 2026-11-17. The tree column is what this checkout mirrors; a difference is a pending resync, not a second product.
+Registry `latest` as read on 2026-12-03; killswitch container pin last rechecked on 2026-11-17. The tree column is what this checkout mirrors; a difference is a pending resync, not a second product.
 
 | Package | Registry | This tree | Role |
 |---|---|---|---|
 | `twzrd-x402-gate` | npm **0.29.0** | 0.29.0 | Buyer-side gate SDK and CLIs; the one package with source here |
 | `x402-solana` | npm 3.0.1 | peer | Compatible Solana client seat |
 | `twzrd-receipt-verifier` | npm and PyPI 1.4.6 | floor `^1.4.0` | Offline V5/V6/V7 receipt verifier (separate repository) |
-| `twzrd-mcp-server` / `twzrd-mcp` | npm 0.6.7 / PyPI 0.2.5 | 0.6.8 (`dist/` mirror; gate 0.29.0, npm publish pending) | Local spend-capped MCP client; prefer the hosted MCP |
+| `twzrd-mcp-server` / `twzrd-mcp` | npm 0.6.8 / PyPI 0.2.5 | 0.6.8 (`dist/` mirror; gate 0.29.0) | Local spend-capped MCP client; prefer the hosted MCP |
 | `@wzrd_sol/eliza-plugin` | npm 0.10.5 | 0.10.5 (`dist/` mirror; source in `eliza-plugin-source/`) | elizaOS actions |
 | `@wzrd_sol/plugin-trustgate` | npm 0.3.12 | 0.3.12 (`dist/` mirror) | elizaOS and facilitator settle hook |
 | `twzrd-preflight` | npm 0.6.0 | separate repository | OpenClaw wrapped-fetch adapter |
@@ -325,7 +325,6 @@ Each piece below works alone. Plugged into the hosted checks, they form one pre-
 | [`twzrd-mcp-server`](https://www.npmjs.com/package/twzrd-mcp-server) / [`twzrd-mcp`](https://pypi.org/project/twzrd-mcp/) | A local MCP client with 6 tools that pays the $0.001 and $0.05 calls itself under a spend cap (a wallet only if you enable paid calls). | Calls the hosted checks; use the hosted MCP directly for the free checks. | `npx -y twzrd-mcp-server` or `pip install twzrd-mcp` |
 | [`@wzrd_sol/plugin-trustgate`](https://www.npmjs.com/package/@wzrd_sol/plugin-trustgate), [`@wzrd_sol/eliza-plugin`](https://www.npmjs.com/package/@wzrd_sol/eliza-plugin) | Framework seats: a settle hook for facilitators (see [docs](https://github.com/twzrd-sol/twzrd-trust/blob/main/docs/facilitator-trust-in-3-lines.md)), a Faremeter payer chooser, and elizaOS actions. | Each seat calls the hosted checks from inside its framework. | `npm install @wzrd_sol/plugin-trustgate` |
 | [`twzrd-agent-intel`](https://pypi.org/project/twzrd-agent-intel/) | The server package behind the hosted checks. Run it yourself behind a firewall; a local run serves a small static snapshot, not live data. | Point a self-hosted instance at live data with its environment variables. | `pip install twzrd-agent-intel`, then `twzrd-agent-intel-mcp` |
-| Seller starters: [`x402-solana-starter`](https://github.com/twzrd-sol/x402-solana-starter), [`x402-seller-starter`](https://github.com/twzrd-sol/x402-seller-starter) | Cloudflare Worker templates for selling a paid API to agents over x402: `x402-solana-starter` is the production-style Solana storefront (x402 v2), `x402-seller-starter` a minimal wedge. | Both default to the TWZRD facilitator. `x402-solana-starter` also runs a settle guard, advisory and fail-open, that screens payers through the hosted checks. | Deploy button in each repo |
 
 **Put them together**
 

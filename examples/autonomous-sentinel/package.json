@@ -17,6 +17,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@twzrd1111/mandate": "0.1.0"
+    "@twzrd1111/mandate": "0.1.2"
   }
 }
