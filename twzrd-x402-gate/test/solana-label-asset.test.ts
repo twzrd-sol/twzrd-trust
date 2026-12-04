@@ -49,11 +49,19 @@ test("control: the same seller is blocked by preflight under the mainnet label",
   assert.equal(intel.preflights(), 1);
 });
 
+// "solana:localnet" and a bare "devnet" are the labels here outside the
+// validity-window cap's Solana list (0.30.0: "localnet" is not a base58
+// reference, and a bare cluster name names no chain), so they carry a 60 s
+// window; every other label is exempt and keeps the original offer.
+const CAPPED_LABELS: ReadonlySet<string> = new Set(["solana:localnet", "devnet"]);
+const labelled = (network: string, asset: string | undefined) =>
+  CAPPED_LABELS.has(network) ? { ...offer(network, asset), maxTimeoutSeconds: 60 } : offer(network, asset);
+
 test("a devnet, testnet or localnet label does not carry a mainnet mint past the gate", async () => {
   for (const network of KEYWORD_LABELS) {
     for (const asset of [USDC_MAINNET, USDT_MAINNET]) {
       const intel = blockingIntel();
-      const hook = await createTwzrdBeforePaymentHook({ fetch: intel.fetch })(offer(network, asset));
+      const hook = await createTwzrdBeforePaymentHook({ fetch: intel.fetch })(labelled(network, asset));
       assert.equal(aborted(hook), true, `${network} + ${asset}: hook must abort`);
       assert.match(String(hook && hook.reason), /twzrd_non_usdc_asset/, `${network} + ${asset}`);
 
@@ -65,7 +73,7 @@ test("a devnet, testnet or localnet label does not carry a mainnet mint past the
       assert.equal(gate.reputationScored, false, "refused as a mislabeled asset, not on a score");
 
       const evaluated = await evaluate_x402_resource(
-        PAID_URL, offer(network, asset) as unknown as X402PaymentRequirements, { fetch: intel.fetch },
+        PAID_URL, labelled(network, asset) as unknown as X402PaymentRequirements, { fetch: intel.fetch },
       );
       assert.equal(evaluated.approved, false, `${network} + ${asset}: evaluate`);
       assert.equal(evaluated.reason, "twzrd_non_usdc_asset");

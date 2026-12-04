@@ -11,7 +11,7 @@ const CHECKSUMMED_PAY_TO = "0x3803A19280DeeFe533D177C4A169412BD341101b";
 
 const requirements = {
   resource: "https://worker.example/paid-tool",
-  accepts: [{ network: "eip155:8453", payTo: CHECKSUMMED_PAY_TO, amount: "1000" }],
+  accepts: [{ network: "eip155:8453", payTo: CHECKSUMMED_PAY_TO, amount: "1000", maxTimeoutSeconds: 60 }],
 };
 
 function blockedFetch(calls: Array<{ url: string; init?: RequestInit }>): typeof fetch {

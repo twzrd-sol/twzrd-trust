@@ -191,6 +191,7 @@ async function run() {
       payTo: SELLER,
       network,
       amount,
+      maxTimeoutSeconds: 60,
       resource: "https://merchant.example/paid",
     });
     for (const network of [SOL, BASE]) {

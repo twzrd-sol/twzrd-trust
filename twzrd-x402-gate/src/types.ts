@@ -114,6 +114,18 @@ export type TwzrdPreflightInput = {
 export type TwzrdGateConfig = {
   /** Base URL without trailing slash. Default: TWZRD_INTEL_BASE or https://intel.twzrd.xyz */
   intelBase?: string;
+  /**
+   * Longest a signed payment authorization may stay settleable, in seconds
+   * (default 300). An offer of any scheme on any network that is not Solana
+   * whose `maxTimeoutSeconds` exceeds it (or is missing, zero, negative, NaN,
+   * infinite or non-integer) refuses with
+   * `max_validity_window_refused` before intel and before any signature.
+   * An `exact` EIP-3009 Gateway batching offer keeps its own 8-day rule;
+   * Solana offers are not checked
+   * (an exact label list, or `solana:` plus the mainnet, devnet or testnet
+   * network reference, compared exactly; a look-alike is capped). Raisable by callers that knowingly want longer windows.
+   */
+  maxValidityWindowSeconds?: number;
   /** Block when trust_score is below this. Default: 40 */
   preflightMinScore?: number;
   /** decision values that deny payment. Default: ["block"] */

@@ -57,6 +57,15 @@ export type CloudflareBaseGateOptions = {
   /** Deadline for the preflight call, ms (default 2000). A miss is an outage decided by failOpen. */
   intelTimeoutMs?: number;
   /**
+   * Longest `maxTimeoutSeconds` an exact offer may ask for, in seconds (default
+   * 300, the package default). The signer sets `validBefore` to now +
+   * `maxTimeoutSeconds`; above the cap, or missing, zero, negative or not an
+   * integer, the offer is refused as `max_validity_window_refused`. An `exact`
+   * EIP-3009 Gateway batching offer keeps its 8-day rule. Anything but a
+   * positive integer throws a TypeError (0.30.0).
+   */
+  maxValidityWindowSeconds?: number;
+  /**
    * Where the `.kill` / `.pause` sentinels live when this module runs on a host
    * with a filesystem. Defaults: TWZRD_STATE_DIR (else `./data`),
    * KILLSWITCH_KILL_FILE, KILLSWITCH_PAUSE_FILE; a blank value counts as unset.
@@ -212,7 +221,7 @@ export async function twzrdBasePreflight(
   requirements: CloudflareBaseRequirements,
   options: CloudflareBaseGateOptions = {},
 ): Promise<BasePreflightVerdict> {
-  const { payTo, priceUsdc } = baseOffer(requirements);
+  const { payTo, priceUsdc } = baseOffer(requirements, windowCap(options.maxValidityWindowSeconds));
   const fetchFn = options.fetch ?? globalThis.fetch;
   if (typeof fetchFn !== "function") throw new Error("[twzrd] Worker fetch is unavailable");
 
@@ -323,6 +332,8 @@ function perBaseEntry(requirements: CloudflareBaseRequirements): CloudflareBaseR
 export function createTwzrdCloudflareBaseApproval(
   options: CloudflareBaseGateOptions = {},
 ): (requirements: CloudflareBaseRequirements) => Promise<boolean> {
+  // A malformed cap throws here, when the callback is built.
+  const maxSeconds = windowCap(options.maxValidityWindowSeconds);
   return async (requirements) => {
     const halt = await sentinelReader(options);
     if (halt() !== undefined) return false;
@@ -330,7 +341,7 @@ export function createTwzrdCloudflareBaseApproval(
     const offers: Array<{ payTo: string; priceUsdc: number }> = [];
     try {
       entries = perBaseEntry(requirements);
-      for (const e of entries) offers.push(baseOffer(e));
+      for (const e of entries) offers.push(baseOffer(e, maxSeconds));
     } catch {
       // A malformed or non-USDC offer is not an outage: failOpen never signs it.
       return false;
@@ -360,6 +371,7 @@ export async function withTwzrdBasePreflight<T>(
   options: CloudflareBaseGateOptions,
   signOrSend: () => Promise<T>,
 ): Promise<T> {
+  const maxSeconds = windowCap(options.maxValidityWindowSeconds);
   const halt = await sentinelReader(options);
   const refuseIfHalted = (): void => {
     const halted = halt();
@@ -372,7 +384,7 @@ export async function withTwzrdBasePreflight<T>(
   const offers: Array<{ payTo: string; priceUsdc: number }> = [];
   try {
     entries = perBaseEntry(requirements);
-    for (const e of entries) offers.push(baseOffer(e));
+    for (const e of entries) offers.push(baseOffer(e, maxSeconds));
   } catch (error) {
     throw new TwzrdBasePaymentBlockedError({
       decision: "block",
@@ -410,6 +422,74 @@ class OfferRefusal extends Error {
   }
 }
 
+/**
+ * Circle Gateway wallet contracts (mainnet, testnet), lowercased, the Gateway
+ * versions Circle signs, and the window limits. Restated from payto.ts because
+ * this module imports nothing; test/validity-window-seats.test.ts checks this
+ * seat refuses what the main entry refuses (0.30.0).
+ */
+const GATEWAY_WALLET_CONTRACTS: ReadonlySet<string> = new Set([
+  "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+  "0x0077777d7eba4688bdef3e311b846f25870a19b9",
+]);
+const GATEWAY_BATCHING_VERSIONS: ReadonlySet<string> = new Set(["1", "2"]);
+const GATEWAY_MAX_TIMEOUT_SECONDS = 8 * 24 * 60 * 60;
+const DEFAULT_MAX_VALIDITY_WINDOW_SECONDS = 300;
+
+/** The validity-window cap a caller asked for: default 300, positive integers only. */
+function windowCap(value: unknown): number {
+  if (value === undefined) return DEFAULT_MAX_VALIDITY_WINDOW_SECONDS;
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    throw new TypeError("maxValidityWindowSeconds must be a positive integer number of seconds");
+  }
+  return value;
+}
+
+/**
+ * The signer reads `validBefore` from the offer's `maxTimeoutSeconds`, and a
+ * Gateway batching offer's EIP-712 domain from `extra`. Before 0.30.0 this
+ * module read neither, so a ten-year window or an unpinned Gateway contract was
+ * signed after a clean preflight. Same rules as the main entry:
+ * gatewayBatchRefusal for a Gateway batching offer, which skips the cap only
+ * when it is an exact EIP-3009 batch (Circle's client), and
+ * maxValidityWindowRefusal for every other offer.
+ */
+function windowRefusal(accept: Record<string, unknown>, maxSeconds: number): OfferRefusal | undefined {
+  const extra = accept.extra;
+  const x =
+    extra !== null && typeof extra === "object" && !Array.isArray(extra) ? (extra as Record<string, unknown>) : undefined;
+  const t = accept.maxTimeoutSeconds;
+  if (x?.name === "GatewayWalletBatched") {
+    const vc = x.verifyingContract;
+    if (typeof vc !== "string" || !GATEWAY_WALLET_CONTRACTS.has(vc.trim().toLowerCase())) {
+      return new OfferRefusal("gateway_verifying_contract_refused", "[twzrd] Gateway offer names a contract that is not a Gateway wallet");
+    }
+    // Circle's client reads a missing version as "1".
+    if (x.version !== undefined && (typeof x.version !== "string" || !GATEWAY_BATCHING_VERSIONS.has(x.version))) {
+      return new OfferRefusal("gateway_version_refused", "[twzrd] Gateway offer names a version Circle does not sign");
+    }
+    if (t !== undefined && t !== null && (typeof t !== "number" || !Number.isInteger(t) || t < 0 || t > GATEWAY_MAX_TIMEOUT_SECONDS)) {
+      return new OfferRefusal("gateway_timeout_refused", "[twzrd] Gateway offer asks for a window above 8 days");
+    }
+    // Circle's client signs a batch as an exact EIP-3009 authorization. A
+    // Gateway-named offer that asks for Permit2, or for upto, is signed by the
+    // stock EVM client with deadline = now + maxTimeoutSeconds: capped below.
+    // The scheme is compared as written, as @x402/core matches it.
+    const method = x.assetTransferMethod;
+    if (accept.scheme === "exact" && (method === undefined || method === "eip3009")) {
+      return undefined;
+    }
+  }
+  // Number.isInteger is false for NaN and ±Infinity; a zero window cannot be signed.
+  if (typeof t !== "number" || !Number.isInteger(t) || t <= 0 || t > maxSeconds) {
+    return new OfferRefusal(
+      "max_validity_window_refused",
+      `[twzrd] Base offer's maxTimeoutSeconds is missing, malformed or above ${maxSeconds} s`,
+    );
+  }
+  return undefined;
+}
+
 function refusalCode(error: unknown): string {
   return error instanceof OfferRefusal ? error.code : "invalid_base_offer";
 }
@@ -418,9 +498,12 @@ function refusalCode(error: unknown): string {
  * The Base entry the Worker will sign, with its price. Same rules as the rest
  * of the package, restated here because this module imports nothing:
  * the amount is an ASCII base-unit integer, the asset is Base USDC (or unnamed,
- * which the exact EVM scheme resolves to USDC), and v1/v2 duplicates agree.
+ * which the exact EVM scheme resolves to USDC), v1/v2 duplicates agree, and the
+ * validity window is within the cap (a Gateway batching offer: pinned contract
+ * and version, at most 8 days, and within the cap unless it is an exact
+ * EIP-3009 batch).
  */
-function baseOffer(requirements: CloudflareBaseRequirements): { payTo: string; priceUsdc: number } {
+function baseOffer(requirements: CloudflareBaseRequirements, maxSeconds: number): { payTo: string; priceUsdc: number } {
   const accepts = Array.isArray(requirements.accepts) ? requirements.accepts : [];
   const accept = accepts.find((candidate) => isBaseEntry(candidate));
   const payTo = accept?.payTo ?? accept?.pay_to;
@@ -447,6 +530,8 @@ function baseOffer(requirements: CloudflareBaseRequirements): { payTo: string; p
   if (asset != null && String(asset).toLowerCase() !== BASE_USDC) {
     throw new OfferRefusal("twzrd_non_usdc_asset", "[twzrd] Base offer names an asset other than USDC");
   }
+  const refused = windowRefusal(accept as Record<string, unknown>, maxSeconds);
+  if (refused) throw refused;
   const priceUsdc = Number(amount) / 1_000_000;
   // 400 digits overflow Number to Infinity; the Solana hook refuses that as twzrd_invalid_price.
   if (!Number.isFinite(priceUsdc)) {

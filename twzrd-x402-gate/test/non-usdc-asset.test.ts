@@ -43,7 +43,7 @@ const unknownCard = {
   decision: "warn", trust_score: 45, score: null, null_reason: "unknown_subject", can_spend: true, recommended_cap_usdc: 0.1,
 };
 const req = (network: string, asset: string | undefined, amount = "100000") => ({
-  payTo: SELLER, network, amount, resource: "https://seller.example/paid", ...(asset ? { asset } : {}),
+  payTo: SELLER, network, amount, maxTimeoutSeconds: 60, resource: "https://seller.example/paid", ...(asset ? { asset } : {}),
 });
 
 async function run() {

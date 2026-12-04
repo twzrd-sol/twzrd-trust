@@ -680,7 +680,7 @@ test("quickCheck, evaluateClearanceSku and the sponsored fetch buy nothing while
 
 const BASE_REQUIREMENTS = {
   resource: "https://worker.example/paid-tool",
-  accepts: [{ network: "eip155:8453", payTo: BASE_PAY_TO, amount: "1000" }],
+  accepts: [{ network: "eip155:8453", payTo: BASE_PAY_TO, amount: "1000", maxTimeoutSeconds: 60 }],
 };
 function baseAllow(during?: () => void): typeof fetch {
   return (async () => {

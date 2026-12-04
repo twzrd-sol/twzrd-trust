@@ -41,6 +41,10 @@ function svm(extra?: Record<string, unknown>, network = SOL): Record<string, unk
     payTo: SELLER,
     amount: "10000",
     asset: USDC_SOL,
+    // Labels outside the validity-window cap's Solana list (bare mainnet-beta,
+    // a bare genesis id, no network) are capped since 0.29.0, so every offer
+    // carries a 60 s window and this file tests the splits rule alone.
+    maxTimeoutSeconds: 60,
     ...(extra === undefined ? {} : { extra: { feePayer: OTHER, ...extra } }),
   };
 }

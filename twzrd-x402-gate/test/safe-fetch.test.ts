@@ -14,7 +14,7 @@ function merchant402(payTo = PLATFORM, network = SOL): typeof fetch {
     new Response(
       JSON.stringify({
         accepts: [
-          { network: "eip155:8453", payTo: "0x3803A19280DeeFe533D177C4A169412BD341101b", amount: "1000" },
+          { network: "eip155:8453", payTo: "0x3803A19280DeeFe533D177C4A169412BD341101b", amount: "1000", maxTimeoutSeconds: 60 },
           { network, payTo, amount: "1000" },
         ],
       }),
@@ -162,6 +162,7 @@ async function run() {
                 network: "eip155:8453",
                 payTo: "0x3803A19280DeeFe533D177C4A169412BD341101b",
                 amount: "1000",
+                maxTimeoutSeconds: 60,
               },
             ],
           }),

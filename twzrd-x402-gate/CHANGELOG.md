@@ -2,6 +2,110 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.30.0 (unreleased)
+
+- Breaking: a payment requirement with no maxTimeoutSeconds, or with one that is zero, negative, or not a whole number, is now refused on every non-Solana network (a requirement that names no network counts as non-Solana), before anything is signed. The default cap is 300 seconds (maxValidityWindowSeconds). Adapters that rebuild X402SelectedRequirements field by field must pass maxTimeoutSeconds through.
+- **Signed payment authorizations are capped at a 300 s validity window.** An `exact` (or
+  `upto`) offer's `maxTimeoutSeconds` sets `validBefore` on the signed authorization, so the
+  seller chose how long the signed payment stayed settleable; only Gateway batching offers were
+  capped before (8 days, 0.26.0 F4). A one-year window stays collectable long after the hourly
+  budget ledger stops counting its one-hour hold, so a seller could hoard approved signatures
+  and settle them outside the hour the budget counted them in. Every payer seat now refuses an
+  offer on any network that is not Solana whose window exceeds `maxValidityWindowSeconds`
+  (default 300), or whose `maxTimeoutSeconds` is missing, zero, negative, NaN, infinite or not
+  an integer, with `max_validity_window_refused`, before intel and before any signature:
+  `createGuardedX402Fetch` (its `maxValidityWindowSeconds` also reaches its TWZRD evaluator,
+  unless `twzrd.maxValidityWindowSeconds` sets one), `createBuyerFetch`, the official-client /
+  pay-kit / x402-solana
+  hooks, `safeFetch`, `wrapFetchWithTwzrdGate`, `withTwzrdGuard` (its first offer as well as
+  the others; the option is now passed to its resolved config), `createTwzrdPayingFetch` and
+  `createTwzrdPolicyFetch` (every offer, before the card lookup and before the policy runs, as a
+  `TwzrdWashAbortError`, so the refusal never reads as a dead origin and pays the fallback
+  route; both take `maxValidityWindowSeconds` and validate it at construction) and the MCP
+  `twzrdOnPaymentRequested` hook (via the resolved config, so `createTwzrdCloudflareX402Approval`
+  too), plus the wash seat and `twzrd-x402-gate/cloudflare-base` (both below). Solana is an exact, trimmed,
+  case-insensitive list (`solana`, `solana-devnet`, `solana-mainnet`, `solana-testnet`,
+  `solana-mainnet-beta`, `solana:mainnet`, `solana:devnet`) plus `solana:` followed by one of
+  three Solana network references, compared case-sensitively: mainnet `5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, devnet
+  `EtWTRABZaYq6iMfeYKouRu166VU2xqa1` and testnet `4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z`. Only
+  those three Solana network references are exempt; everything else is capped, including x402
+  v1 EVM names (`polygon`, `avalanche`, ...), look-alikes such as `solana-evil` or
+  `solana:../x`, any other `solana:` reference (a full genesis hash, a reference one
+  character off or lower-cased, a base58 word such as `solana:attacker`), an empty string and
+  an offer with no network.
+  A Solana label outside the listed names (for example a bare `devnet`, `testnet` or `localnet`,
+  `solana:testnet`, `solana:localnet`, a bare `mainnet-beta` or a bare genesis hash) is capped
+  like any other network, so a Solana offer under such a label needs a `maxTimeoutSeconds`
+  within the cap. Gateway batching keeps its 8-day rule where Circle's client signs it (below),
+  and Solana offers are not checked (x402-solana signs a transfer, not a validity-window
+  authorization). Callers that knowingly want longer windows
+  raise the option; a malformed window refuses whatever the option says. The cap applies
+  whatever the offer's `scheme` says, so a scheme the gate does not know is capped too.
+  (`auth-capture` and `batch-settlement`, whose @x402/evm clients also sign now +
+  `maxTimeoutSeconds`, are refused outright on their own.) The shared check is
+  exported as `maxValidityWindowRefusal(requirements, maxSeconds)`, with
+  `resolveMaxValidityWindowSeconds`, `MAX_VALIDITY_WINDOW_REFUSED` and
+  `DEFAULT_MAX_VALIDITY_WINDOW_SECONDS`.
+- **Every `accepts` entry is checked, including one that differs from another only in its
+  window.** `withTwzrdGuard`, `wrapFetchWithTwzrdGate`, `safeFetch`, `createTwzrdPayingFetch`,
+  `createTwzrdPolicyFetch` and the MCP hook check each distinct entry of a 402, and two entries
+  counted as one when recipient, amount, asset and network (lower-cased) agreed. A seller could list a 60 s
+  entry the client passes over (a scheme in another case, or an `extra.paymentFlow` it ranks
+  lower) next to a one-year entry it signs, and only the 60 s entry was checked. Two entries now
+  count as one only when `scheme`, `maxTimeoutSeconds` and `extra` agree as well, and the
+  network as written (@x402/core matches it case-sensitively), so such variants also count
+  separately toward the eight-offer limit: a seller that lists one asset on five networks, each
+  as an EIP-3009 and a Permit2 entry, now shows ten offers and is refused
+  `too_many_payment_options` (0.29.0 counted five). An `extra` that is a class instance, has a
+  getter or a `toJSON` method, holds a cycle, or is too large to read never counts as the same
+  offer as another entry.
+- **Gateway's 8-day rule covers only what Circle's client signs.** A Gateway batching offer
+  keeps the 8-day rule only when its scheme is exactly `exact` (compared as written, as
+  @x402/core matches it) and it signs EIP-3009 (`extra.assetTransferMethod` absent or exactly
+  `eip3009`). @x402/evm signs a Permit2 transfer when `assetTransferMethod` is
+  `permit2`, and for `upto`, whatever `extra.name` says, with a deadline of now +
+  `maxTimeoutSeconds`. A Gateway-named offer that asks for either is now capped like any other,
+  in the main entry and in `twzrd-x402-gate/cloudflare-base`.
+- **Adapters must pass `maxTimeoutSeconds` through.** Code that builds an
+  `X402SelectedRequirements` field by field for `evaluateBeforePaymentCreation` or
+  `createTwzrdBeforePaymentHook` and drops `maxTimeoutSeconds` now refuses every non-Solana
+  offer. The APN prepare/approve example did; it now copies the field.
+- Behavior change (shared spend ledger): a signed payment's hold counts against the hourly budget for one hour, or until its authorization expires if that is later. The expiry is the validBefore the payment header signs (signing time + maxTimeoutSeconds when the header names none), and never later than signing time + maxValidityWindowSeconds. Committing the payment does not end that count. A settlement header claiming success, or the cleanup of a dead process's hold, commits the spend, which then counts from the commit for one hour or until the expiry, whichever is later: the claim is the seller's word, and an authorization that never settled can still be collected until it expires. So with a raised cap, an honest settlement also holds the budget until its authorization expires. Under the default 300 s cap a commit always counts for the hour, so nothing changes unless you raise the cap; a Gateway batching authorization (up to 8 days) still counts for one hour (see the known gap below). Ledger files from older versions still load and behave as before. A 0.29.0 or older process sharing the file counts each signed payment for one hour only.
+- **The wash seat checks the window it hands on.** `evaluateWashOnlyBeforePayment`,
+  `createTwzrdWashBeforePaymentHook` and `createTwzrdPayingClient` refuse
+  `max_validity_window_refused` before intel, under the same rules, with a
+  `maxValidityWindowSeconds` option (default 300; the hook and the client validate it when built).
+  In 0.29.0 `mapWashRequirements` dropped `maxTimeoutSeconds`, so the wash check never saw the
+  window the client signs from: a Gateway batching offer asking for ten years read clean on the
+  copy and was handed to the signer by `createTwzrdWashBeforePaymentHook` and
+  `createTwzrdPayingFetch`. `mapWashRequirements` and `mapX402SolanaRequirements` now carry
+  `maxTimeoutSeconds` and `extra` on every entry, as given, so a malformed window still refuses
+  on the copy and a pinned Gateway offer is still read as one. `createTwzrdPayingFetch` passes its
+  own cap to the wash check, so a raised cap is not re-read as 300. Found by PR #456.
+- **`twzrd-x402-gate/cloudflare-base` reads the window and the Gateway domain.**
+  `createTwzrdCloudflareBaseApproval`, `withTwzrdBasePreflight` and `twzrdBasePreflight` read
+  neither `extra` nor `maxTimeoutSeconds` before 0.30.0, so they approved any validity window and
+  any Gateway `verifyingContract`. They now refuse a Gateway batching offer whose contract,
+  version or window the main entry refuses (`gateway_verifying_contract_refused`,
+  `gateway_version_refused`, `gateway_timeout_refused`) and cap every other offer at
+  `maxValidityWindowSeconds` (default 300; `max_validity_window_refused`). The module still
+  imports nothing; a test checks that its copy of the rules agrees with the main entry. Found by
+  PR #456.
+- Not capped: `evaluate_x402_resource`, `twzrdApprovePayment` and
+  `createTwzrdIntelligenceProvider` score or approve and hand nothing to a signer, so they do not
+  apply the cap. Code that signs from one of their answers should use a guarded entry above, or
+  call `maxValidityWindowRefusal` first.
+- Known gap, accepted: Circle's client signs a Gateway batching authorization with
+  `validBefore` = now + max(`maxTimeoutSeconds`, 7 days + 100 s), so a 300 s cap cannot hold
+  there and Gateway keeps its 8-day rule. An unsettled Gateway authorization can stay collectable
+  for days while its spend-ledger hold counts for one hour under the default cap. The exposure is
+  bounded by the buyer's Gateway balance. The exemption covers only an `exact` offer that signs
+  EIP-3009, so the stock @x402/evm Permit2 path cannot use it. The gate cannot tell which client
+  will sign. @x402/evm's own `exact` client signs such an offer for the domain name
+  "GatewayWalletBatched" with the offer's `asset` as `verifyingContract`. When `asset` is
+  USDC, USDC does not accept that signature. When `asset` is the Gateway wallet, the signature
+  is made for Gateway's own domain, and the same 8-day rule and this gap apply.
+
 ## 0.29.0 (2026-11-29)
 
 - **`createBuyerFetch` first-buyer opt-in.** A seller Intel has never evaluated

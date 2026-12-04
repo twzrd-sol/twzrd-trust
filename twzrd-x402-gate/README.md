@@ -157,6 +157,12 @@ makes reads and writes refuse instead of counting less.
   the next writer: committed if it was signed, released if not. A hold from
   another host is settled the same way after 15 minutes. A settled session
   voucher counts only what it adds above the channel's committed high-water.
+- **Expiry.** A signed hold counts for its hour, or until its authorization
+  expires if that is later: the `validBefore` the payment header signs, and
+  never later than signing time + `maxValidityWindowSeconds`. Its commit keeps
+  counting the same way from the commit time, because a settlement header is
+  the seller's word and an unsettled authorization can be collected until it
+  expires.
 - **Several processes.** Writes take `<file>.lock`, which is created whole (a
   temp file, hard-linked into place) and held for one read and one append,
   never across a network call. A waiter backs off on timers, so the event loop
@@ -1102,8 +1108,9 @@ until the response settles it: `PAYMENT-RESPONSE` (or v1 `X-PAYMENT-RESPONSE`)
 with `success: true` and a transaction commits it. `success: false`, a failed
 response with no settlement header and a reused settlement reference do not
 release it: those come from the seller, which can still settle what was signed.
-A signed hold that is never settled stays counted for its hour, and once its
-process is gone it is committed. The
+A signed hold that is never settled stays counted for its hour (or until its
+authorization expires, if that is later), and once its process is gone it is
+committed. The
 existing `TWZRD_AUTO_GATE=0` / `TWZRD_GATE_ENABLED=false` switches disable the
 remote TWZRD evaluation only; local caps, the recipient allowlist and the
 `.kill` / `.pause` sentinels remain on (a halted payment reserves no budget).
@@ -1690,6 +1697,7 @@ Approval reasons, for `onDecision` consumers: `twzrd_allow`, `twzrd_warn_allowed
 | `gateway_verifying_contract_refused` | A Circle Gateway batching offer (`extra.name` `GatewayWalletBatched`) names an `extra.verifyingContract` that is not Gateway's wallet contract (mainnet `0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE`, testnet `0x0077777d7EBA4688BDeF3E311b846F25870A19B9`). Circle's client signs the domain with the contract the seller names. Refused before intel and before signing on every entry point, in every mode (0.26.0+). |
 | `gateway_version_refused` | A Gateway batching offer's `extra.version` is not `"1"` or `"2"` (0.26.0+). |
 | `gateway_timeout_refused` | A Gateway batching offer's `maxTimeoutSeconds` is above 8 days or not a non-negative integer. Circle's client signs `validBefore` = now + max(`maxTimeoutSeconds`, 7 days + 100 s) (0.26.0+). |
+| `max_validity_window_refused` | An offer of any scheme on a network that is not Solana asks for a `maxTimeoutSeconds` above `maxValidityWindowSeconds` (default 300), or names none, or one that is zero, negative or not an integer. The EVM clients (`exact`, `upto`, `auth-capture`, `batch-settlement`) sign `validBefore` or a Permit2 deadline as now + `maxTimeoutSeconds`, so the seller would choose how long the signed authorization stays collectable. A Gateway batching offer keeps the 8-day rule above only when it is an `exact` EIP-3009 batch; one that asks for Permit2 or `upto` is capped (0.30.0+). |
 | `payment_control_unevaluable: missing <field>` | Payment Control is on and the requirement has no amount or `payTo`. |
 | `payment_control_block:<reason codes>` | Payment Control (`paymentControl` option) refused the intent. |
 | `twzrd_escalated_warn_block (paid quick score <score> < <floor>)` | `escalateOnWarn` bought the $0.001 `/quick` score and it is below the floor. |
@@ -1849,6 +1857,7 @@ Checked on a transaction the gate already holds, before any socket. A refusal ap
 | `refuseUncappedWarn` | `TWZRD_REFUSE_UNCAPPED_WARN` | `true` (0.13.0+) | Refuse an evaluated `warn` whose card has no finite `recommended_cap_usdc` (`twzrd_warn_no_cap`) or whose price is unknown (`twzrd_warn_unknown_price`). Only `false`, `0`, `"no"`, `"off"` in any case turn it off; a typo leaves it on. |
 | `refuseWashUnknown` | `TWZRD_REFUSE_WASH_UNKNOWN` | `true` (0.13.0; `false` in 0.12.x) | Refuse (`twzrd_wash_unknown`) when the merchant card is reachable but its wash coverage is missing, partial or stale. Also refuses an unevaluated seller within its cap when its card has no full coverage. Only `false`, `0`, `"no"`, `"off"` turn it off; any other value, including a typo, leaves it on. |
 | `intelTimeoutMs` | `TWZRD_INTEL_TIMEOUT_MS` | `2000` | Deadline for each free intel call (preflight, merchant card). A miss is an outage, decided by `failOpen`. Paid hops are not cut off mid-payment. |
+| `maxValidityWindowSeconds` | — | `300` | Longest `maxTimeoutSeconds` (the signed authorization's validity window) an offer of any scheme on a non-Solana network may ask for. Above it, missing or malformed refuses `max_validity_window_refused` before intel. A positive integer; anything else throws a TypeError. An `exact` EIP-3009 Gateway batching offer keeps its 8-day rule (0.30.0+). |
 | `autoReceipt` | — | `false` | Optional V7: auto-buy $0.05 `/trust` for an approved seller when `/quick` did not already settle |
 | `x402Fetch` | — | — | x402-capable fetch for `autoReceipt` |
 | `onReceipt` | — | — | Callback after receipt is captured |

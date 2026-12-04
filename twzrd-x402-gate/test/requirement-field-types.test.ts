@@ -97,7 +97,7 @@ test("wash seat: an array payTo is refused, not skipped and not scored as its fi
   }
   // Control: the same seller as a string is looked up and approved.
   const intel = allowingIntel();
-  const control = await evaluateWashOnlyBeforePayment({ payTo: CLEAN, amount: "50000" }, { fetch: intel.fetch });
+  const control = await evaluateWashOnlyBeforePayment({ payTo: CLEAN, amount: "50000", maxTimeoutSeconds: 60 }, { fetch: intel.fetch });
   assert.equal(control, undefined);
   assert.equal(intel.calls.length, 1);
 });

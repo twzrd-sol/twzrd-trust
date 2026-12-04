@@ -9,13 +9,15 @@ import { toMicroUsd } from "./intent.js";
 import { PAYMENT_DECISION_SCHEMA } from "./payment-decision.js";
 import {
   approvedRequirementOf,
+  offerTimeoutSeconds,
   paymentBindingRefusal,
   paymentHeadersOf,
   refuseRecoveredPayments,
   requestHeadersOf,
+  signedHoldExpiryMs,
   type ApprovedRequirement,
 } from "./payment-binding.js";
-import { isUsdcRequirement, resolveRequirementFields } from "./payto.js";
+import { maxValidityWindowRefusal, isUsdcRequirement, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
 import {
   createTwzrdPayKitBeforePaymentHook,
   type BeforePaymentCreationContext,
@@ -44,6 +46,17 @@ export type GuardedX402FetchOptions = {
   budgetScope?: string;
   /** If provided, only these payTo values are allowed. An empty list denies all. */
   allowedRecipients?: readonly string[];
+  /**
+   * Longest a signed payment authorization may stay settleable, in seconds
+   * (default 300). An offer of any scheme on any network that is not Solana
+   * asking for more — or with a missing, zero, negative, NaN, infinite or
+   * non-integer `maxTimeoutSeconds` — refuses with
+   * `max_validity_window_refused` before signing. An `exact` EIP-3009 Gateway
+   * batching offer keeps its own 8-day rule; Solana offers are not checked.
+   * Also passed to the TWZRD evaluator unless `twzrd.maxValidityWindowSeconds`
+   * is set.
+   */
+  maxValidityWindowSeconds?: number;
   /** Options passed to the existing TWZRD x402 pre-sign evaluator. */
   twzrd?: Omit<InstallX402ClientHookOptions, "x402Fetch"> & { disabled?: boolean };
   /** Injectable clock for deterministic host-side integrations. */
@@ -330,6 +343,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
   const recipients = options.allowedRecipients;
   const transport = options.fetch ?? globalThis.fetch.bind(globalThis);
   const now = options.now ?? Date.now;
+  const maxValidity = resolveMaxValidityWindowSeconds(options.maxValidityWindowSeconds);
   const outcome = options.outcomeLedger
     ? createOutcomeLedgerX402Binding(
         "begin" in options.outcomeLedger
@@ -343,7 +357,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
   // One store per call of the returned fetch: whether the pre-sign hook ran in
   // it, and the requirement the hook approved. The approval is for one payment;
   // the transport checks the payment header against it before the request is made.
-  const calls = new AsyncLocalStorage<{ checked: boolean; approved?: ApprovedRequirement; signal?: AbortSignal; holdId?: string; signed?: boolean; recommendedCapMicro?: bigint }>();
+  const calls = new AsyncLocalStorage<{ checked: boolean; approved?: ApprovedRequirement; signal?: AbortSignal; holdId?: string; maxTimeoutSeconds?: number; signed?: boolean; recommendedCapMicro?: bigint }>();
   const spendLedger = sharedFileSpendLedger(options.spendLedgerFile ?? DEFAULT_SPEND_LEDGER_FILE);
   const bound: typeof fetch = async (input, init) => {
     const call = calls.getStore();
@@ -365,7 +379,13 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
       }
     }
     const holdId = call?.holdId;
-    if (holdId && payments.length > 0) { await spendLedger.markSignedAsync(holdId); if (call) call.signed = true; }
+    // A signed authorization is collectable until its validBefore, so its hold
+    // counts until then, not only for the hour after it was reserved.
+    if (holdId && payments.length > 0) {
+      const signedAt = now();
+      await spendLedger.markSignedAsync(holdId, signedHoldExpiryMs(payments, signedAt, call?.maxTimeoutSeconds, maxValidity));
+      if (call) call.signed = true;
+    }
     const response = await fulfilled(input, init);
     // The response may already be paid: a ledger write that fails here must not
     // cost the caller that response. An unresolved signed hold stays counted.
@@ -390,6 +410,10 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
   const fetchImpl = outcome ? outcome.wrapTransport(bound) : bound;
   const twzrdHook = createTwzrdPayKitBeforePaymentHook({
     ...options.twzrd,
+    // The evaluator checks the validity window too. Without this a raised
+    // top-level cap was still refused at the evaluator's default (300 s); an
+    // explicit twzrd.maxValidityWindowSeconds still wins for the evaluator.
+    maxValidityWindowSeconds: options.twzrd?.maxValidityWindowSeconds ?? maxValidity,
     onApproval(approval) {
       const supplied = options.twzrd?.onApproval;
       try { supplied?.(approval); } catch { /* observer */ }
@@ -420,6 +444,8 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
     const selected = context.selectedRequirements ?? context.requirements ?? {};
     const fields = resolveRequirementFields(selected);
     if (fields.conflict) return abort(fields.conflict);
+    const timeoutRefusal = maxValidityWindowRefusal(selected, maxValidity);
+    if (timeoutRefusal) return abort(timeoutRefusal);
 
     const payTo = fields.payTo;
     if (recipients !== undefined) {
@@ -459,7 +485,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
         if (!await spendLedger.reserveAsync(`guarded:${options.budgetScope ?? "default"}`, amountMicro, id, hourlyCap, HOUR_MS, recordedAt)) return abort("hourly_budget_exceeded");
         durableHold = id;
         const activeCall = calls.getStore();
-        if (activeCall) activeCall.holdId = id;
+        if (activeCall) { activeCall.holdId = id; activeCall.maxTimeoutSeconds = offerTimeoutSeconds(selected); }
       }
       // Match installTwzrdAutoGate's switch semantics: disabling TWZRD's
       // reputation evaluation never disables these local hard spend controls.

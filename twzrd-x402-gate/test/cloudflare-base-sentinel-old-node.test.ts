@@ -17,7 +17,7 @@ import test from "node:test";
 const PAY_TO = "0x3803A19280DeeFe533D177C4A169412BD341101b";
 const REQUIREMENTS = {
   resource: "https://worker.example/paid-tool",
-  accepts: [{ network: "eip155:8453", payTo: PAY_TO, amount: "1000" }],
+  accepts: [{ network: "eip155:8453", payTo: PAY_TO, amount: "1000", maxTimeoutSeconds: 60 }],
 };
 const allow = (async () =>
   new Response(JSON.stringify({ readiness_card: { decision: "allow", trust_score: 90 } }), {

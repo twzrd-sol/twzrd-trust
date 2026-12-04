@@ -15,7 +15,7 @@ const pf = (card: unknown): typeof fetch =>
     })) as unknown as typeof fetch;
 
 const req = {
-  accepts: [{ payTo: "SELLER", maxAmountRequired: "5000", resource: "https://merchant/surf" }],
+  accepts: [{ payTo: "SELLER", maxAmountRequired: "5000", maxTimeoutSeconds: 60, resource: "https://merchant/surf" }],
   context: { toolName: "surf.market.price" },
 };
 

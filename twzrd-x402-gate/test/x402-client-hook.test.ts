@@ -165,6 +165,7 @@ async function run() {
         payTo: "0x3803A19280DeeFe533D177C4A169412BD341101b",
         network: "eip155:8453",
         amount: "1000",
+        maxTimeoutSeconds: 60,
       },
       {
         unsupportedNetworkMode: "strict",
@@ -184,6 +185,7 @@ async function run() {
         payTo: "0x3803A19280DeeFe533D177C4A169412BD341101b",
         network: "eip155:137",
         amount: "1000",
+        maxTimeoutSeconds: 60,
       },
       {
         unsupportedNetworkMode: "strict",
@@ -352,6 +354,7 @@ async function run() {
         // Polygon, not Base: this case is about a chain with no corpus, and
         // Base now has one. Using Base here would exercise fail-closed instead.
         network: "eip155:137",
+        maxTimeoutSeconds: 60,
         amount: "11000000", // 11 USDC > minSpendUsdc -> receipt required
         // No asset: Base's USDC address on Polygon is not USDC (0.26.0 F2 refuses it).
         resource: "https://merchant.example/paid",

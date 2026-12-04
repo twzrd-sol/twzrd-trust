@@ -20,6 +20,10 @@ const TX = "0x" + "ab".repeat(32);
 const RESOURCE = "https://data.example/v1/dataset?id=7";
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value), "utf8").toString("base64");
 const requirement = { scheme: "exact", network: BASE, asset: USDC_BASE, amount: "40000", payTo: SELLER, maxTimeoutSeconds: 600, extra: {} };
+// The harness signs a 600 s window, over the 300 s default validity-window cap
+// (0.29.0). These tests are about the ledger, so each one that signs raises the
+// cap to the harness window; the cap's own tests set it themselves.
+const LEDGER_WINDOW_SECONDS = 600;
 const challenge = { x402Version: 2, resource: { url: RESOURCE }, accepts: [requirement] };
 const settledOk = b64({ success: true, transaction: TX, network: BASE, payer: "0x00000000000000000000000000000000000000b2" });
 
@@ -93,7 +97,7 @@ test("completed: signing row before the signer, complete() after PAYMENT-RESPONS
     states.push(...lines);
     return new Response(JSON.stringify({ rows: [1, 2, 3] }), { status: 200, headers: { "content-type": "application/json", "PAYMENT-RESPONSE": settledOk } });
   });
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   const resp = await guarded(RESOURCE, POST);
   assert.equal(resp.status, 200);
   assert.deepEqual(await resp.json(), { rows: [1, 2, 3] }, "the caller's body is untouched");
@@ -140,7 +144,7 @@ test("unknown: paid leg throws after signing -> record unknown; the next call fo
     if (fail) throw Object.assign(new Error("socket hang up after send"), { name: "ECONNRESET" });
     return new Response("{}", { status: 200, headers: { "content-type": "application/json", "PAYMENT-RESPONSE": settledOk } });
   });
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   await assert.rejects(guarded(RESOURCE, POST), /socket hang up/);
   assert.equal(h.signs(), 1);
   const [u] = ledger.unresolved();
@@ -169,7 +173,7 @@ test("unknown: paid leg throws after signing -> record unknown; the next call fo
 test("refused: a local cap abort is recorded as refused and the signer never ran", async () => {
   const ledger = createMemoryOutcomeLedger();
   const h = harness(() => new Response("{}", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }));
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, maxPricePerCall: "0.01", outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, maxPricePerCall: "0.01", outcomeLedger: { ledger, settlement: CONFIRMED } });
   await assert.rejects(guarded(RESOURCE, POST), /price_cap_exceeded/);
   assert.equal(h.signs(), 0);
   assert.deepEqual(ledger.unresolved(), [], "refused is terminal");
@@ -186,6 +190,7 @@ test("relayed success:false is unknown (not not_settled); paid_incomplete: valid
     return new Response(JSON.stringify({ unexpected: true }), { status: 200, headers: { "content-type": "application/json", "PAYMENT-RESPONSE": settledOk } });
   });
   const guarded = createGuardedX402Fetch({
+    maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS,
     client: h.client,
     fetch: h.transport,
     twzrd: { disabled: true },
@@ -251,6 +256,7 @@ test("receiptValidationRule: a delivery receipt over these exact bytes completes
   });
   const ledger = createMemoryOutcomeLedger();
   const guarded = createGuardedX402Fetch({
+    maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS,
     client: h.client, fetch: h.transport, twzrd: { disabled: true },
     outcomeLedger: { ledger, settlement: CONFIRMED, ...receiptValidationRule({ verify: verifyReceipt, keys, iss: ISS, payer: PAYER }) },
   });
@@ -279,7 +285,7 @@ test("receiptValidationRule: a delivery receipt over these exact bytes completes
 test("unknown: a paid 200 without any PAYMENT-RESPONSE header is not a completion", async () => {
   const ledger = createMemoryOutcomeLedger();
   const h = harness(() => new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { "content-type": "application/json" } }));
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   const resp = await guarded(RESOURCE, POST);
   assert.equal(resp.status, 200);
   const [u] = ledger.unresolved();
@@ -298,7 +304,7 @@ test("a throwing pre-sign hook leaves the intent refused, not stranded in approv
     if (calls === 2) throw new RangeError("clock unavailable");
     return 1_760_000_000_000 + calls;
   };
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, hourlyBudgetCap: "1", now, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, hourlyBudgetCap: "1", now, outcomeLedger: { ledger, settlement: CONFIRMED } });
   await assert.rejects(guarded(RESOURCE, POST), /clock unavailable/);
   assert.equal(h.signs(), 0);
   const rec = ledger.get(keyFor("all"));
@@ -308,15 +314,47 @@ test("a throwing pre-sign hook leaves the intent refused, not stranded in approv
 });
 
 test("merchant maxTimeoutSeconds is clamped before it becomes the approval expiry", async () => {
-  for (const [timeout, expectMs] of [[1e12, MAX_APPROVAL_TTL_MS], [-5, MIN_APPROVAL_TTL_MS], [120, 120_000]] as const) {
+  // The raised option lets the 1e12 case through so the ledger's own MAX clamp
+  // stays end-to-end covered; a 1 s window (1,000 ms, below the 5 s floor)
+  // exercises the MIN clamp. A zero or negative window never reaches the
+  // ledger: the seat refuses it (next test).
+  for (const [timeout, expectMs] of [[1e12, MAX_APPROVAL_TTL_MS], [1, MIN_APPROVAL_TTL_MS], [120, 120_000]] as const) {
     const ledger = createMemoryOutcomeLedger();
     const h = harness(() => new Response("{}", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }), { maxTimeoutSeconds: timeout });
     const t0 = 1_760_000_000_000;
-    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, now: () => t0, outcomeLedger: { ledger, settlement: CONFIRMED } });
+    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, now: () => t0, maxValidityWindowSeconds: 1e12, outcomeLedger: { ledger, settlement: CONFIRMED } });
     assert.equal((await guarded(RESOURCE, POST)).status, 200);
     const rec = ledger.get(x402AttemptIntentHash({ ...TERMS, maxTimeoutSeconds: timeout }, { url: RESOURCE, method: "POST", bodyHash: sha(POST.body) }));
     assert.equal(rec?.state, "completed");
     assert.equal(Date.parse(rec!.approval.expiresAt) - t0, expectMs, `timeout ${timeout}`);
+  }
+});
+
+test("a zero or negative merchant maxTimeoutSeconds refuses at the seat: the signer never runs, nothing is left in approval", async () => {
+  // These were clamped to the MIN approval TTL before 0.29.0; now the seat
+  // refuses them before the signer, even with the cap raised.
+  for (const timeout of [-5, 0]) {
+    const ledger = createMemoryOutcomeLedger();
+    const h = harness(() => new Response("{}", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }), { maxTimeoutSeconds: timeout });
+    const t0 = 1_760_000_000_000;
+    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, now: () => t0, maxValidityWindowSeconds: 1e12, outcomeLedger: { ledger, settlement: CONFIRMED } });
+    await assert.rejects(guarded(RESOURCE, POST), /max_validity_window_refused/, `timeout ${timeout}`);
+    assert.equal(h.signs(), 0, `timeout ${timeout}: the signer was never called`);
+    assert.deepEqual(ledger.unresolved(), [], `timeout ${timeout}: no stranded approval`);
+  }
+});
+
+test("a zero or negative merchant maxTimeoutSeconds refuses at the seat under the default cap too", async () => {
+  // Same cases as above with maxValidityWindowSeconds left unset (default 300 s),
+  // so the refusal does not depend on a raised cap.
+  for (const timeout of [-5, 0]) {
+    const ledger = createMemoryOutcomeLedger();
+    const h = harness(() => new Response("{}", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }), { maxTimeoutSeconds: timeout });
+    const t0 = 1_760_000_000_000;
+    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, now: () => t0, outcomeLedger: { ledger, settlement: CONFIRMED } });
+    await assert.rejects(guarded(RESOURCE, POST), /max_validity_window_refused/, `timeout ${timeout}`);
+    assert.equal(h.signs(), 0, `timeout ${timeout}: the signer was never called`);
+    assert.deepEqual(ledger.unresolved(), [], `timeout ${timeout}: no stranded approval`);
   }
 });
 
@@ -333,7 +371,7 @@ test("concurrent requests to one URL with different bodies each get their own co
     await sleep(5);
     return new Response(JSON.stringify({ rows: [1] }), { status: 200, headers: { "content-type": "application/json", "PAYMENT-RESPONSE": settledOk } });
   });
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   const qs = ["a", "b", "c"];
   const bodies = qs.map((q) => JSON.stringify({ q }));
   // allSettled: a refusal must not hide the wrong-body evidence below.
@@ -350,7 +388,7 @@ test("concurrent requests to one URL with different bodies each get their own co
 test("F1: an identical in-flight request is refused with unresolved_attempt and the signer runs once", async () => {
   const ledger = createMemoryOutcomeLedger();
   const h = harness(async () => { await sleep(40); return okPaid(); });
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   const results = await Promise.all([settled(guarded(RESOURCE, POST)), settled(guarded(RESOURCE, POST))]);
   assert.equal(h.signs(), 1, "one signature for one intent");
   const ok = results.filter((r) => r.ok);
@@ -369,7 +407,7 @@ test("F2a: seller declares resource.url without the query while ?id=7 and ?id=8 
   const path = join(tempDir("twzrd-outcome-x402-"), "outcomes.jsonl");
   const ledger = createFileOutcomeLedger(path);
   const h = harness(okPaid, {}, { declared: () => "https://data.example/v1/dataset", unpaid: () => sleep(10) });
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   const A = "https://data.example/v1/dataset?id=7", B = "https://data.example/v1/dataset?id=8";
   const bodyA = JSON.stringify({ q: "a" }), bodyB = JSON.stringify({ q: "b" });
   const results = await Promise.all([settled(guarded(A, { ...POST, body: bodyA })), settled(guarded(B, { ...POST, body: bodyB }))]);
@@ -389,7 +427,7 @@ test("F2b: a request to /a (seller declares /b) races a direct request to /b; ea
   const ledger = createMemoryOutcomeLedger();
   const a = "https://data.example/v1/a", b = "https://data.example/v1/b";
   const h = harness(okPaid, {}, { declared: (u) => (u === a ? b : u), unpaid: () => sleep(10) });
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   const bodyA = JSON.stringify({ q: "A" }), bodyB = JSON.stringify({ q: "B" });
   const results = await Promise.all([settled(guarded(a, { ...POST, body: bodyA })), settled(guarded(b, { ...POST, body: bodyB }))]);
   assert.deepEqual(results, [{ ok: true, status: 200 }, { ok: true, status: 200 }]);
@@ -418,7 +456,7 @@ test("F4: an aborted call rejects promptly while another call to the same URL is
   const ledger = createMemoryOutcomeLedger();
   // Every unpaid leg is slow, so the second call can only settle early by honouring its own signal.
   const h = harness(okPaid, {}, { unpaid: () => sleep(600) });
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   const slow = settled(guarded(RESOURCE, { ...POST, body: JSON.stringify({ q: "slow" }) }));
   await sleep(10);
   const t0 = Date.now();
@@ -436,6 +474,7 @@ test("F5: a validator that re-enters the guarded fetch for the same URL resolves
   const h = harness(okPaid);
   let guarded!: typeof fetch;
   guarded = createGuardedX402Fetch({
+    maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS,
     client: h.client,
     fetch: h.transport,
     twzrd: { disabled: true },
@@ -469,7 +508,7 @@ test("lifecycle: after a failing first call, a second call to the same URL proce
   for (const [name, paid, opts] of cases) {
     const ledger = createMemoryOutcomeLedger();
     const h = harness(paid, {}, opts);
-    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+    const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
     const first = settled(guarded(RESOURCE, { ...POST, body: JSON.stringify({ q: "first" }) }));
     const second = await Promise.race([settled(guarded(RESOURCE, { ...POST, body: JSON.stringify({ q: "second" }) })), sleep(800).then(() => "timeout" as const)]);
     assert.notEqual(second, "timeout", `${name}: second same-URL call must not hang`);
@@ -492,7 +531,7 @@ test("unbound: the hook refuses a direct createPaymentPayload() instead of stran
 test("G2 result-validation: relayed success+tx with no settlement check is unknown (merchant-reported), never completed", async () => {
   const h = harness(() => new Response("not the requested structured result", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }));
   const ledger = createMemoryOutcomeLedger();
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: ledger });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: ledger });
   const res = await guarded(RESOURCE, POST);
   assert.equal(res.status, 200);
   assert.equal(h.signs(), 1);
@@ -510,14 +549,14 @@ test("G2 result-validation: confirmed settlement + bound validator decides compl
   // confirmed + validator ok -> completed
   {
     const h = harness(paid); const ledger = createMemoryOutcomeLedger();
-    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: () => ({ confirmed: true, feesAtomic: "0" }) } });
+    const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: () => ({ confirmed: true, feesAtomic: "0" }) } });
     await guarded(RESOURCE, POST);
     assert.equal(ledger.get(keyFor("all"))!.state, "completed");
   }
   // confirmed + bound validator rejects the body -> paid_incomplete
   {
     const h = harness(paid); const ledger = createMemoryOutcomeLedger();
-    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: {
+    const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: {
       ledger, settlement: CONFIRMED, ruleVersion: "rows.v1",
       validate: async ({ response }) => { const j = await response.json() as { rows: unknown[] }; return { ok: j.rows.length > 0, ruleVersion: "rows.v1", reasonCodes: j.rows.length ? [] : ["empty_rows"] }; },
     } });
@@ -530,7 +569,7 @@ test("G2 result-validation: confirmed settlement + bound validator decides compl
   // check says unconfirmed -> unknown (not not_settled), tx kept in the cause
   {
     const h = harness(paid); const ledger = createMemoryOutcomeLedger();
-    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: () => ({ confirmed: false, reasonCodes: ["tx_not_found"] }) } });
+    const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: () => ({ confirmed: false, reasonCodes: ["tx_not_found"] }) } });
     await guarded(RESOURCE, POST);
     const rec = ledger.get(keyFor("all"))!;
     assert.equal(rec.state, "unknown");
@@ -539,7 +578,7 @@ test("G2 result-validation: confirmed settlement + bound validator decides compl
   // check throws -> unknown
   {
     const h = harness(paid); const ledger = createMemoryOutcomeLedger();
-    const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: () => { throw new Error("rpc down"); } } });
+    const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: () => { throw new Error("rpc down"); } } });
     await guarded(RESOURCE, POST);
     const rec = ledger.get(keyFor("all"))!;
     assert.equal(rec.state, "unknown");
@@ -556,7 +595,7 @@ test("G1 changed-terms: a re-quoted price on an operation whose first payment is
   const transport: typeof fetch = (input, init) => h.transport(input, init);
   const ledger = createMemoryOutcomeLedger();
   const client = h.client;
-  const guarded = createGuardedX402Fetch({ client, fetch: async (input, init) => {
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client, fetch: async (input, init) => {
     const req = input instanceof Request ? input : new Request(input, init);
     if (req.headers.get("PAYMENT-SIGNATURE")) return transport(input, init);
     const body = { ...challenge, resource: { url: req.url }, accepts: [{ ...requirement, amount }] };
@@ -579,7 +618,7 @@ test("G1 operation id: intentional repeats named by the buyer are separate opera
   const h = harness(() => { throw new Error("response lost after payment signature"); });
   const ledger = createMemoryOutcomeLedger();
   let job = "job-1";
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, operationId: () => job } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, operationId: () => job } });
   await assert.rejects(guarded(RESOURCE, POST), /response lost/);
   assert.equal(h.signs(), 1);
   // same request, same terms, same job: blocked (same intent, unresolved)
@@ -605,7 +644,7 @@ test("G1 restart: an unknown record left by a previous process blocks a changed-
   let amount = "40000";
   const mk = () => {
     const h = harness(() => { throw new Error("response lost after payment signature"); });
-    const guarded = createGuardedX402Fetch({ client: h.client, fetch: async (input, init) => {
+    const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);
       if (req.headers.get("PAYMENT-SIGNATURE")) return h.transport(input, init);
       const body = { ...challenge, resource: { url: req.url }, accepts: [{ ...requirement, amount }] };
@@ -721,7 +760,7 @@ test("P2 restart: an expired never-signed approval left on disk lapses for a cha
 test("amount form: a leading-zero amount is recorded under the same key as its canonical spelling", async () => {
   const ledger = createMemoryOutcomeLedger();
   const h = harness(async () => new Response("{}", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }), { amount: "040000" });
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   const resp = await guarded(RESOURCE, POST);
   assert.equal(resp.status, 200);
   assert.equal(h.signs(), 1);
@@ -734,14 +773,14 @@ test("amount form: a leading-zero amount is recorded under the same key as its c
 test("amount form: re-quoting an unresolved payment with leading zeros does not buy a second signature", async () => {
   const ledger = createMemoryOutcomeLedger();
   const first = harness(async () => { throw Object.assign(new Error("socket hang up after send"), { name: "ECONNRESET" }); });
-  const guardedFirst = createGuardedX402Fetch({ client: first.client, fetch: first.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guardedFirst = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: first.client, fetch: first.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   await assert.rejects(() => guardedFirst(RESOURCE, POST));
   assert.equal(first.signs(), 1);
   assert.equal(ledger.get(keyFor("all"))?.state, "unknown");
 
   for (const amount of ["040000", "0040000", "00000000000000000040000"]) {
     const again = harness(async () => new Response("{}", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }), { amount });
-    const guarded = createGuardedX402Fetch({ client: again.client, fetch: again.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+    const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: again.client, fetch: again.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
     await assert.rejects(() => guarded(RESOURCE, POST), /unknown|unresolved/i, `amount ${amount}`);
     assert.equal(again.signs(), 0, `amount ${amount}: the signer does not run while the first payment is unresolved`);
   }
@@ -752,13 +791,13 @@ test("amount form: a requirement the ledger cannot record is refused, not signed
   const ledger = createMemoryOutcomeLedger();
   // No amount at all: nothing else in this configuration refuses it.
   const h = harness(async () => new Response("{}", { status: 200, headers: { "PAYMENT-RESPONSE": settledOk } }), { amount: undefined as unknown as string });
-  const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   await assert.rejects(() => guarded(RESOURCE, POST), /unrecordable_requirement/);
   assert.equal(h.signs(), 0);
 
   // A malformed amount keeps the reason the checks give it.
   const malformed = harness(async () => new Response("{}", { status: 200 }), { amount: "4e4" });
-  const guardedMalformed = createGuardedX402Fetch({ client: malformed.client, fetch: malformed.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
+  const guardedMalformed = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: malformed.client, fetch: malformed.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
   await assert.rejects(() => guardedMalformed(RESOURCE, POST), /amount_malformed/);
   assert.equal(malformed.signs(), 0);
 });

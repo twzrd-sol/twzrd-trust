@@ -131,6 +131,67 @@ export function paymentNamesRequirement(header: string): boolean {
   }
 }
 
+/** The last instant a JS Date can hold (ms since epoch). */
+const MAX_DATE_MS = 8_640_000_000_000_000;
+
+/**
+ * When the EIP-3009 authorization in `header` stops being settleable, in ms
+ * since epoch: its `payload.authorization.validBefore` (decimal seconds).
+ * Undefined when the header names no such field (a Solana transaction, a
+ * payer's own format, a header that is not base64 JSON). A validBefore past
+ * the last Date is clamped to it: that authorization never expires on any
+ * clock this code runs against.
+ */
+export function signedValidBeforeMs(header: string): number | undefined {
+  let validBefore: unknown;
+  try {
+    validBefore = asRecord(asRecord(asRecord(JSON.parse(base64ToUtf8Strict(header)))?.payload)?.authorization)?.validBefore;
+  } catch {
+    return undefined;
+  }
+  const digits = typeof validBefore === "string" ? validBefore
+    : typeof validBefore === "number" && Number.isSafeInteger(validBefore) && validBefore >= 0 ? String(validBefore)
+    : undefined;
+  if (digits === undefined || !/^\d{1,78}$/.test(digits)) return undefined;
+  const ms = BigInt(digits) * 1000n;
+  return ms > BigInt(MAX_DATE_MS) ? MAX_DATE_MS : Number(ms);
+}
+
+/** An offer's maxTimeoutSeconds when it is a positive safe integer; otherwise undefined. */
+export function offerTimeoutSeconds(requirement: unknown): number | undefined {
+  const t = asRecord(requirement)?.maxTimeoutSeconds;
+  return typeof t === "number" && Number.isSafeInteger(t) && t > 0 ? t : undefined;
+}
+
+/**
+ * When a signed hold stops counting once its hour has passed: the latest
+ * validBefore the payment headers sign. A header that names none (a Solana
+ * transaction, a payer's own format) falls back to `signedAt` plus the
+ * offer's `maxTimeoutSeconds`. Callers pass the clock read immediately before
+ * they mark the hold signed. That is after the client built its
+ * authorization, so on one clock the fallback is never earlier than the
+ * authorization's own expiry.
+ *
+ * Either way the expiry is at most `signedAt` plus the payer's
+ * `maxValidityWindowSeconds`: an offer exempt from that cap (Gateway
+ * batching, up to 8 days) would otherwise hold the hourly budget for days.
+ */
+export function signedHoldExpiryMs(
+  payments: string[],
+  signedAt: number,
+  maxTimeoutSeconds: number | undefined,
+  maxValidityWindowSeconds: number,
+): number | undefined {
+  const bound = Math.min(signedAt + maxValidityWindowSeconds * 1000, MAX_DATE_MS);
+  const fallback = maxTimeoutSeconds === undefined ? undefined : signedAt + maxTimeoutSeconds * 1000;
+  let latest: number | undefined;
+  for (const header of payments) {
+    const at = signedValidBeforeMs(header) ?? fallback;
+    if (at !== undefined && (latest === undefined || at > latest)) latest = at;
+  }
+  return latest === undefined ? undefined : Math.min(latest, bound);
+}
+
 type FailureHook = (context: { error?: unknown }) => Promise<never>;
 
 /**

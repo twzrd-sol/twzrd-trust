@@ -11,6 +11,7 @@ const baseRequirements = {
   accepts: [
     {
       network: "eip155:8453",
+      maxTimeoutSeconds: 60,
       payTo: BASE_PAY_TO,
       amount: "1000",
       asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
