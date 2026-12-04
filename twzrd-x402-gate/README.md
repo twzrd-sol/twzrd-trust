@@ -1800,7 +1800,8 @@ reasons also refuse here.
 | `request_failed` | The request failed before any 402 (recorded as an `error` row, not a `block`). |
 
 Each payment makes two free intel reads, the preflight and the merchant card.
-From 0.31.0 an identical read already in flight is shared, not sent twice, and
+From 0.31.0 an identical read still in flight, sent less than `intelTimeoutMs`
+earlier, is shared, not sent twice, and
 a merchant card that answered 2xx with a JSON object is reused for the same
 seller for `merchantCardCacheMs` (default 30000 ms, `0` keeps none, at most
 300000; at most 256 cards per instance). The preflight is never reused, so

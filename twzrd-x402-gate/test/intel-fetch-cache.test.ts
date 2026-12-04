@@ -206,3 +206,46 @@ test("anything that is not a free intel read passes straight through, unshared",
   for (const call of g.calls) call.release(new Response("ok"));
   await Promise.all(pending);
 });
+
+test("a request sent maxJoinMs ago or earlier is not joined, and its late card never replaces a newer one", async () => {
+  const g = gated();
+  let t = 0;
+  const f = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, maxJoinMs: 2_000, now: () => t });
+  const old = f(card("A"), GET);
+  await tick();
+  t = 1_999;
+  const joined = f(card("A"), GET);
+  await tick();
+  assert.equal(g.calls.length, 1);
+  t = 2_000;
+  const fresh = f(card("A"), GET);
+  await tick();
+  assert.equal(g.calls.length, 2);
+  g.calls[1].release(Response.json({ wash_flagged: true }));
+  assert.deepEqual(await (await fresh).json(), { wash_flagged: true });
+  g.calls[0].release(Response.json({ wash_flagged: false }));
+  assert.deepEqual(await (await old).json(), { wash_flagged: false });
+  assert.deepEqual(await (await joined).json(), { wash_flagged: false });
+  // The newer request's card stays; the slow answer to the older one did not replace it.
+  assert.deepEqual(await (await f(card("A"), GET)).json(), { wash_flagged: true });
+  assert.equal(g.calls.length, 2);
+});
+
+test("a clock that steps back does not stretch a cached card past its TTL", async () => {
+  const c = counting(() => Response.json({ wash_flagged: false }));
+  let t = 1_000_000;
+  const f = createIntelFetchCache(c.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, now: () => t });
+  await f(card("A"), GET);
+  await f(card("A"), GET);
+  assert.equal(c.state.calls, 1);
+  t = 0;
+  await f(card("A"), GET);
+  assert.equal(c.state.calls, 2);
+});
+
+test("an answer the platform will not rebuild rejects the caller instead of hanging it", async () => {
+  const odd = (async () => ({ status: 101, statusText: "", headers: new Headers(),
+    arrayBuffer: async () => new ArrayBuffer(0) })) as unknown as typeof fetch;
+  const f = createIntelFetchCache(odd, { intelBase: BASE, cardTtlMs: 30_000 });
+  await assert.rejects(f(PREFLIGHT, POST), RangeError);
+});

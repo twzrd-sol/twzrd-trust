@@ -95,8 +95,8 @@ export type BuyerFetchOptions = {
    * for the same seller, in ms. Default 30000; 0 keeps none; at most 300000.
    * At most 256 cards are kept per instance, oldest dropped first. Preflight
    * answers are never kept, so every payment gets its own intel decision.
-   * Identical intel requests already in flight are always shared, whatever
-   * this is set to (0.31.0).
+   * An identical intel request still in flight, sent less than intelTimeoutMs
+   * earlier, is always shared, whatever this is set to (0.31.0).
    */
   merchantCardCacheMs?: number;
   /**
@@ -330,7 +330,8 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
   cfg.attribution = attribution;
   // Shares identical in-flight intel requests and keeps merchant cards briefly.
   // It decides nothing: an outage still refuses below.
-  cfg.fetch = createIntelFetchCache(cfg.fetch, { intelBase: cfg.intelBase, cardTtlMs: cardCacheMs });
+  cfg.fetch = createIntelFetchCache(cfg.fetch,
+    { intelBase: cfg.intelBase, cardTtlMs: cardCacheMs, maxJoinMs: cfg.intelTimeoutMs });
   // First-buyer opt-in: the relaxed config is used only after the strict one
   // refused the seller as never evaluated, so an evaluated seller without a
   // wash answer stays refused.

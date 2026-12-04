@@ -10,7 +10,8 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   `0` keeps none, at most 300000; at most 256 cards per instance). Preflight answers are never
   reused, so each payment still gets its own decision. Outages, 4xx, 429 and unreadable cards are
   never kept, and an intel outage still refuses. Each caller keeps its own deadline: one caller's
-  timeout does not cancel the shared read for the others.
+  timeout does not cancel the shared read for the others. A read is shared only with payments that
+  start less than `intelTimeoutMs` after it was sent.
 - `BuyerFetchBlockedError` messages name the seller, the exact reason code and the option that
   governs it: `[twzrd-buyer-fetch] <reason>; seller: <payTo>; setting: <option>`, then
   `; intel: <reason_codes>` and `; detail: <text>` when present (an outage now shows the intel

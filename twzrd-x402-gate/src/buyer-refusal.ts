@@ -6,10 +6,11 @@
  */
 
 const OFFER = "none (the seller's offer is malformed)";
-const OUTAGE = "intelTimeoutMs (an intel outage always refuses)";
+const OUTAGE = "none (an intel outage always refuses, intelTimeoutMs bounds each call)";
 const USDC = "none (USDC on Solana or Base mainnet only)";
 const NETWORK = "none (createBuyerFetch pays on Solana and Base mainnet only)";
 const INTEL_CAP = "none (intel's per-seller cap)";
+const GATEWAY = "none (a Gateway offer needs Circle's wallet contract, version 1 or 2, and at most 8 days)";
 
 const EXACT: Readonly<Record<string, string>> = {
   presigned_payment_not_allowed: "none (send the request without a payment header)",
@@ -23,6 +24,14 @@ const EXACT: Readonly<Record<string, string>> = {
   amount_out_of_range: OFFER,
   recipient_missing: OFFER,
   svm_splits_refused: "none (split payments are never signed)",
+  payto_malformed: OFFER,
+  asset_malformed: OFFER,
+  batch_settlement_refused: "none (batch-settlement offers are never signed)",
+  auth_capture_refused: "none (auth-capture offers are never signed)",
+  svm_upto_refused: "none (upto offers on Solana are never signed)",
+  gateway_verifying_contract_refused: GATEWAY,
+  gateway_version_refused: GATEWAY,
+  gateway_timeout_refused: GATEWAY,
   max_validity_window_refused: "maxValidityWindowSeconds",
   unauthorized_recipient: "allowedRecipients",
   unsupported_or_non_usdc_asset: USDC,
@@ -45,10 +54,11 @@ const EXACT: Readonly<Record<string, string>> = {
   twzrd_invalid_price: OFFER,
   twzrd_non_usdc_asset: USDC,
   network_not_scored: NETWORK,
-  network_malformed: NETWORK,
+  network_malformed: OFFER,
+  twzrd_unscored_price_unknown: NETWORK,
   twzrd_decision_block: "none (an intel block is final)",
   twzrd_wash_flagged: "none (a wash-flagged seller is always refused)",
-  twzrd_wash_unknown: "refuseWashUnknown (first-buyer opt-in; never-evaluated sellers only)",
+  twzrd_wash_unknown: "none (intel's wash evidence for this seller is incomplete)",
   twzrd_warn_no_cap: "none (an intel warn needs a cap)",
   twzrd_warn_unknown_price: "none (an intel warn needs a known price)",
   twzrd_can_spend_false: "none (fixed in createBuyerFetch)",
@@ -60,13 +70,19 @@ const EXACT: Readonly<Record<string, string>> = {
 };
 
 const PREFIX: ReadonlyArray<readonly [string, string]> = [
-  ["twzrd_unevaluated_subject_", "refuseUnevaluated and refuseWashUnknown (first-buyer opt-in; needs hourlyBudgetCap)"],
+  ["twzrd_unevaluated_subject_", "refuseUnevaluated and refuseWashUnknown (first-buyer opt-in, needs hourlyBudgetCap)"],
   ["twzrd_unevaluated_", "none (intel's cap for a never-evaluated seller)"],
   ["twzrd_over_recommended_cap_", INTEL_CAP],
   ["twzrd_score_", "none (createBuyerFetch needs an intel score of 40)"],
+  ["twzrd_decision_", "none (intel's decision is final)"],
+  ["twzrd_wash_flagged_", "none (a wash-flagged seller is always refused)"],
+  ["twzrd_over_unscored_cap_", NETWORK],
 ];
 
-/** The createBuyerFetch option that governs `reason`, or "none (...)". */
+/**
+ * The createBuyerFetch option that governs `reason`, or "none (...)". No
+ * setting contains ";", the message's field separator.
+ */
 export function refusalSetting(reason: string): string {
   if (Object.prototype.hasOwnProperty.call(EXACT, reason)) return EXACT[reason];
   for (const [prefix, setting] of PREFIX) if (reason.startsWith(prefix)) return setting;

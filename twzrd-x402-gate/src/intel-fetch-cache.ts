@@ -7,11 +7,15 @@
  * whose body is not a string, goes straight to the wrapped fetch.
  *
  * - Coalescing. A request identical to one already on the wire (same method,
- *   URL, headers and body) joins it instead of sending a second. Each caller
- *   keeps its own AbortSignal: an abort or a deadline rejects that caller only,
- *   and the shared request is cancelled once its last caller has left.
+ *   URL, headers and body) joins it instead of sending a second, if that one
+ *   was sent less than `maxJoinMs` ago; an older one is left to the callers
+ *   already on it. Each caller keeps its own AbortSignal: an abort or a
+ *   deadline rejects that caller only, and the shared request is cancelled
+ *   once its last caller has left.
  * - Merchant-card cache. A card that answered 2xx with a JSON object is reused
- *   for `cardTtlMs`, at most `maxCards` entries, oldest dropped first. Nothing
+ *   for `cardTtlMs`, counted on a monotonic clock from when its request was
+ *   sent, at most `maxCards` entries, oldest dropped first. A card never
+ *   replaces one from a request sent after it. Nothing
  *   else is kept: no 4xx, 5xx or 429, no unreadable body, no thrown fetch, and
  *   never a preflight, so every payment still gets its own intel decision.
  *
@@ -36,7 +40,13 @@ export type IntelFetchCacheOptions = {
   cardTtlMs: number;
   /** Most cards kept. Default {@link MAX_CACHED_CARDS}. */
   maxCards?: number;
-  /** Clock in ms, for tests. Default Date.now. */
+  /**
+   * Join a request already on the wire only if it was sent less than this
+   * long ago, in ms; otherwise send another. Default 2000. createBuyerFetch
+   * passes its intelTimeoutMs.
+   */
+  maxJoinMs?: number;
+  /** Monotonic clock in ms, for tests. Default performance.now. */
   now?: () => number;
 };
 
@@ -48,6 +58,8 @@ type Flight = {
   controller: AbortController;
   waiters: number;
   settled: boolean;
+  /** When the request was sent, on the instance clock. */
+  startedAt: number;
 };
 
 function rebuild(answer: Answer): Response {
@@ -76,9 +88,10 @@ export function createIntelFetchCache(base: typeof fetch, options: IntelFetchCac
   const cardPrefix = `${options.intelBase}/v1/intel/merchant_card/`;
   const ttl = options.cardTtlMs;
   const maxCards = options.maxCards ?? MAX_CACHED_CARDS;
-  const now = options.now ?? Date.now;
+  const maxJoinMs = options.maxJoinMs ?? 2_000;
+  const now = options.now ?? (() => performance.now());
   const flights = new Map<string, Flight>();
-  const cards = new Map<string, { at: number; answer: Answer }>();
+  const cards = new Map<string, { sentAt: number; answer: Answer }>();
 
   function keyOf(input: Parameters<typeof fetch>[0], init: RequestInit | undefined): { key: string; card: boolean } | undefined {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : undefined;
@@ -96,11 +109,14 @@ export function createIntelFetchCache(base: typeof fetch, options: IntelFetchCac
     if (flights.get(flight.key) === flight) flights.delete(flight.key);
   }
 
-  function remember(key: string, answer: Answer): void {
+  function remember(key: string, answer: Answer, sentAt: number): void {
     if (!(ttl > 0) || answer.status < 200 || answer.status > 299 || answer.body === null) return;
     if (answer.body.byteLength > MAX_CACHED_CARD_BYTES || !isJsonObject(answer.body)) return;
+    // A slow answer never replaces one from a request sent after it.
+    const kept = cards.get(key);
+    if (kept && kept.sentAt > sentAt) return;
     cards.delete(key);
-    cards.set(key, { at: now(), answer });
+    cards.set(key, { sentAt, answer });
     while (cards.size > maxCards) {
       const oldest = cards.keys().next();
       if (oldest.done) break;
@@ -110,20 +126,21 @@ export function createIntelFetchCache(base: typeof fetch, options: IntelFetchCac
 
   function launch(key: string, card: boolean, input: Parameters<typeof fetch>[0], init: RequestInit | undefined): Flight {
     const controller = new AbortController();
+    const startedAt = now();
     const promise = (async (): Promise<Answer> => {
       const response = await base(input, { ...init, signal: controller.signal });
       const body = NO_BODY.has(response.status) ? null : new Uint8Array(await response.arrayBuffer());
       const headers = [...response.headers].filter(([name]) => !WIRE_HEADERS.has(name.toLowerCase()));
       return { status: response.status, statusText: response.statusText, headers, body };
     })();
-    const flight: Flight = { key, promise, controller, waiters: 0, settled: false };
+    const flight: Flight = { key, promise, controller, waiters: 0, settled: false, startedAt };
     flights.set(key, flight);
     // Registered before any caller joins, so the card is stored before a caller resumes.
     promise.then(
       (answer) => {
         flight.settled = true;
         forget(flight);
-        if (card) remember(key, answer);
+        if (card) remember(key, answer, startedAt);
       },
       () => {
         flight.settled = true;
@@ -156,7 +173,9 @@ export function createIntelFetchCache(base: typeof fetch, options: IntelFetchCac
       signal?.addEventListener("abort", onAbort, { once: true });
       flight.promise.then(
         (answer) => {
-          if (leave()) resolve(rebuild(answer));
+          if (!leave()) return;
+          // A Response the platform will not rebuild rejects this caller instead of hanging it.
+          try { resolve(rebuild(answer)); } catch (error) { reject(error); }
         },
         (error: unknown) => {
           if (leave()) reject(error);
@@ -170,12 +189,17 @@ export function createIntelFetchCache(base: typeof fetch, options: IntelFetchCac
     if (!target) return base(input, init);
     const signal = init?.signal ?? undefined;
     if (signal?.aborted) throw abortReason(signal);
+    const at = now();
     if (target.card) {
       const hit = cards.get(target.key);
-      if (hit && now() - hit.at < ttl) return rebuild(hit.answer);
+      // A clock that stepped back (a negative age) never stretches a card past its TTL.
+      if (hit && at - hit.sentAt >= 0 && at - hit.sentAt < ttl) return rebuild(hit.answer);
       if (hit) cards.delete(target.key);
     }
-    const flight = flights.get(target.key) ?? launch(target.key, target.card, input, init);
+    const live = flights.get(target.key);
+    const flight = live !== undefined && at - live.startedAt >= 0 && at - live.startedAt < maxJoinMs
+      ? live
+      : launch(target.key, target.card, input, init);
     return join(flight, signal);
   }) as typeof fetch;
 }
