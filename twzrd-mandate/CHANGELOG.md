@@ -26,7 +26,8 @@ proxy behaves as 0.1.2 did.
   call with no listing in the last 60 s makes the proxy list first.
 - `tools/call` refuses any `_meta` key that folds (case, NFKC, spaces) to an
   `x402` key, not only the exact `x402/payment`, a `__proto__`,
-  `constructor` or `prototype` key anywhere in `_meta`, and a call whose id
+  `constructor` or `prototype` key anywhere in `_meta`, a `_meta` that is not
+  an object, and a call whose id
   is not a string or number (a null id gets the refusal over stdio too). With pins on, a lone answer from the client is rebuilt
   before it goes upstream, and the `mcp-protocol-version` header echoes only a
   published version (pins off: a printable token of at most 64 characters).

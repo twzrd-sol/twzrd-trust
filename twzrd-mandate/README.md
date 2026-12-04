@@ -211,7 +211,9 @@ changes the window; `--dedupe-window off` turns the check off.
 The sidecar is the only payer. A `tools/call` whose `params._meta` has a key
 starting with `x402` in any case or NFKC form (`x402/payment`, `X402/Payment`,
 `x402Version`), or a `__proto__`, `constructor` or `prototype` key at any
-depth, is refused with nothing forwarded.
+depth, is refused with nothing forwarded; so is a `_meta` that is not a JSON
+object. A vendor `_meta` field named `constructor` or `prototype` is refused
+too. The `x402` check looks at top-level `_meta` keys only.
 
 ## After a payment
 

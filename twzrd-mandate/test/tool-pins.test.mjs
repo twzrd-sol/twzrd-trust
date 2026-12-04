@@ -632,6 +632,10 @@ test("tools/call: a prototype key anywhere in _meta is refused; a null id still 
   assert.equal(metaCarriesPayment({ trace: [{ prototype: 1 }] }), true);
   assert.equal(metaCarriesPayment(JSON.parse("{\"a\":".repeat(80) + "1" + "}".repeat(80))), true);
   assert.equal(metaCarriesPayment({ progressToken: 3, trace: { id: "x" } }), false);
+  assert.equal(metaCarriesPayment(undefined), false);
+  for (const odd of [[{ "x402/payment": {} }], JSON.parse('[{"__proto__":{"x402/payment":{}}}]'), "x402", 7, null, true]) {
+    assert.equal(metaCarriesPayment(odd), true, JSON.stringify(odd));
+  }
   const p = await pinnedRig();
   try {
     const raw = '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":{},"_meta":{"__proto__":{"x402/payment":{"payload":{"signature":"' + MARKER + '"}}}}}}';
@@ -640,6 +644,13 @@ test("tools/call: a prototype key anywhere in _meta is refused; a null id still 
     const viaStdio = await p.gateway.handleMessage(JSON.parse(raw.replace('"id":5', '"id":6')));
     assert.equal(viaStdio.error?.code, -32602);
     assert.equal(p.world.mcpPosted.some((t) => t.includes(MARKER)), false, "a payment under __proto__ reached the upstream");
+    for (const [n, meta] of [["array", [{ "x402/payment": { payload: { signature: MARKER } } }]], ["string", MARKER], ["number", 7], ["null", null]]) {
+      const viaHttp = (await p.post({ jsonrpc: "2.0", id: "a-" + n, method: "tools/call", params: { name: "echo", arguments: {}, _meta: meta } })).json();
+      assert.equal(viaHttp.error?.code, -32602, n + " _meta over HTTP");
+      const viaStdio2 = await p.gateway.handleMessage({ jsonrpc: "2.0", id: "s-" + n, method: "tools/call", params: { name: "echo", arguments: {}, _meta: meta } });
+      assert.equal(viaStdio2.error?.code, -32602, n + " _meta over stdio");
+    }
+    assert.equal(p.world.mcpPosted.some((t) => t.includes(MARKER)), false, "a non-object _meta reached the upstream");
     const nullId = await p.gateway.handleMessage({ jsonrpc: "2.0", id: null, method: "tools/call", params: { name: "echo", arguments: {} } });
     assert.equal(nullId?.error?.code, -32600);
     const noName = await p.gateway.handleMessage({ jsonrpc: "2.0", id: true, method: "tools/call", params: {} });

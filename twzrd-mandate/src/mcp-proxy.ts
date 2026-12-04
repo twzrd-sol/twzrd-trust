@@ -126,9 +126,15 @@ export function unsafeMessageKey(message: unknown): string | null {
 
 const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
-/** Whether a client's tools/call _meta could carry a payment: an x402-folding key on top, or a prototype key (or too much depth) anywhere. */
+/**
+ * Whether a client's tools/call _meta could carry a payment: a present _meta that is not a
+ * plain object (MCP defines it as one), an x402-folding key on top, or a prototype key anywhere.
+ * The depth bound matters only to direct callers: the proxy refuses a message nested past 64
+ * levels before it gets here.
+ */
 export function metaCarriesPayment(meta: unknown): boolean {
-  if (!isObject(meta)) return false;
+  if (meta === undefined) return false;
+  if (!isObject(meta)) return true;
   if (Object.keys(meta).some((k) => k.normalize("NFKC").toLowerCase().trim().startsWith("x402"))) return true;
   const stack: Array<[unknown, number]> = [[meta, 0]];
   while (stack.length > 0) {
