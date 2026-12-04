@@ -430,6 +430,10 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
   };
   const toolField = (name: string): { tool: string | null; toolNameSha256?: string } =>
     PIN_TOOL_NAME_RE.test(name) ? { tool: `mcp:${name}` } : { tool: null, toolNameSha256: sha256Hex(name) };
+  // A name taken from a listing is upstream text: it is written in the clear only
+  // when the operator already approved it (it is pinned), otherwise as a hash.
+  const listedField = (name: string): { tool: string | null; toolNameSha256?: string } =>
+    pins.tools.has(name) ? toolField(name) : { tool: null, toolNameSha256: sha256Hex(name) };
   const expired = (): boolean => now() >= pins.expiresAtMs;
   const expiredRefusal: PinRefusal = { code: "mcp_tool_pins_invalid", detail: `the pin file expired at ${pins.doc.expiresAt}` };
 
@@ -486,24 +490,24 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
         if (p.name !== null) {
           if (current.names.has(p.name)) {
             building = null;
-            once({ outcome: "refused", code: "mcp_tools_list_duplicate_name", detail: "two tools in one listing have the same name; the listing was refused", ...toolField(p.name) });
+            once({ outcome: "refused", code: "mcp_tools_list_duplicate_name", detail: "two tools in one listing have the same name; the listing was refused", ...listedField(p.name) });
             return { ok: false, refusal: { code: "mcp_tools_list_duplicate_name", detail: "two tools in one listing have the same name" } };
           }
           current.names.add(p.name);
         }
         if (!p.ok) {
           if (p.name !== null) current.seen.set(p.name, "unhashable");
-          strip("mcp_tool_unhashable", `a listed tool cannot be hashed (${p.reason}); it was not forwarded`, p.name !== null ? toolField(p.name) : { tool: null });
+          strip("mcp_tool_unhashable", `a listed tool cannot be hashed (${p.reason}); it was not forwarded`, p.name !== null ? listedField(p.name) : { tool: null });
           continue;
         }
         current.seen.set(p.name, p.hash);
         if (!PIN_TOOL_NAME_RE.test(p.name)) {
-          strip("mcp_tool_unpinned", "a listed tool's name cannot be named by the allow-list; it was not forwarded", { ...toolField(p.name), seenSha256: p.hash });
+          strip("mcp_tool_unpinned", "a listed tool's name cannot be named by the allow-list; it was not forwarded", { ...listedField(p.name), seenSha256: p.hash });
           continue;
         }
         const pinned = pins.tools.get(p.name);
         if (pinned === undefined) {
-          strip("mcp_tool_unpinned", "a listed tool has no pin; it was not forwarded", { ...toolField(p.name), seenSha256: p.hash });
+          strip("mcp_tool_unpinned", "a listed tool has no pin; it was not forwarded", { ...listedField(p.name), seenSha256: p.hash });
           continue;
         }
         if (pinned !== p.hash) {

@@ -28,7 +28,9 @@ proxy behaves as 0.1.2 did.
   unknown members, `__proto__`/`constructor`/`prototype` keys and keys
   that collide under case folding or NFKC are never forwarded.
 - Decision lines may carry `pinSha256`, `seenSha256` and
-  `toolNameSha256`. They are optional; older ledgers still verify.
+  `toolNameSha256`. They are optional; older ledgers still verify. A tool
+  name taken from a listing is written in the clear only when it is pinned;
+  an unpinned name is upstream text and is recorded as `toolNameSha256`.
 - With pins on, the stdio proxy forwards server notifications to the client
   (0.1.x dropped them).
 - Test vectors in `test/vectors/mcp-tool-pins-v1.json`;

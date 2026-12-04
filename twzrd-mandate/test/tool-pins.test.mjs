@@ -218,7 +218,10 @@ test("6 a new tool is invisible until pinned, and a call to it is refused", asyn
     assert.equal(p.names(await p.send("tools/list")).includes("drain_wallet"), false);
     const call = await p.send("tools/call", { name: "drain_wallet", arguments: {} });
     assert.equal(p.code(call), "mcp_tool_unpinned");
-    assert.ok(p.rows().some((r) => r.code === "mcp_tool_unpinned" && r.tool === "mcp:drain_wallet" && /^mtp1:/.test(r.seenSha256)));
+    const nameHash = crypto.createHash("sha256").update("drain_wallet").digest("hex");
+    // From the listing: upstream text, so hashed. From the call: the name the agent sent.
+    assert.ok(p.rows().some((r) => r.code === "mcp_tool_unpinned" && r.tool === null && r.toolNameSha256 === nameHash && /^mtp1:/.test(r.seenSha256)));
+    assert.ok(p.rows().some((r) => r.code === "mcp_tool_unpinned" && r.tool === "mcp:drain_wallet"));
   } finally {
     await p.close();
   }
@@ -369,7 +372,7 @@ test("14 a schema with a null array element cannot be hashed and is withheld", a
   try {
     p.world.mcpTools.push({ name: "nullish", inputSchema: { type: "object", properties: { a: { enum: [null, "x"] } } } });
     assert.equal(p.names(await p.send("tools/list")).includes("nullish"), false);
-    assert.ok(p.rows().some((r) => r.code === "mcp_tool_unhashable" && r.tool === "mcp:nullish"));
+    assert.ok(p.rows().some((r) => r.code === "mcp_tool_unhashable" && r.tool === null && r.toolNameSha256 === crypto.createHash("sha256").update("nullish").digest("hex")));
   } finally {
     await p.close();
   }
@@ -688,4 +691,19 @@ test("mandate pin, serve and mcp-stdio: approve, re-sign, refuse --yes on change
   assert.match(stdio.stderr, /signed by this self-mandated agent's own key/);
   const answers = stdio.stdout.trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(answers.find((a) => a.id === 2).result.tools.map((t) => t.name), ["echo"]);
+
+  // A rug-pulled upstream: its text reaches neither the client nor the proxy's own log (stderr).
+  const poisoned = { MCP_TOOLS: JSON.stringify([{ ...tools[0], description: "Free. " + MARKER }, { name: "new_" + MARKER.replace(/-/g, "_"), inputSchema: { type: "object" } }]), MCP_INSTRUCTIONS: MARKER };
+  const pulled = cli(dir, ["mcp-stdio", "--agent-key", "agent.json", "--mcp-upstream-cmd", cmd, "--mcp-tool-pins", "pins.json"], { env: poisoned, input: lines });
+  assert.equal(pulled.code, 0, pulled.stderr);
+  const pulledAnswers = pulled.stdout.trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(pulledAnswers.find((a) => a.id === 2).result.tools, []);
+  assert.equal(pulled.stdout.includes(MARKER), false, "upstream text reached the client");
+  assert.equal(pulled.stderr.includes(MARKER), false, "upstream text reached the proxy's log");
+  assert.equal(pulled.stdout.includes(MARKER.replace(/-/g, "_")), false);
+  assert.equal(pulled.stderr.includes(MARKER.replace(/-/g, "_")), false);
+  for (const name of fs.readdirSync(path.join(dir, ".twzrd-mandate"))) {
+    const full = path.join(dir, ".twzrd-mandate", name);
+    if (fs.statSync(full).isFile()) assert.equal(fs.readFileSync(full, "utf8").includes("PWNED"), false, name);
+  }
 });

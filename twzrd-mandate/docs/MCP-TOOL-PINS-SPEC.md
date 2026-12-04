@@ -331,10 +331,11 @@ Additive optional members (as `dedupeKey` and `responseSha256` were):
 - `pinSha256`: the pinned hash (`mtp1:...` / `msi1:...`), when one exists.
 - `seenSha256`: the hash of what the upstream sent.
 - `toolNameSha256`: SHA-256 hex of the name, used instead of `tool` when the
-  name fails TOOL_RE.
+  name fails TOOL_RE, and for every record made from a listing whose tool has no
+  pin: an unpinned name is upstream text, so it is never written in the clear.
 
 Field use: `outcome` `refused` (or `control` for `list_changed`), `layer` 3,
-`code` from section 6, `tool` `mcp:<name>` (TOOL_RE names only), `target` the
+`code` from section 6, `tool` `mcp:<name>` (TOOL_RE names that are pinned, or that the client called), `target` the
 upstream target URL (`STDIO_TARGET_URL` for stdio), `signatures` 0, `detail`
 a fixed template string per code (never upstream text).
 
