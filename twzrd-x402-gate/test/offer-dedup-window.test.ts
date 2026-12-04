@@ -20,9 +20,10 @@
  * are refused outright on their own.)
  *
  * And: a Gateway-named offer that signs Permit2 (assetTransferMethod
- * "permit2", or the upto scheme) is capped on every seat, while an exact
- * EIP-3009 batch keeps Gateway's 8-day rule; and an extra that is not plain
- * data (a toJSON method, a getter, a class instance) never merges with
+ * "permit2", or the upto scheme), or that spells exact another way ("Exact"),
+ * is capped on every seat, while an exact EIP-3009 batch keeps Gateway's
+ * 8-day rule; and an extra that is not plain data (a toJSON method, a
+ * getter, a class instance) never merges with
  * another entry. (A Proxy can still answer differently from what the cap
  * reads; an offer parsed from JSON cannot be one.)
  *
@@ -102,10 +103,18 @@ const GATEWAY_EXTRA = {
 const EIGHT_DAYS = GATEWAY_MAX_TIMEOUT_SECONDS;
 const gatewayOffer = (extra: Offer = {}, top: Offer = {}): Offer =>
   offer(EIGHT_DAYS, { extra: { ...GATEWAY_EXTRA, ...extra }, ...top });
-/** Gateway-named entries the stock EVM client signs as Permit2, with deadline = now + maxTimeoutSeconds. */
+/**
+ * 8-day Gateway-named entries that are not an exact EIP-3009 batch, each with
+ * the scheme a client registers to sign it: Permit2 and upto (the stock EVM
+ * client signs a deadline of now + maxTimeoutSeconds), and exact spelled
+ * another way (@x402/core matches the scheme as written, so a client that
+ * registers that spelling signs it).
+ */
 const GATEWAY_CAPPED: ReadonlyArray<[string, Offer, readonly string[]]> = [
   ['Gateway-named, assetTransferMethod "permit2"', gatewayOffer({ assetTransferMethod: "permit2" }), ["exact"]],
   ["Gateway-named, scheme upto", gatewayOffer({}, { scheme: "upto" }), ["upto"]],
+  ['Gateway-named, scheme "Exact"', gatewayOffer({}, { scheme: "Exact" }), ["Exact"]],
+  ['Gateway-named, scheme " exact "', gatewayOffer({}, { scheme: " exact " }), [" exact "]],
 ];
 
 /**
@@ -362,7 +371,7 @@ for (const [seat, pay] of SEATS) {
 
 // ── Gateway's 8-day rule holds only for an exact EIP-3009 batch ──────────
 
-test("premise: with no gate, the client signs an 8-day Gateway-named entry that signs Permit2", async () => {
+test("premise: with no gate, a client signs each 8-day Gateway-named entry that is not an exact EIP-3009 batch", async () => {
   for (const [label, o, schemes] of GATEWAY_CAPPED) {
     const m = market([o], schemes);
     const r = await wrapFetchWithPayment(m.fetch, m.client)(RESOURCE);
@@ -372,7 +381,7 @@ test("premise: with no gate, the client signs an 8-day Gateway-named entry that 
 });
 
 for (const [seat, pay] of SEATS) {
-  test(`${seat}: an 8-day Gateway-named entry that signs Permit2 refuses; nothing is signed`, async () => {
+  test(`${seat}: an 8-day Gateway-named entry that is not an exact EIP-3009 batch refuses; nothing is signed`, async () => {
     for (const [label, o, schemes] of GATEWAY_CAPPED) {
       const m = market([o], schemes);
       await quietly(() => assert.rejects(pay(m), new RegExp(MAX_VALIDITY_WINDOW_REFUSED), label));
@@ -413,6 +422,43 @@ test("MCP hook: a Permit2 Gateway entry whose extra.toJSON copies an exempt entr
     );
   assert.equal(await hook(market([exempt, mimic])), false);
   assert.equal(await hook(market([exempt])), true, "control: the exempt batch alone");
+});
+
+test("MCP hook: an 8-day Gateway-named entry that is not an exact EIP-3009 batch is refused", async () => {
+  for (const [label, o] of GATEWAY_CAPPED) {
+    const m = market([o]);
+    const ok = await quietly(() =>
+      twzrdOnPaymentRequested({ toolName: "t", paymentRequired: m.challenge } as never, resolveConfig({ fetch: m.fetch, ...quiet })),
+    );
+    assert.equal(ok, false, label);
+  }
+});
+
+test("safeFetch: an 8-day Gateway-named entry that is not an exact EIP-3009 batch refuses before the payer runs", async () => {
+  const run = async (o: Offer) => {
+    const m = market([o]);
+    let payerCalls = 0;
+    const r = await safeFetch({
+      url: RESOURCE,
+      fetch: m.fetch,
+      deliveryCapture: false,
+      ...quiet,
+      runPayer: async () => {
+        payerCalls += 1;
+        return { exitCode: 0, stdout: "{}", stderr: "" };
+      },
+    });
+    return { r, payerCalls };
+  };
+  for (const [label, o] of GATEWAY_CAPPED) {
+    const { r, payerCalls } = await run(o);
+    assert.equal(r.phase, "blocked", label);
+    assert.match(String(r.error), new RegExp(MAX_VALIDITY_WINDOW_REFUSED), label);
+    assert.equal(payerCalls, 0, label);
+  }
+  const control = await run(gatewayOffer());
+  assert.notEqual(control.r.phase, "blocked", "control: an exact EIP-3009 batch is not blocked");
+  assert.equal(control.payerCalls, 1, "control: the payer runs once");
 });
 
 test("safeFetch: a one-year entry listed after a 60 s decoy refuses before the payer runs", async () => {
