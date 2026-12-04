@@ -247,5 +247,21 @@
       "instructions": "Use echo politely.",
       "hash": "msi1:6e95471afc5e53fd577530fe6da6e596b4096534f70aa8f0bd9dbb9e41ff38c5"
     }
+  ],
+  "serverInfo": [
+    {
+      "note": "absent serverInfo hashes as {}",
+      "serverInfo": null,
+      "hash": "msv1:90339c5a099957630312f568845f00a54b1f7990e19f324658e61d19e70b411b"
+    },
+    {
+      "note": "name and version only; other members are not pinned",
+      "serverInfo": {
+        "name": "some-server",
+        "version": "1.2.3",
+        "title": "ignored"
+      },
+      "hash": "msv1:e1864e8d44a4d622af173ab978a2e8be0f42e2f3f1a659c8a26ad8e24d976230"
+    }
   ]
 }

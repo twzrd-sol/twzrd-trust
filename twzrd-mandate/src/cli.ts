@@ -30,6 +30,7 @@ import {
   TOOL_PINS_SCHEMA,
   escapeUntrusted,
   instructionsHash,
+  serverInfoHash,
   loadToolPinsFile,
   PIN_TOOL_NAME_RE,
   pinUpstreamOf,
@@ -490,7 +491,14 @@ function refuseRolledBackPins(stateDir: string, upstream: unknown, issuedAt: str
  * the content is written.
  */
 function writePrivate(file: string, content: string): void {
-  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, 0o600);
+  // O_NOFOLLOW refuses a symlink at the last path component (POSIX; Node ignores it on Windows).
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, 0o600);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ELOOP") fail(`refusing to write ${file}: it is a symbolic link`);
+    throw e;
+  }
   try {
     fs.fchmodSync(fd, 0o600);
     fs.writeSync(fd, content);
@@ -531,7 +539,7 @@ async function pinCommand(argv: string[]): Promise<number> {
     fail(trusted.length > 0 ? "--key is not one of the --trust-issuer keys" : "--key is not the mandate's issuer; serve would refuse pins it signed");
   }
   const named = mcpUpstreamOf(values) ?? fail('mandate pin needs --mcp-upstream <url> or --mcp-upstream-cmd "<cmd>"');
-  let previous: { tools: Map<string, string>; instructions: string } | null = null;
+  let previous: { tools: Map<string, string>; instructions: string; serverInfo: string } | null = null;
   if (values.pins !== undefined) {
     let doc: unknown;
     try {
@@ -543,10 +551,10 @@ async function pinCommand(argv: string[]): Promise<number> {
     const issued = parseUtcSecond((doc as { issuedAt?: unknown }).issuedAt) ?? Date.now();
     const verified = verifyToolPins(doc, { mandate, upstream: named.pinUpstream, trustedIssuers: trusted, now: issued });
     if (!verified.ok) fail(`--pins ${values.pins}: ${verified.detail}`);
-    previous = { tools: new Map(verified.pins.tools), instructions: verified.pins.instructions };
+    previous = { tools: new Map(verified.pins.tools), instructions: verified.pins.instructions, serverInfo: verified.pins.serverInfo };
   }
   const upstream = named.open();
-  let snapshot: { instructions: unknown; tools: unknown[] };
+  let snapshot: { instructions: unknown; serverInfo: unknown; tools: unknown[] };
   try {
     snapshot = await snapshotMcpTools(upstream);
   } finally {
@@ -575,6 +583,8 @@ async function pinCommand(argv: string[]): Promise<number> {
   const gone = previous ? [...previous.tools.keys()].filter((n) => !rows.some((r) => r.name === n)) : [];
   const seenInstructions = instructionsHash(snapshot.instructions) ?? fail("the upstream's instructions are not a string; nothing was pinned");
   const instructionsChanged = previous === null ? typeof snapshot.instructions === "string" : previous.instructions !== seenInstructions;
+  const seenServerInfo = serverInfoHash(snapshot.serverInfo) ?? fail("the upstream's serverInfo has no string name and version; nothing was pinned");
+  const serverInfoChanged = previous === null ? snapshot.serverInfo !== undefined && snapshot.serverInfo !== null : previous.serverInfo !== seenServerInfo;
   for (const row of rows) {
     out(`  ${row.status.padEnd(9)}  ${row.name}  ${row.hash.slice(0, 21)}...`);
     if (row.status !== "unchanged") {
@@ -587,16 +597,21 @@ async function pinCommand(argv: string[]): Promise<number> {
   if (instructionsChanged) {
     out(`  instructions ${previous === null ? "new" : "changed"}: ${typeof snapshot.instructions === "string" ? escapeUntrusted(snapshot.instructions, Number.POSITIVE_INFINITY) : "(none)"}`);
   }
-  const pending = rows.filter((r) => r.status !== "unchanged");
-  if (values.yes === true && (pending.length > 0 || instructionsChanged)) {
-    fail(`refusing --yes: ${pending.length} tool(s) are new or changed${instructionsChanged ? " and the instructions changed" : ""}; run without --yes and approve each one`);
+  if (serverInfoChanged) {
+    const info = snapshot.serverInfo as { name: string; version: string };
+    out(`  serverInfo ${previous === null ? "new" : "changed"}: name ${escapeUntrusted(info.name, Number.POSITIVE_INFINITY)}, version ${escapeUntrusted(info.version, Number.POSITIVE_INFINITY)}`);
   }
-  if (values.yes !== true && (pending.length > 0 || instructionsChanged) && process.stdin.isTTY !== true && values["answers-from-stdin"] !== true) {
+  const pending = rows.filter((r) => r.status !== "unchanged");
+  if (values.yes === true && (pending.length > 0 || instructionsChanged || serverInfoChanged)) {
+    fail(`refusing --yes: ${pending.length} tool(s) are new or changed${instructionsChanged ? " and the instructions changed" : ""}${serverInfoChanged ? " and the serverInfo changed" : ""}; run without --yes and approve each one`);
+  }
+  if (values.yes !== true && (pending.length > 0 || instructionsChanged || serverInfoChanged) && process.stdin.isTTY !== true && values["answers-from-stdin"] !== true) {
     // "yes | mandate pin" would approve what --yes refuses to.
     fail("approvals are read from a terminal; stdin is not one. Pass --answers-from-stdin to read y/N answers from it");
   }
   const tools = Object.create(null) as Record<string, string>;
   let instructions = previous?.instructions ?? (instructionsHash(undefined) as string);
+  let serverInfo = previous?.serverInfo ?? (serverInfoHash(undefined) as string);
   let approved = 0;
   const rl = values.yes === true ? null : readline.createInterface({ input: process.stdin, terminal: false });
   const answers = rl?.[Symbol.asyncIterator]();
@@ -616,6 +631,7 @@ async function pinCommand(argv: string[]): Promise<number> {
       }
     }
     if (instructionsChanged && (await ask("approve the server instructions? [y/N] "))) instructions = seenInstructions;
+    if (serverInfoChanged && (await ask("approve the server name and version? [y/N] "))) serverInfo = seenServerInfo;
   } finally {
     rl?.close();
   }
@@ -626,6 +642,7 @@ async function pinCommand(argv: string[]): Promise<number> {
     issuedAt: formatUtcSecond(Date.now()),
     expiresAt: mandate.expiresAt,
     instructions,
+    serverInfo,
     tools,
   };
   const file = path.resolve(values.out ?? "mcp-tool-pins.json");

@@ -365,7 +365,7 @@ function sseData(block: string): string {
  * Initialize an upstream and read every page of its tool list, with no gate
  * in between: what `mandate pin` shows the operator to approve.
  */
-export async function snapshotMcpTools(upstream: McpUpstream, opts: { maxPages?: number } = {}): Promise<{ instructions: unknown; tools: unknown[] }> {
+export async function snapshotMcpTools(upstream: McpUpstream, opts: { maxPages?: number } = {}): Promise<{ instructions: unknown; serverInfo: unknown; tools: unknown[] }> {
   const session: Record<string, string> = {};
   const send = async (message: JsonRpcMessage): Promise<unknown> => {
     const raw = await upstream.fetch(upstream.targetUrl, {
@@ -395,7 +395,7 @@ export async function snapshotMcpTools(upstream: McpUpstream, opts: { maxPages?:
     if (!isObject(result) || !Array.isArray(result.tools)) throw new Error("the MCP upstream's tools/list result has no tools array");
     tools.push(...result.tools);
     if (typeof result.nextCursor !== "string" || result.nextCursor.length === 0) {
-      return { instructions: isObject(init) ? init.instructions : undefined, tools };
+      return { instructions: isObject(init) ? init.instructions : undefined, serverInfo: isObject(init) ? init.serverInfo : undefined, tools };
     }
     cursor = result.nextCursor;
   }

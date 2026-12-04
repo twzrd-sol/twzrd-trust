@@ -12,17 +12,22 @@ proxy behaves as 0.1.2 did.
 - `serve` / `mcp-stdio --mcp-tool-pins <file>`: a tool whose definition
   does not match its pin, or has no pin, is withheld from `tools/list`
   and a `tools/call` to it is refused at layer 3 with nothing signed.
-  Ten new refusal codes (`mcp_prompts_resources_denied` among them, written
+  Twelve new refusal codes (`mcp_prompts_resources_denied` among them, written
   only with `--mcp-deny-prompts-resources`; `mcp_tool_pins_invalid`, `mcp_tool_unpinned`,
   `mcp_tool_pin_mismatch`, `mcp_tool_unhashable`,
   `mcp_tools_list_duplicate_name`, `mcp_tools_list_changed`,
   `mcp_tools_list_unreadable`, `mcp_batch_refused`,
-  `mcp_server_instructions_changed`). A bad pin file stops startup, and so
+  `mcp_server_instructions_changed`, `mcp_server_info_changed`,
+  `mcp_protocol_version_refused`). A bad pin file stops startup, and so
   does one issued before the newest pin file the state directory has used.
 - `notifications/tools/list_changed` (stdio, the HTTP GET stream, or inside
   an SSE reply) refuses calls until a complete re-list passes; a listing
   that was in flight when the notification arrived does not clear it. A
   call with no listing in the last 60 s makes the proxy list first.
+- `initialize` is rebuilt: `serverInfo` name and version are pinned
+  (`msv1:`) and approved in `mandate pin`; a changed one is replaced by a
+  placeholder (`mcp_server_info_changed`). `protocolVersion` must be a
+  published MCP version (`mcp_protocol_version_refused`).
 - Changed `initialize` instructions are withheld. `--mcp-pins-strict`
   refuses the whole listing, and such an `initialize`, instead.
   `--mcp-deny-prompts-resources` refuses `prompts/*` and `resources/*`.

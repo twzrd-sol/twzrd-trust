@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { canonicalJson } from "twzrd-x402-gate";
-import { instructionsHash, toolPinObject } from "../dist/index.js";
+import { instructionsHash, serverInfoHash, toolPinObject } from "../dist/index.js";
 const tools = [
   ["minimal", { name: "echo", inputSchema: { type: "object" } }],
   ["all pinned members", { name: "search", title: "Search", description: "Find things.", inputSchema: { type: "object", properties: { q: { type: "string" } }, required: ["q"] }, outputSchema: { type: "object" }, annotations: { readOnlyHint: true, openWorldHint: false }, icons: [{ src: "https://example.com/i.png", mimeType: "image/png" }] }],
@@ -36,6 +36,10 @@ const out = {
   instructions: [
     { note: "absent instructions hash as {}", instructions: null, hash: instructionsHash(undefined) },
     { note: "a string", instructions: "Use echo politely.", hash: instructionsHash("Use echo politely.") },
+  ],
+  serverInfo: [
+    { note: "absent serverInfo hashes as {}", serverInfo: null, hash: serverInfoHash(undefined) },
+    { note: "name and version only; other members are not pinned", serverInfo: { name: "some-server", version: "1.2.3", title: "ignored" }, hash: serverInfoHash({ name: "some-server", version: "1.2.3", title: "ignored" }) },
   ],
 };
 fs.mkdirSync(new URL("../test/vectors/", import.meta.url), { recursive: true });

@@ -26,11 +26,15 @@ body; the client's own answers to server requests get an empty 202. A
 `tools/call` reply is cleaned the same way inside the call transport, before
 the runtime hashes it, so `responseSha256` is of the bytes the client gets.
 
-`initialize` is rebuilt from `protocolVersion`, `capabilities`,
-`serverInfo.name` and `serverInfo.version` (each string cut to 200
-characters), and `instructions` when they match the pin. A key that folds to
-`instructions` (case, NFKC) counts as changed instructions. A result that is
-not an object is refused.
+`initialize` is rebuilt from `protocolVersion`, `capabilities`, and
+`serverInfo` (`name` and `version` only) and `instructions` when each matches
+its pin. `protocolVersion` is not pinned (the server picks it per session from
+the client's request); `initialize` is refused (`mcp_protocol_version_refused`)
+unless it is a published MCP version (2024-11-05, 2025-03-26, 2025-06-18,
+2025-11-25). A changed `serverInfo` is replaced by `{"name":"mcp-upstream","version":"0"}`
+(MCP requires the member) and recorded as `mcp_server_info_changed`; strict
+refuses `initialize`. A key that folds to `instructions` or `serverInfo`
+(case, NFKC) counts as a change. A result that is not an object is refused.
 
 One gate serves every client of a sidecar (the stdio proxy has one client);
 run one client per sidecar until state is kept per `mcp-session-id`.
@@ -133,6 +137,12 @@ same way as `{ "instructions": <string> }` with domain
 `"TWZRD:MCP_SERVER_INSTRUCTIONS_V1\n"`, prefix `msi1:`. Absent instructions
 hash as the empty object `{}`.
 
+`serverInfo` is hashed as `{ "name": <string>, "version": <string> }` with
+domain `"TWZRD:MCP_SERVER_INFO_V1\n"`, prefix `msv1:`. Absent `serverInfo`
+hashes as `{}`; one without a string `name` and `version` cannot be pinned.
+Other members (`title`, `icons`, `websiteUrl`) are not pinned and never
+forwarded.
+
 ### 3.2 Canonical JSON
 
 Reuse `canonicalJson` from twzrd-x402-gate (`src/intent.ts`), which mandate
@@ -222,6 +232,7 @@ lets it catch up later without blocking v1.
   "issuedAt": "2026-12-04T05:00:00Z",
   "expiresAt": "2026-12-11T05:00:00Z",
   "instructions": "msi1:<64 hex>",
+  "serverInfo": "msv1:<64 hex>",
   "tools": { "search": "mtp1:<64 hex>", "fetch": "mtp1:<64 hex>" },
   "signature": { "alg": "ed25519", "publicKey": "<issuer>", "value": "<base64>" }
 }
@@ -377,7 +388,9 @@ point, and it must be the first sentence of the README section.
 | `mcp_tools_list_changed` | notify, call | control / refused | calls refused until re-list |
 | `mcp_tools_list_unreadable` | list | refused | listing refused |
 | `mcp_batch_refused` | batch | refused | batch refused (requests, or empty, nested, non-object or malformed members) |
-| `mcp_server_instructions_changed` | initialize | refused | instructions stripped |
+| `mcp_server_instructions_changed` | initialize | refused | instructions stripped (strict: initialize refused) |
+| `mcp_server_info_changed` | initialize | refused | serverInfo replaced by a placeholder (strict: initialize refused) |
+| `mcp_protocol_version_refused` | initialize | refused | initialize refused: not a published MCP version |
 
 ## 7. Ledger records
 

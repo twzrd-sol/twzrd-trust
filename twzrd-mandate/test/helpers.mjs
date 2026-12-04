@@ -21,8 +21,16 @@ export function cleanEnv() {
   }
 }
 
+const madeDirs = [];
+// Each test file runs in its own process; its temp dirs go when it exits.
+process.on("exit", () => {
+  for (const dir of madeDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
 export function tempDir(prefix = "twzrd-mandate-test-") {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  madeDirs.push(dir);
+  return dir;
 }
 
 /**

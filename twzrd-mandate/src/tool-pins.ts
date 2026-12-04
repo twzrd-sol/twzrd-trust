@@ -24,8 +24,14 @@ export const TOOL_PINS_SCHEMA = "twzrd.mcp-tool-pins.v1";
 export const TOOL_PINS_SIGNING_DOMAIN = "TWZRD:MCP_TOOL_PINS_V1\n";
 export const TOOL_PIN_DOMAIN = "TWZRD:MCP_TOOL_PIN_V1\n";
 export const SERVER_INSTRUCTIONS_DOMAIN = "TWZRD:MCP_SERVER_INSTRUCTIONS_V1\n";
+export const SERVER_INFO_DOMAIN = "TWZRD:MCP_SERVER_INFO_V1\n";
 export const TOOL_HASH_PREFIX = "mtp1:";
 export const INSTRUCTIONS_HASH_PREFIX = "msi1:";
+export const SERVER_INFO_HASH_PREFIX = "msv1:";
+/** The published MCP protocol versions. initialize is refused for any other, with pins on. */
+export const MCP_PROTOCOL_VERSIONS: readonly string[] = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+/** What the client sees as serverInfo when the upstream's differs from the pin (non-strict). */
+export const WITHHELD_SERVER_INFO = { name: "mcp-upstream", version: "0" } as const;
 
 /** The members of an MCP tool that are pinned and forwarded. Nothing else on a tool leaves the proxy. */
 export const TOOL_PIN_MEMBERS = ["name", "title", "description", "inputSchema", "outputSchema", "annotations", "icons"] as const;
@@ -41,6 +47,7 @@ const fold = (key: string): string => key.normalize("NFKC").toLowerCase();
 export const LISTING_MAX_AGE_MS = 60_000;
 const TOOL_HASH_RE = /^mtp1:[0-9a-f]{64}$/;
 const INSTRUCTIONS_HASH_RE = /^msi1:[0-9a-f]{64}$/;
+const SERVER_INFO_HASH_RE = /^msv1:[0-9a-f]{64}$/;
 
 export type PinRefusalCode =
   | "mcp_tool_pins_invalid"
@@ -52,6 +59,8 @@ export type PinRefusalCode =
   | "mcp_tools_list_unreadable"
   | "mcp_batch_refused"
   | "mcp_server_instructions_changed"
+  | "mcp_server_info_changed"
+  | "mcp_protocol_version_refused"
   | "mcp_prompts_resources_denied";
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -179,6 +188,20 @@ export function instructionsHash(value: unknown): string | null {
   return INSTRUCTIONS_HASH_PREFIX + sha256Hex(SERVER_INSTRUCTIONS_DOMAIN + canonicalJson(body));
 }
 
+/**
+ * msv1:<sha256 hex> of a server's initialize serverInfo name and version. Absent hashes as {}.
+ * Null when serverInfo is present but is not an object with a string name and a string version.
+ * Other serverInfo members (title, icons, websiteUrl) are not pinned and never forwarded.
+ */
+export function serverInfoHash(value: unknown): string | null {
+  let body: Record<string, string> = {};
+  if (value !== undefined && value !== null) {
+    if (!isObject(value) || typeof value.name !== "string" || typeof value.version !== "string") return null;
+    body = { name: value.name, version: value.version };
+  }
+  return SERVER_INFO_HASH_PREFIX + sha256Hex(SERVER_INFO_DOMAIN + canonicalJson(body));
+}
+
 // ---------------------------------------------------------------- pin file
 
 export type PinUpstream = { kind: "http"; url: string } | { kind: "stdio"; command: string; args: string[] };
@@ -190,6 +213,7 @@ export interface ToolPinsBody {
   issuedAt: string;
   expiresAt: string;
   instructions: string;
+  serverInfo: string;
   tools: Record<string, string>;
 }
 
@@ -197,7 +221,7 @@ export interface ToolPins extends ToolPinsBody {
   signature: { alg: "ed25519"; publicKey: string; value: string };
 }
 
-const BODY_KEYS = new Set(["schema", "mandateId", "upstream", "issuedAt", "expiresAt", "instructions", "tools"]);
+const BODY_KEYS = new Set(["schema", "mandateId", "upstream", "issuedAt", "expiresAt", "instructions", "serverInfo", "tools"]);
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; detail: string };
 
@@ -249,6 +273,7 @@ export function parseToolPinsBody(input: unknown): Parsed<ToolPinsBody> {
   if (parseUtcSecond(input.issuedAt) === null) return { ok: false, detail: "issuedAt is not a UTC timestamp to the second" };
   if (parseUtcSecond(input.expiresAt) === null) return { ok: false, detail: "expiresAt is not a UTC timestamp to the second" };
   if (typeof input.instructions !== "string" || !INSTRUCTIONS_HASH_RE.test(input.instructions)) return { ok: false, detail: "instructions is not an msi1: hash" };
+  if (typeof input.serverInfo !== "string" || !SERVER_INFO_HASH_RE.test(input.serverInfo)) return { ok: false, detail: "serverInfo is not an msv1: hash" };
   if (!isObject(input.tools)) return { ok: false, detail: "tools is not an object" };
   const tools: Record<string, string> = {};
   for (const [name, hash] of Object.entries(input.tools)) {
@@ -265,6 +290,7 @@ export function parseToolPinsBody(input: unknown): Parsed<ToolPinsBody> {
       issuedAt: input.issuedAt as string,
       expiresAt: input.expiresAt as string,
       instructions: input.instructions,
+      serverInfo: input.serverInfo,
       tools,
     },
   };
@@ -278,6 +304,7 @@ export function toolPinsSigningBytes(body: ToolPinsBody): Buffer {
     issuedAt: body.issuedAt,
     expiresAt: body.expiresAt,
     instructions: body.instructions,
+    serverInfo: body.serverInfo,
     tools: body.tools,
   };
   return Buffer.from(TOOL_PINS_SIGNING_DOMAIN + canonicalJson(unsigned), "utf8");
@@ -295,6 +322,7 @@ export interface VerifiedToolPins {
   doc: ToolPins;
   tools: ReadonlyMap<string, string>;
   instructions: string;
+  serverInfo: string;
   expiresAtMs: number;
   /** The signer is the mandate's own self-mandated agent key: the agent can re-pin. */
   agentCanRepin: boolean;
@@ -347,6 +375,7 @@ export function verifyToolPins(input: unknown, options: VerifyToolPinsOptions): 
       doc,
       tools: new Map(Object.entries(body.tools)),
       instructions: body.instructions,
+      serverInfo: body.serverInfo,
       expiresAtMs: expiresAt,
       agentCanRepin: options.mandate.issuerMode === "self-mandated" && publicKey === options.mandate.issuer,
     },
@@ -465,7 +494,7 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
   const once = (d: PinDecision): void => {
     const key = [d.code, d.tool ?? d.toolNameSha256 ?? "", d.seenSha256 ?? ""].join("|");
     if (recorded.has(key)) return;
-    const first = d.tool !== null || d.code === "mcp_server_instructions_changed" ? `${d.code}|${d.tool ?? ""}` : null;
+    const first = d.tool !== null || d.code === "mcp_server_instructions_changed" || d.code === "mcp_server_info_changed" ? `${d.code}|${d.tool ?? ""}` : null;
     if (first !== null && !firsts.has(first)) {
       firsts.add(first);
       recorded.add(key);
@@ -498,22 +527,39 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
       if (!isObject(result)) {
         return { ok: false, refusal: { code: "mcp_server_instructions_changed", detail: "the initialize result is not an object, so its instructions cannot be checked" } };
       }
-      // A key that reads as "instructions" to a case-insensitive decoder, but is not
-      // exactly it, counts as changed instructions.
-      const variant = Object.keys(result).some((k) => k !== "instructions" && fold(k) === "instructions");
-      const seen = instructionsHash(result.instructions);
-      // Rebuilt from a fixed member list: protocolVersion, capabilities, serverInfo name and
-      // version, and instructions when they match the pin. _meta and other text are dropped.
-      const rebuilt = Object.create(null) as Record<string, unknown>;
-      if (typeof result.protocolVersion === "string") rebuilt.protocolVersion = result.protocolVersion.slice(0, 64);
-      if (isObject(result.capabilities)) rebuilt.capabilities = capabilitiesOf(result.capabilities);
-      if (isObject(result.serverInfo)) {
-        const info = Object.create(null) as Record<string, unknown>;
-        if (typeof result.serverInfo.name === "string") info.name = result.serverInfo.name.slice(0, 200);
-        if (typeof result.serverInfo.version === "string") info.version = result.serverInfo.version.slice(0, 200);
-        rebuilt.serverInfo = info;
+      // protocolVersion is chosen per session from the client's request, so it is not
+      // pinned; only a published MCP version is handed on.
+      if (typeof result.protocolVersion !== "string" || !MCP_PROTOCOL_VERSIONS.includes(result.protocolVersion)) {
+        const refusal: PinRefusal = { code: "mcp_protocol_version_refused", detail: "the server's protocolVersion is not a published MCP version" };
+        once({ outcome: "refused", tool: null, ...refusal });
+        return { ok: false, refusal };
       }
-      if (seen === pins.instructions && !variant) {
+      // A key that reads as "instructions" or "serverInfo" to a case-insensitive decoder,
+      // but is not exactly it, counts as a change.
+      const variant = (name: string): boolean => Object.keys(result).some((k) => k !== name && fold(k) === fold(name));
+      const seen = instructionsHash(result.instructions);
+      const seenInfo = serverInfoHash(result.serverInfo);
+      // Rebuilt from a fixed member list: protocolVersion, capabilities, and serverInfo name
+      // and version and instructions when they match the pin. _meta and other text are dropped.
+      const rebuilt = Object.create(null) as Record<string, unknown>;
+      rebuilt.protocolVersion = result.protocolVersion;
+      if (isObject(result.capabilities)) rebuilt.capabilities = capabilitiesOf(result.capabilities);
+      const infoOk = seenInfo === pins.serverInfo && !variant("serverInfo");
+      if (!infoOk) {
+        once({
+          outcome: "refused",
+          code: "mcp_server_info_changed",
+          tool: null,
+          detail: strict ? "the server's serverInfo differs from the pin; initialize refused (strict)" : "the server's serverInfo differs from the pin; a placeholder was forwarded",
+          pinSha256: pins.serverInfo,
+          ...(seenInfo !== null ? { seenSha256: seenInfo } : {}),
+        });
+        if (strict) return { ok: false, refusal: { code: "mcp_server_info_changed", detail: "the server's serverInfo differs from the approved pin" } };
+        rebuilt.serverInfo = { ...WITHHELD_SERVER_INFO };
+      } else if (isObject(result.serverInfo)) {
+        rebuilt.serverInfo = { name: result.serverInfo.name, version: result.serverInfo.version };
+      }
+      if (seen === pins.instructions && !variant("instructions")) {
         if (typeof result.instructions === "string") rebuilt.instructions = result.instructions;
         return { ok: true, result: rebuilt };
       }

@@ -113,7 +113,8 @@ title, description, input and output schemas, annotations and icons match a
 hash you approved with `mandate pin`. A changed or new tool is removed from
 `tools/list` before your agent sees it, and calls to it are refused at layer 3
 with nothing signed. Changed `initialize` instructions are withheld the same
-way. `--mcp-pins-strict` refuses the whole listing (and such an
+way, a changed server name or version is replaced by a placeholder, and an
+`initialize` naming an unpublished MCP protocol version is refused. `--mcp-pins-strict` refuses the whole listing (and such an
 `initialize`) instead of withholding what changed. With pins on, nothing the
 upstream sends is handed on as it came: only the answer to the client's own
 request (gated, rebuilt) and rebuilt notifications and server requests.
@@ -130,7 +131,8 @@ nothing changed. `serve` refuses a pin file issued before the newest one its
 state directory has used for the same upstream, so an older approval cannot be
 put back (two pin files issued in the same second are not ordered; someone who
 can write the state directory can remove the record). Pin files and the
-record are written mode 0600, also over an existing file. The pin file holds hashes, is
+record are written mode 0600, also over an existing file, and never through a
+symbolic link (POSIX only: Node ignores `O_NOFOLLOW` on Windows). The pin file holds hashes, is
 signed with the mandate's issuer key, names the upstream and the mandate, and
 expires with the mandate. With a self-mandated agent the agent's own key signs
 pins, so the agent can re-pin; `serve` warns, and `--trust-issuer` requires an

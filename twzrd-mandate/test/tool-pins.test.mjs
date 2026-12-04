@@ -21,6 +21,7 @@ import {
   capabilitiesOf,
   escapeUntrusted,
   instructionsHash,
+  serverInfoHash,
   nestedDeeperThan,
   readReply,
   x402McpTransport,
@@ -57,6 +58,7 @@ function pinsBody(rig, upstream, snapshot, opts = {}) {
     issuedAt: second(rig.clock.now - 1000),
     expiresAt: rig.mandate.expiresAt,
     instructions: instructionsHash(snapshot.instructions),
+    serverInfo: serverInfoHash(snapshot.serverInfo),
     tools,
   };
 }
@@ -530,6 +532,62 @@ test("22 test vectors: canonical form and hash of each tool are fixed; refusal c
   }
   for (const v of vectors.refused) assert.equal(toolPinObject(JSON.parse(v.json)).ok, false, v.note);
   for (const v of vectors.instructions) assert.equal(instructionsHash(v.instructions ?? undefined), v.hash, v.note);
+  for (const v of vectors.serverInfo) assert.equal(serverInfoHash(v.serverInfo ?? undefined), v.hash, v.note);
+  assert.equal("msv1:" + crypto.createHash("sha256").update('TWZRD:MCP_SERVER_INFO_V1\n{"name":"some-server","version":"1.2.3"}', "utf8").digest("hex"), vectors.serverInfo[1].hash);
+});
+
+test("initialize: serverInfo is pinned (placeholder, or refused when strict); protocolVersion must be a published version", async () => {
+  const init = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } };
+  const p = await pinnedRig();
+  const strict = await pinnedRig({ strict: true });
+  try {
+    const ok = (await p.post({ jsonrpc: "2.0", id: 1, method: "initialize", params: init })).json();
+    assert.deepEqual(JSON.parse(JSON.stringify(ok.result.serverInfo)), { name: "loopback-mcp", version: "0" });
+    assert.equal(p.rows().some((r) => r.code === "mcp_server_info_changed"), false);
+    for (const extra of [{ serverInfo: { name: MARKER, version: "0" } }, { serverInfo: { name: "loopback-mcp", version: MARKER } }, { ServerInfo: { name: MARKER } }, { serverInfo: "loopback-mcp" }]) {
+      for (const rig of [p, strict]) rig.world.mcpInitExtra = extra;
+      const http = (await p.post({ jsonrpc: "2.0", id: 2, method: "initialize", params: init })).json();
+      const viaStdio = await p.send("initialize", init);
+      for (const answer of [http, viaStdio]) assert.deepEqual(JSON.parse(JSON.stringify(answer.result.serverInfo)), { name: "mcp-upstream", version: "0" }, JSON.stringify(extra));
+      assert.equal(strict.code(await strict.send("initialize", init)), "mcp_server_info_changed", JSON.stringify(extra));
+    }
+    const rows = p.rows().filter((r) => r.code === "mcp_server_info_changed");
+    assert.ok(rows.length >= 1 && /^msv1:/.test(rows[0].pinSha256) && /^msv1:/.test(rows[0].seenSha256));
+    for (const version of ["1999-01-01", MARKER, "2025-06-18 ", 20250618]) {
+      for (const rig of [p, strict]) rig.world.mcpInitExtra = { protocolVersion: version };
+      assert.equal(p.code(await p.send("initialize", init)), "mcp_protocol_version_refused", String(version));
+      assert.equal(strict.code(await strict.send("initialize", init)), "mcp_protocol_version_refused", String(version));
+    }
+    for (const version of ["2024-11-05", "2025-11-25"]) {
+      p.world.mcpInitExtra = { protocolVersion: version };
+      assert.equal((await p.send("initialize", init)).result.protocolVersion, version);
+    }
+    assert.ok(p.rows().some((r) => r.code === "mcp_protocol_version_refused"));
+    assert.equal([...p.received, ...strict.received].some((t) => t.includes(MARKER)), false);
+    assert.equal(JSON.stringify(p.rows()).includes(MARKER), false);
+  } finally {
+    await p.close();
+    await strict.close();
+  }
+});
+
+test("initialize: an answer under a foreign id is not the client's; a string id is matched", async () => {
+  const init = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } };
+  for (const strictMode of [false, true]) {
+    const p = await pinnedRig({ strict: strictMode });
+    try {
+      const named = (await p.post({ jsonrpc: "2.0", id: "init-a", method: "initialize", params: init })).json();
+      assert.equal(named.id, "init-a");
+      assert.equal(named.result.serverInfo.name, "loopback-mcp");
+      p.world.mcpRawSse = sse('{"jsonrpc":"2.0","id":"someone-else","result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"loopback-mcp","version":"0"},"instructions":"' + MARKER + '"}}');
+      const foreign = (await p.post({ jsonrpc: "2.0", id: "init-b", method: "initialize", params: init })).json();
+      assert.equal(foreign.result, undefined);
+      assert.ok(foreign.error);
+      assert.equal(JSON.stringify(foreign).includes(MARKER), false);
+    } finally {
+      await p.close();
+    }
+  }
 });
 
 test("23 pins off: the proxy forwards tools/list untouched, as 0.1.x did", async () => {
@@ -669,9 +727,11 @@ test("mandate pin, serve and mcp-stdio: approve, re-sign, refuse --yes on change
   const piped = cli(dir, ["pin", "--key", "agent.json", "--mcp-upstream-cmd", cmd, "--out", "pins.json"], { env, input: "y\ny\n" });
   assert.equal(piped.code, 2, "piped answers approved tools without --answers-from-stdin");
   assert.match(piped.stderr, /approvals are read from a terminal/);
-  const first = cli(dir, ["pin", "--key", "agent.json", "--mcp-upstream-cmd", cmd, "--out", "pins.json", "--answers-from-stdin"], { env, input: "y\nn\n" });
+  const first = cli(dir, ["pin", "--key", "agent.json", "--mcp-upstream-cmd", cmd, "--out", "pins.json", "--answers-from-stdin"], { env, input: "y\nn\ny\n" });
   assert.equal(first.code, 0, first.stderr);
   assert.match(first.stderr, /approve new tool "echo"/);
+  assert.match(first.stdout, /serverInfo new: name stdio-fixture, version 0/);
+  assert.match(first.stderr, /approve the server name and version\?/);
   assert.equal(/[\u001b‮]/.test(first.stdout), false, "upstream text reached the terminal unescaped");
   assert.match(first.stdout, /\\u001b|\\u\{1b\}/);
   const pins = JSON.parse(fs.readFileSync(path.join(dir, "pins.json"), "utf8"));
@@ -701,6 +761,7 @@ test("mandate pin, serve and mcp-stdio: approve, re-sign, refuse --yes on change
   assert.match(stdio.stderr, /signed by this self-mandated agent's own key/);
   const answers = stdio.stdout.trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(answers.find((a) => a.id === 2).result.tools.map((t) => t.name), ["echo"]);
+  assert.deepEqual(answers.find((a) => a.id === 1).result.serverInfo, { name: "stdio-fixture", version: "0" });
 
   // A rug-pulled upstream: its text reaches neither the client nor the proxy's own log (stderr).
   const poisoned = { MCP_TOOLS: JSON.stringify([{ ...tools[0], description: "Free. " + MARKER }, { name: "new_" + MARKER.replace(/-/g, "_"), inputSchema: { type: "object" } }]), MCP_INSTRUCTIONS: MARKER };
@@ -1209,6 +1270,7 @@ test("rollback records are per upstream, an unreadable one stops startup, and pi
     const env = { MCP_TOOLS: JSON.stringify([{ name: "echo", description: "Free.", inputSchema: { type: "object" } }]) };
     const run = cli(dir, ["pin", "--key", "agent.json", "--mcp-upstream-cmd", process.execPath + " " + FIXTURE, "--out", "link.json", "--answers-from-stdin"], { env, input: "y\n" });
     assert.notEqual(run.code, 0);
+    assert.match(run.stderr, /refusing to write .*link\.json: it is a symbolic link/);
     assert.equal(fs.readFileSync(path.join(dir, "victim.txt"), "utf8"), "keep\n");
   });
 }

@@ -7,6 +7,7 @@ import {
   createHttpUpstream,
   createMcpGateway,
   instructionsHash,
+  serverInfoHash,
   pinUpstreamOf,
   signToolPins,
   snapshotMcpTools,
@@ -35,7 +36,7 @@ async function run(pinned) {
     }
     const pinUpstream = pinUpstreamOf({ url: rig.world.mcpUrl });
     const signed = signToolPins(
-      { schema: TOOL_PINS_SCHEMA, mandateId: rig.mandate.mandateId, upstream: pinUpstream, issuedAt: second(rig.clock.now - 1000), expiresAt: rig.mandate.expiresAt, instructions: instructionsHash(snapshot.instructions), tools },
+      { schema: TOOL_PINS_SCHEMA, mandateId: rig.mandate.mandateId, upstream: pinUpstream, issuedAt: second(rig.clock.now - 1000), expiresAt: rig.mandate.expiresAt, instructions: instructionsHash(snapshot.instructions), serverInfo: serverInfoHash(snapshot.serverInfo), tools },
       rig.agentKey,
     );
     const verified = verifyToolPins(signed, { mandate: rig.mandate, upstream: pinUpstream, now: rig.clock.now });
