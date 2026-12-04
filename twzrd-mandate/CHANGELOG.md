@@ -1,5 +1,83 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+MCP tool pinning. Off unless `--mcp-tool-pins` is given. Without it the
+proxy forwards as 0.1.3 does, except that the `tools/call` `_meta` and id
+checks and the batch refusals below apply with pins off too.
+
+- `mandate pin` lists an MCP upstream's tools, shows what is new or
+  changed (escaped), asks for approval per tool, and writes a signed
+  `twzrd.mcp-tool-pins.v1` file of hashes. `--yes` is refused when any
+  tool is new or changed or the instructions changed.
+- `serve` / `mcp-stdio --mcp-tool-pins <file>`: a tool whose definition
+  does not match its pin, or has no pin, is withheld from `tools/list`
+  and a `tools/call` to it is refused at layer 3 with nothing signed.
+  Twelve new refusal codes (`mcp_prompts_resources_denied` among them, written
+  only with `--mcp-deny-prompts-resources`; `mcp_tool_pins_invalid`, `mcp_tool_unpinned`,
+  `mcp_tool_pin_mismatch`, `mcp_tool_unhashable`,
+  `mcp_tools_list_duplicate_name`, `mcp_tools_list_changed`,
+  `mcp_tools_list_unreadable`, `mcp_batch_refused`,
+  `mcp_server_instructions_changed`, `mcp_server_info_changed`,
+  `mcp_protocol_version_refused`). A bad pin file stops startup, and so
+  does one issued before the newest pin file the state directory has used.
+- `notifications/tools/list_changed` (stdio, the HTTP GET stream, or inside
+  an SSE reply) refuses calls until a complete re-list passes; a listing
+  that was in flight when the notification arrived does not clear it. A
+  call with no listing in the last 60 s makes the proxy list first.
+- `tools/call` refuses any `_meta` key that folds (case, NFKC, spaces) to an
+  `x402` key, not only the exact `x402/payment`, a `__proto__`,
+  `constructor` or `prototype` key anywhere in `_meta`, a `_meta` that is not
+  an object, and a call whose id
+  is not a string or number (a null id gets the refusal over stdio too). With pins on, a lone answer from the client is rebuilt
+  before it goes upstream, and the `mcp-protocol-version` header echoes only a
+  published version (pins off: a printable token of at most 64 characters).
+- `initialize` is rebuilt: `serverInfo` name and version are pinned
+  (`msv1:`) and approved in `mandate pin`; a changed one is replaced by a
+  placeholder (`mcp_server_info_changed`). `protocolVersion` must be a
+  published MCP version (`mcp_protocol_version_refused`).
+- Changed `initialize` instructions are withheld. `--mcp-pins-strict`
+  refuses the whole listing, and such an `initialize`, instead.
+  `--mcp-deny-prompts-resources` refuses `prompts/*` and `resources/*`.
+- Forwarded tools are rebuilt from their pinned members only; `_meta`,
+  unknown members, `__proto__`/`constructor`/`prototype` keys and keys
+  that collide under case folding or NFKC are never forwarded.
+- Decision lines may carry `pinSha256`, `seenSha256` and
+  `toolNameSha256`. They are optional; older ledgers still verify. A tool
+  name taken from a listing is written in the clear only when it is pinned;
+  an unpinned name is upstream text and is recorded as `toolNameSha256`.
+- With pins on, nothing the upstream sends is handed on as it came: only the
+  answer to the client's own request id (gated for tools/list and
+  initialize, rebuilt as result or error, never both) and rebuilt messages
+  that carry a method. Answers to other ids, including unsolicited answers
+  from a stdio upstream, are dropped. SSE lines may end in a lone CR, and
+  events are re-encoded, never copied. Non-2xx replies keep their status and
+  headers with the proxy's own error body. A tools/call reply is cleaned
+  before the runtime hashes it, so `responseSha256` matches what the client
+  got. With pins on, the stdio proxy forwards server notifications and
+  requests to the client (0.1.x dropped them).
+- `initialize` is forwarded rebuilt (protocolVersion, capabilities,
+  serverInfo name and version, matching instructions); a case or NFKC
+  variant of `instructions` counts as changed.
+- `mandate pin` shows each pin in full with every non-ASCII character
+  escaped, reads approvals from a terminal unless `--answers-from-stdin`,
+  and writes the pin file with mode 0600.
+- Listing refusals are capped at 256 per session and `list_changed` is
+  recorded once per stale period, so an upstream cannot flood the ledger.
+  The first refusal for each pinned tool, and the first instructions
+  change, are always recorded.
+- Empty, nested and non-object JSON-RPC batches are refused with -32600
+  and not forwarded, with pins on or off. With pins on, a batch of the
+  client's answers is not forwarded while spending is halted, and its
+  answers are rebuilt.
+- `initialize` capabilities are rebuilt from the members MCP defines;
+  `experimental` is dropped.
+- A message nested deeper than 64 levels is dropped or answered with an
+  error; a stdio server can no longer stop the proxy with one.
+- The pin rollback record is kept per upstream; an unreadable record stops
+  startup; pin files and the record are 0600 also over an existing file.
+- Test vectors in `test/vectors/mcp-tool-pins-v1.json`;
+  `npm run demo:rug-pull`.
 ## 0.1.3 (2026-12-04)
 
 Security fix. Upgrade from 0.1.2.

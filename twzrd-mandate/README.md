@@ -106,6 +106,59 @@ address, so a web page cannot drive it. The agent can reach the sidecar's
 port, so resume is gated on a token written to `control.token` (mode 0600)
 in the state directory; `mandate resume` reads it for you.
 
+## Tool pinning (MCP)
+
+With `--mcp-tool-pins <file>`, the proxy forwards only MCP tools whose name,
+title, description, input and output schemas, annotations and icons match a
+hash you approved with `mandate pin`. A changed or new tool is removed from
+`tools/list` before your agent sees it, and calls to it are refused at layer 3
+with nothing signed. Changed `initialize` instructions are withheld the same
+way, a changed server name or version is replaced by a placeholder, and an
+`initialize` naming an unpublished MCP protocol version is refused. `--mcp-pins-strict` refuses the whole listing (and such an
+`initialize`) instead of withholding what changed. With pins on, nothing the
+upstream sends is handed on as it came: only the answer to the client's own
+request (gated, rebuilt) and rebuilt notifications and server requests.
+
+```bash
+mandate pin --key ./operator.json --mcp-upstream-cmd "node ./server.mjs" --out mcp-tool-pins.json
+mandate serve --trust-issuer <operator pubkey> --mcp-upstream-cmd "node ./server.mjs" --mcp-tool-pins mcp-tool-pins.json
+```
+
+`mandate pin` shows each new or changed tool in full, with every character
+outside printable ASCII escaped, and asks you to approve it on the terminal
+(`--answers-from-stdin` reads answers from a pipe). `--yes` re-signs only when
+nothing changed. `serve` refuses a pin file issued before the newest one its
+state directory has used for the same upstream, so an older approval cannot be
+put back (two pin files issued in the same second are not ordered; someone who
+can write the state directory can remove the record). Pin files and the
+record are written mode 0600, also over an existing file, and never through a
+symbolic link (POSIX only: Node ignores `O_NOFOLLOW` on Windows). The pin file holds hashes, is
+signed with the mandate's issuer key, names the upstream and the mandate, and
+expires with the mandate. With a self-mandated agent the agent's own key signs
+pins, so the agent can re-pin; `serve` warns, and `--trust-issuer` requires an
+operator key instead. Refusals are recorded on the decision ledger with the
+pinned and seen hashes (`pinSha256`, `seenSha256`), never the upstream's text.
+
+This checks what a tool says, not what it does: a server can keep the same
+description and change its behavior. Prompts, resources, tool results and the
+content of server requests (`sampling/createMessage`, `elicitation/create`)
+are not pinned: with pins on, such a request still reaches your client with
+its params as the server sent them, so a server can put text in front of your
+client's model or user that way. Refuse those in the client if it should not
+answer them. One sidecar keeps one pin state, so run one MCP client per
+sidecar. Server notifications are forwarded rebuilt but their `params` are not
+pinned; a later `tools/list` page that cannot be read leaves the last
+complete listing in force; the GET stream is not resumed after it drops
+(`Last-Event-ID` and keep-alive comments are not carried). A stdio pin names
+the command line, not the program behind it. The stdio
+upstream's stderr goes to the proxy's stderr as it comes.
+`--mcp-deny-prompts-resources` refuses `prompts/*` and `resources/*` outright. Pinning applies to MCP traffic through the mandate
+proxy only. It does not limit spending in Claude Code, Cursor, Codex or any
+other client, and agent-killswitch, which the sidecar uses for `/v1`, speaks
+OpenAI chat completions only. The format is in
+[docs/MCP-TOOL-PINS-SPEC.md](docs/MCP-TOOL-PINS-SPEC.md); `npm run
+demo:rug-pull` shows it on loopback.
+
 ## Paying
 
 The sidecar never holds a key. Payment is a module you supply:
@@ -154,6 +207,13 @@ the same thing again on purpose, send a new `Idempotency-Key` (over MCP,
 where a retry has a new JSON-RPC id, the key is the tool name and arguments,
 and `params._meta["twzrd/idempotency-key"]` names a new purchase). `serve --dedupe-window <seconds>`
 changes the window; `--dedupe-window off` turns the check off.
+
+The sidecar is the only payer. A `tools/call` whose `params._meta` has a key
+starting with `x402` in any case or NFKC form (`x402/payment`, `X402/Payment`,
+`x402Version`), or a `__proto__`, `constructor` or `prototype` key at any
+depth, is refused with nothing forwarded; so is a `_meta` that is not a JSON
+object. A vendor `_meta` field named `constructor` or `prototype` is refused
+too. The `x402` check looks at top-level `_meta` keys only.
 
 ## After a payment
 

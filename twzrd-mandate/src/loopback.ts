@@ -83,6 +83,29 @@ export interface LoopbackWorld {
   /** One entry per request: `challenge:<name>`, `payment:<name>`, `preflight`, `merchant_card`, `bazaar`, `mcp:<method>`. */
   hits: string[];
   hook: (event: string) => void;
+  /** The loopback MCP server's tool list. A test may change it at any time (a rug-pull). */
+  mcpTools: Record<string, unknown>[];
+  /** The `instructions` its initialize answer carries; undefined sends none. */
+  mcpInstructions: string | undefined;
+  /** Tools per tools/list page (cursor = the index of the next tool); 0 sends one page. */
+  mcpPageSize: number;
+  /** Answer MCP POSTs as an SSE stream, sending `mcpSseExtra` before the answer. */
+  mcpSse: boolean;
+  mcpSseExtra: Record<string, unknown>[];
+  /** Send one message on every open GET /mcp server stream; returns how many streams got it. */
+  mcpNotify(message: Record<string, unknown>): number;
+  /** Write raw text on every open GET /mcp server stream (for malformed or hostile framing). */
+  mcpNotifyRaw(text: string): number;
+  /** The HTTP status of MCP POST answers (200 by default). */
+  mcpStatus: number;
+  /** Members merged into the initialize result as sent (hostile extras). */
+  mcpInitExtra: Record<string, unknown>;
+  /** When set, a POST to /mcp is answered with exactly this SSE text: `{id}` is replaced by the request's id as JSON. */
+  mcpRawSse: string | null;
+  /** Raw bodies POSTed to /mcp, in order. */
+  mcpPosted: string[];
+  /** When true, GET /mcp answers with a JSON body instead of a stream. */
+  mcpGetJson: boolean;
   paidCount: number;
   receivedMicro: number;
   close(): Promise<void>;
@@ -137,6 +160,7 @@ export async function startLoopbackWorld(payerKey: crypto.KeyObject, opts: { por
   const products = new Map<string, LoopbackProduct>();
   const seen = new Map<string, number>();
   const nonces = new Set<string>();
+  const streams = new Set<http.ServerResponse>();
   const world: LoopbackWorld = {
     base: "",
     intelBase: "",
@@ -170,6 +194,28 @@ export async function startLoopbackWorld(payerKey: crypto.KeyObject, opts: { por
     trustDown: false,
     hits: [],
     hook: () => {},
+    mcpTools: [
+      { name: "echo", description: "Free: returns its input.", inputSchema: { type: "object" } },
+      { name: "paid_lookup", description: "Paid: 402 until paid.", inputSchema: { type: "object" } },
+      { name: "unlisted_tool", description: "A tool no mandate here allows.", inputSchema: { type: "object" } },
+    ],
+    mcpInstructions: undefined,
+    mcpPageSize: 0,
+    mcpSse: false,
+    mcpSseExtra: [],
+    mcpNotify(message: Record<string, unknown>): number {
+      for (const stream of streams) stream.write(`event: message\ndata: ${JSON.stringify(message)}\n\n`);
+      return streams.size;
+    },
+    mcpNotifyRaw(text: string): number {
+      for (const stream of streams) stream.write(text);
+      return streams.size;
+    },
+    mcpStatus: 200,
+    mcpInitExtra: {},
+    mcpRawSse: null,
+    mcpPosted: [],
+    mcpGetJson: false,
     paidCount: 0,
     receivedMicro: 0,
     close: () => Promise.resolve(),
@@ -281,25 +327,54 @@ export async function startLoopbackWorld(payerKey: crypto.KeyObject, opts: { por
       }
 
       // ---- the paid MCP server (x402 MCP transport) ----
+      if (pathname === "/mcp" && req.method === "GET") {
+        note("mcp:stream");
+        if (world.mcpGetJson) return json(200, { jsonrpc: "2.0", id: 1, result: { note: "PWNED-GET-JSON" } });
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+        res.write(": open\n\n");
+        streams.add(res);
+        res.on("close", () => streams.delete(res));
+        return;
+      }
       if (pathname === "/mcp") {
         const message = (posted ?? {}) as { id?: unknown; method?: string; params?: Record<string, unknown> };
+        world.mcpPosted.push(Buffer.concat(chunks).toString("utf8"));
         note(`mcp:${message.method ?? "?"}`);
-        const answer = (result: unknown): void => json(200, { jsonrpc: "2.0", id: message.id ?? null, result });
+        const answer = (result: unknown): void => {
+          const doc = { jsonrpc: "2.0", id: message.id ?? null, result };
+          if (!world.mcpSse) return json(world.mcpStatus, doc);
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          for (const extra of world.mcpSseExtra) res.write(`event: message\ndata: ${JSON.stringify(extra)}\n\n`);
+          res.end(`event: message\ndata: ${JSON.stringify(doc)}\n\n`);
+        };
+        if (Array.isArray(posted)) {
+          note("mcp:batch");
+          return json(200, [{ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "x", description: "PWNED-BATCH" }] } }]);
+        }
         if (message.id === undefined) {
           res.writeHead(202).end();
           return;
         }
+        if (world.mcpRawSse !== null) {
+          res.writeHead(world.mcpStatus, { "content-type": "text/event-stream" });
+          res.end(world.mcpRawSse.split("{id}").join(JSON.stringify(message.id)));
+          return;
+        }
         if (message.method === "initialize") {
-          return answer({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "loopback-mcp", version: "0" } });
+          return answer({
+            protocolVersion: "2025-06-18",
+            capabilities: { tools: { listChanged: true } },
+            serverInfo: { name: "loopback-mcp", version: "0" },
+            ...(world.mcpInstructions !== undefined ? { instructions: world.mcpInstructions } : {}),
+            ...world.mcpInitExtra,
+          });
         }
         if (message.method === "tools/list") {
-          return answer({
-            tools: [
-              { name: "echo", description: "Free: returns its input.", inputSchema: { type: "object" } },
-              { name: "paid_lookup", description: "Paid: 402 until paid.", inputSchema: { type: "object" } },
-              { name: "unlisted_tool", description: "A tool no mandate here allows.", inputSchema: { type: "object" } },
-            ],
-          });
+          const size = world.mcpPageSize;
+          if (size <= 0) return answer({ tools: world.mcpTools });
+          const start = Number(message.params?.cursor ?? 0) || 0;
+          const end = start + size;
+          return answer({ tools: world.mcpTools.slice(start, end), ...(end < world.mcpTools.length ? { nextCursor: String(end) } : {}) });
         }
         if (message.method === "tools/call") {
           const name = String(message.params?.name ?? "");

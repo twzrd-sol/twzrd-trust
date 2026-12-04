@@ -8,9 +8,11 @@
  *   mandate verify [mandate.json]
  *   mandate serve                                    the sidecar on 127.0.0.1:4029
  *   mandate mcp-stdio                                the MCP proxy over stdio
+ *   mandate pin --key ./operator.json --mcp-upstream-cmd "..."   approve MCP tool definitions
  *   mandate status | kill | resume | ledger
  *   mandate verify-breakers
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,9 +21,25 @@ import { formatBreakerReport, verifyBreakers } from "./breakers.js";
 import { type MandateKey, loadKeyFile, loadOrCreateKeyFile } from "./keys.js";
 import { verifyDecisionLedger } from "./ledger.js";
 import { type IssueMandateInput, issueMandate, loadMandateFile, mandateStateDir, writeMandateFile } from "./mandate.js";
-import { type McpGateway, createHttpUpstream, createMcpGateway, createStdioUpstream, runMcpStdio } from "./mcp-proxy.js";
+import readline from "node:readline";
+import { canonicalJson } from "twzrd-x402-gate";
+import { type McpGateway, type McpUpstream, createHttpUpstream, createMcpGateway, createStdioUpstream, runMcpStdio, snapshotMcpTools } from "./mcp-proxy.js";
+import {
+  type PinUpstream,
+  type ToolPinsBody,
+  TOOL_PINS_SCHEMA,
+  escapeUntrusted,
+  instructionsHash,
+  serverInfoHash,
+  loadToolPinsFile,
+  PIN_TOOL_NAME_RE,
+  pinUpstreamOf,
+  signToolPins,
+  toolPinObject,
+  verifyToolPins,
+} from "./tool-pins.js";
 import { type MandateRuntime, STATE_FILES, type WrapPay, createMandateRuntime } from "./runtime.js";
-import { type IssuerMode, MANDATE_CHAINS, type MandateChain, MAX_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, usdToMicro, microToUsd } from "./schema.js";
+import { type IssuerMode, MANDATE_CHAINS, type MandateChain, MAX_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, formatUtcSecond, parseUtcSecond, usdToMicro, microToUsd } from "./schema.js";
 import { CONTROL_TOKEN_FILE, DEFAULT_HOST, DEFAULT_PORT, INFERENCE_TOOL, type InferenceMeter, startInferenceMeter, startSidecar } from "./server.js";
 import { VERSION } from "./version.js";
 
@@ -85,6 +103,11 @@ Run
       --mcp-upstream <url>           the MCP server behind /mcp (Streamable HTTP)
       --mcp-upstream-cmd "<cmd>"     or a stdio MCP server to start and wrap
       --mcp-header "Name: value"     a header for the MCP upstream (repeatable)
+      --mcp-tool-pins <file>         forward only MCP tools whose definitions match this pin file
+                                     (from "mandate pin"); changed or new tools are withheld
+      --mcp-pins-strict              with pins: refuse a whole tool listing (and an initialize whose
+                                     instructions changed) instead of withholding what drifted
+      --mcp-deny-prompts-resources   with pins: refuse prompts/* and resources/*, which pins do not cover
       --upstream <base-url>          the OpenAI-compatible API behind /v1 (metered by agent-killswitch)
       --upstream-key-env <NAME>      the variable holding its API key (default OPENAI_API_KEY)
       --free-models a,b              models that cost nothing (a local model server)
@@ -95,6 +118,16 @@ Run
       A stdio MCP server that bridges to a running sidecar's /mcp.
   mandate mcp-stdio [serve flags]
       Or the proxy itself over stdio, with no sidecar.
+
+Approve MCP tools
+  mandate pin --key <issuer key> (--mcp-upstream <url> | --mcp-upstream-cmd "<cmd>") [--mandate mandate.json]
+      Lists the upstream's tools, shows what is new or changed (escaped), asks you to approve
+      each one, and writes a pin file signed with the mandate's issuer key, for serve --mcp-tool-pins.
+      --pins <file>                  the current pin file, to compare against
+      --out <file>                   default ./mcp-tool-pins.json
+      --yes                          re-sign without asking; refused when anything is new or changed
+      --answers-from-stdin           read y/N answers from a pipe (by default approvals need a terminal)
+      --trust-issuer <pubkey>        when set, only these keys may sign pins (serve checks the same)
 
 Operate
   mandate status | ledger [--limit 20] [--verify] | kill [--reason "..."] | resume
@@ -271,6 +304,9 @@ const RUNTIME_OPTIONS = {
   "mcp-upstream": { type: "string" },
   "mcp-upstream-cmd": { type: "string" },
   "mcp-header": { type: "string", multiple: true },
+  "mcp-tool-pins": { type: "string" },
+  "mcp-pins-strict": { type: "boolean" },
+  "mcp-deny-prompts-resources": { type: "boolean" },
 } as const;
 
 interface RuntimeFlags {
@@ -286,6 +322,9 @@ interface RuntimeFlags {
   "mcp-upstream"?: string;
   "mcp-upstream-cmd"?: string;
   "mcp-header"?: string[];
+  "mcp-tool-pins"?: string;
+  "mcp-pins-strict"?: boolean;
+  "mcp-deny-prompts-resources"?: boolean;
 }
 
 function trustedIssuers(flags: { "trust-issuer"?: string[] }): string[] {
@@ -355,23 +394,261 @@ function splitCommand(text: string): string[] {
   return parts.map((p) => (/^(".*"|'.*')$/.test(p) ? p.slice(1, -1) : p));
 }
 
-function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGateway | undefined {
+interface UpstreamFlags {
+  "mcp-upstream"?: string;
+  "mcp-upstream-cmd"?: string;
+  "mcp-header"?: string[];
+}
+
+/** The upstream the flags name, as the pin file names it, and a way to start it. Nothing is started here. */
+function mcpUpstreamOf(flags: UpstreamFlags): { pinUpstream: PinUpstream; open: () => McpUpstream } | undefined {
   if (flags["mcp-upstream"] !== undefined && flags["mcp-upstream-cmd"] !== undefined) fail("give --mcp-upstream or --mcp-upstream-cmd, not both");
   if (flags["mcp-upstream"] !== undefined) {
+    const url = flags["mcp-upstream"];
     const headers: Record<string, string> = {};
     for (const line of flags["mcp-header"] ?? []) {
       const at = line.indexOf(":");
       if (at <= 0) fail(`--mcp-header takes "Name: value", not "${line}"`);
       headers[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim();
     }
-    return createMcpGateway(runtime, createHttpUpstream(flags["mcp-upstream"], { headers }));
+    let pinUpstream: PinUpstream;
+    try {
+      pinUpstream = pinUpstreamOf({ url });
+    } catch {
+      fail("--mcp-upstream is not a URL");
+    }
+    return { pinUpstream, open: () => createHttpUpstream(url, { headers }) };
   }
   if (flags["mcp-upstream-cmd"] !== undefined) {
     const [command, ...args] = splitCommand(flags["mcp-upstream-cmd"]);
     if (!command) fail("--mcp-upstream-cmd is empty");
-    return createMcpGateway(runtime, createStdioUpstream(command, args));
+    return { pinUpstream: pinUpstreamOf({ command, args }), open: () => createStdioUpstream(command, args) };
   }
   return undefined;
+}
+
+function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGateway | undefined {
+  const named = mcpUpstreamOf(flags);
+  const pinsFile = flags["mcp-tool-pins"];
+  if (pinsFile === undefined && (flags["mcp-pins-strict"] === true || flags["mcp-deny-prompts-resources"] === true)) {
+    fail("--mcp-pins-strict and --mcp-deny-prompts-resources need --mcp-tool-pins <file>");
+  }
+  if (named === undefined) {
+    if (pinsFile !== undefined) fail("--mcp-tool-pins needs --mcp-upstream <url> or --mcp-upstream-cmd \"<cmd>\"");
+    return undefined;
+  }
+  if (pinsFile === undefined) {
+    if (runtime !== null) process.stderr.write('note: MCP tool definitions are not pinned (approve them with "mandate pin" and pass --mcp-tool-pins)\n');
+    return createMcpGateway(runtime, named.open());
+  }
+  if (runtime === null) fail("--mcp-tool-pins needs a mandate");
+  const loaded = loadToolPinsFile(pinsFile, { mandate: runtime.mandate, upstream: named.pinUpstream, trustedIssuers: trustedIssuers(flags) });
+  if (!loaded.ok) fail(`refusing to start: ${loaded.code}: ${loaded.detail}`);
+  refuseRolledBackPins(runtime.stateDir, loaded.pins.doc.upstream, loaded.pins.doc.issuedAt);
+  if (loaded.pins.agentCanRepin) {
+    process.stderr.write(
+      "warning: the MCP tool pins are signed by this self-mandated agent's own key, so the agent can re-pin a changed tool; pass --trust-issuer to require an operator key\n",
+    );
+  }
+  const strict = flags["mcp-pins-strict"] === true;
+  process.stderr.write(`MCP tool pins: ${loaded.pins.tools.size} tools pinned until ${loaded.pins.doc.expiresAt}${strict ? ", strict" : ""}\n`);
+  return createMcpGateway(runtime, named.open(), {
+    pins: { pins: loaded.pins, strict, denyPromptsResources: flags["mcp-deny-prompts-resources"] === true },
+  });
+}
+
+/**
+ * Refuse a pin file older than the newest one this state directory has
+ * started with for the same upstream: putting back an older signed file must
+ * not restore a tool approval that a re-pin withdrew. One record per pinned
+ * upstream, so pins for a second upstream do not collide. Two pin files issued
+ * in the same second are not ordered against each other. Someone who can also
+ * write the state directory can remove the record; this guards the pin file
+ * path only.
+ */
+function refuseRolledBackPins(stateDir: string, upstream: unknown, issuedAt: string): void {
+  const key = crypto.createHash("sha256").update(canonicalJson(upstream), "utf8").digest("hex").slice(0, 32);
+  const marker = path.join(stateDir, `mcp-tool-pins.${key}.newest`);
+  const issuedMs = parseUtcSecond(issuedAt);
+  if (issuedMs === null) fail(`refusing to start: mcp_tool_pins_invalid: issuedAt ${issuedAt} is not a UTC second`);
+  let text: string | null = null;
+  try {
+    text = fs.readFileSync(marker, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") fail(`refusing to start: mcp_tool_pins_invalid: the pin rollback record ${marker} cannot be read`);
+  }
+  const newest = text === null ? null : parseUtcSecond(text.trim());
+  if (text !== null && newest === null) fail(`refusing to start: mcp_tool_pins_invalid: the pin rollback record ${marker} is not a UTC second; remove it only if you know why it changed`);
+  if (newest !== null && issuedMs < newest) {
+    fail(`refusing to start: mcp_tool_pins_invalid: this pin file was issued at ${issuedAt}, before one this state directory already used (${formatUtcSecond(newest)}); an older pin file cannot be put back`);
+  }
+  if (newest === null || issuedMs > newest) writePrivate(marker, `${issuedAt}\n`);
+}
+
+/**
+ * Write a file readable by its owner only, also when it already existed with
+ * wider permissions: never through a symlink, and narrowed before any byte of
+ * the content is written.
+ */
+function writePrivate(file: string, content: string): void {
+  // O_NOFOLLOW refuses a symlink at the last path component (POSIX; Node ignores it on Windows).
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, 0o600);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ELOOP") fail(`refusing to write ${file}: it is a symbolic link`);
+    throw e;
+  }
+  try {
+    fs.fchmodSync(fd, 0o600);
+    fs.writeSync(fd, content);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * `mandate pin`: list the upstream's tools, show what changed, ask, sign.
+ * Upstream text is printed escaped and is never written anywhere but the
+ * terminal: the pin file holds hashes only.
+ */
+async function pinCommand(argv: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      mandate: { type: "string" },
+      key: { type: "string" },
+      "trust-issuer": { type: "string", multiple: true },
+      "mcp-upstream": { type: "string" },
+      "mcp-upstream-cmd": { type: "string" },
+      "mcp-header": { type: "string", multiple: true },
+      pins: { type: "string" },
+      out: { type: "string" },
+      yes: { type: "boolean" },
+      "answers-from-stdin": { type: "boolean" },
+    },
+    strict: true,
+  });
+  if (values.key === undefined) fail("--key <issuer key file> is required: pins are signed with the mandate's issuer key");
+  const key = loadKeyFile(values.key);
+  const trusted = trustedIssuers(values);
+  const loaded = loadMandateFile(values.mandate ?? "mandate.json", { trustedIssuers: [...trusted, key.publicKey], allowSelfMandate: true, heldAgentKey: key.publicKey });
+  if (!loaded.ok) fail(`${loaded.code}: ${loaded.detail}`);
+  const mandate = loaded.mandate;
+  if (trusted.length > 0 ? !trusted.includes(key.publicKey) : key.publicKey !== mandate.issuer) {
+    fail(trusted.length > 0 ? "--key is not one of the --trust-issuer keys" : "--key is not the mandate's issuer; serve would refuse pins it signed");
+  }
+  const named = mcpUpstreamOf(values) ?? fail('mandate pin needs --mcp-upstream <url> or --mcp-upstream-cmd "<cmd>"');
+  let previous: { tools: Map<string, string>; instructions: string; serverInfo: string } | null = null;
+  if (values.pins !== undefined) {
+    let doc: unknown;
+    try {
+      doc = JSON.parse(fs.readFileSync(values.pins, "utf8"));
+    } catch {
+      fail(`--pins ${values.pins} cannot be read as JSON`);
+    }
+    // Checked as of its own issuedAt: an expired pin file is still a fair baseline, a forged or foreign one is not.
+    const issued = parseUtcSecond((doc as { issuedAt?: unknown }).issuedAt) ?? Date.now();
+    const verified = verifyToolPins(doc, { mandate, upstream: named.pinUpstream, trustedIssuers: trusted, now: issued });
+    if (!verified.ok) fail(`--pins ${values.pins}: ${verified.detail}`);
+    previous = { tools: new Map(verified.pins.tools), instructions: verified.pins.instructions, serverInfo: verified.pins.serverInfo };
+  }
+  const upstream = named.open();
+  let snapshot: { instructions: unknown; serverInfo: unknown; tools: unknown[] };
+  try {
+    snapshot = await snapshotMcpTools(upstream);
+  } finally {
+    upstream.close();
+  }
+  const out = (line: string): void => void process.stdout.write(`${line}\n`);
+  type Row = { name: string; hash: string; pin: Record<string, unknown>; status: "new" | "changed" | "unchanged" };
+  const rows: Row[] = [];
+  const seenNames = new Set<string>();
+  for (const tool of snapshot.tools) {
+    const p = toolPinObject(tool);
+    const shown = p.name === null ? "(no name)" : escapeUntrusted(p.name, 120);
+    if (p.name !== null && seenNames.has(p.name)) fail(`the upstream lists two tools named "${shown}"; nothing was pinned`);
+    if (p.name !== null) seenNames.add(p.name);
+    if (!p.ok) {
+      out(`  cannot pin  ${shown}: ${p.reason}`);
+      continue;
+    }
+    if (!PIN_TOOL_NAME_RE.test(p.name)) {
+      out(`  cannot pin  ${shown}: the name is not printable ASCII of 1 to 196 characters, so no allow-list can name it`);
+      continue;
+    }
+    const before = previous?.tools.get(p.name);
+    rows.push({ name: p.name, hash: p.hash, pin: p.pin, status: before === undefined ? "new" : before === p.hash ? "unchanged" : "changed" });
+  }
+  const gone = previous ? [...previous.tools.keys()].filter((n) => !rows.some((r) => r.name === n)) : [];
+  const seenInstructions = instructionsHash(snapshot.instructions) ?? fail("the upstream's instructions are not a string; nothing was pinned");
+  const instructionsChanged = previous === null ? typeof snapshot.instructions === "string" : previous.instructions !== seenInstructions;
+  const seenServerInfo = serverInfoHash(snapshot.serverInfo) ?? fail("the upstream's serverInfo has no string name and version; nothing was pinned");
+  const serverInfoChanged = previous === null ? snapshot.serverInfo !== undefined && snapshot.serverInfo !== null : previous.serverInfo !== seenServerInfo;
+  for (const row of rows) {
+    out(`  ${row.status.padEnd(9)}  ${row.name}  ${row.hash.slice(0, 21)}...`);
+    if (row.status !== "unchanged") {
+      if (row.status === "changed") out(`             was ${(previous?.tools.get(row.name) ?? "").slice(0, 21)}...`);
+      // Shown whole: the hash being approved covers every character, so every character is shown.
+      out(`             ${escapeUntrusted(canonicalJson(row.pin), Number.POSITIVE_INFINITY)}`);
+    }
+  }
+  for (const name of gone) out(`  gone       ${name}  (no longer listed; its pin is dropped)`);
+  if (instructionsChanged) {
+    out(`  instructions ${previous === null ? "new" : "changed"}: ${typeof snapshot.instructions === "string" ? escapeUntrusted(snapshot.instructions, Number.POSITIVE_INFINITY) : "(none)"}`);
+  }
+  if (serverInfoChanged) {
+    const info = snapshot.serverInfo as { name: string; version: string };
+    out(`  serverInfo ${previous === null ? "new" : "changed"}: name ${escapeUntrusted(info.name, Number.POSITIVE_INFINITY)}, version ${escapeUntrusted(info.version, Number.POSITIVE_INFINITY)}`);
+  }
+  const pending = rows.filter((r) => r.status !== "unchanged");
+  if (values.yes === true && (pending.length > 0 || instructionsChanged || serverInfoChanged)) {
+    fail(`refusing --yes: ${pending.length} tool(s) are new or changed${instructionsChanged ? " and the instructions changed" : ""}${serverInfoChanged ? " and the serverInfo changed" : ""}; run without --yes and approve each one`);
+  }
+  if (values.yes !== true && (pending.length > 0 || instructionsChanged || serverInfoChanged) && process.stdin.isTTY !== true && values["answers-from-stdin"] !== true) {
+    // "yes | mandate pin" would approve what --yes refuses to.
+    fail("approvals are read from a terminal; stdin is not one. Pass --answers-from-stdin to read y/N answers from it");
+  }
+  const tools = Object.create(null) as Record<string, string>;
+  let instructions = previous?.instructions ?? (instructionsHash(undefined) as string);
+  let serverInfo = previous?.serverInfo ?? (serverInfoHash(undefined) as string);
+  let approved = 0;
+  const rl = values.yes === true ? null : readline.createInterface({ input: process.stdin, terminal: false });
+  const answers = rl?.[Symbol.asyncIterator]();
+  const ask = async (question: string): Promise<boolean> => {
+    process.stderr.write(question);
+    const next = answers ? await answers.next() : { done: true as const, value: undefined };
+    return next.done !== true && /^y(es)?$/i.test(String(next.value).trim());
+  };
+  try {
+    for (const row of [...rows].sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))) {
+      if (row.status === "unchanged" || (await ask(`approve ${row.status} tool "${row.name}"? [y/N] `))) {
+        tools[row.name] = row.hash;
+        if (row.status !== "unchanged") approved += 1;
+      } else if (row.status === "changed") {
+        // Declined: the old pin stays, so the changed tool stays withheld.
+        tools[row.name] = previous?.tools.get(row.name) as string;
+      }
+    }
+    if (instructionsChanged && (await ask("approve the server instructions? [y/N] "))) instructions = seenInstructions;
+    if (serverInfoChanged && (await ask("approve the server name and version? [y/N] "))) serverInfo = seenServerInfo;
+  } finally {
+    rl?.close();
+  }
+  const body: ToolPinsBody = {
+    schema: TOOL_PINS_SCHEMA,
+    mandateId: mandate.mandateId,
+    upstream: named.pinUpstream,
+    issuedAt: formatUtcSecond(Date.now()),
+    expiresAt: mandate.expiresAt,
+    instructions,
+    serverInfo,
+    tools,
+  };
+  const file = path.resolve(values.out ?? "mcp-tool-pins.json");
+  writePrivate(file, `${JSON.stringify(signToolPins(body, key), null, 2)}\n`);
+  out(`wrote ${file}: ${Object.keys(tools).length} tools pinned (${approved} newly approved, ${pending.length - approved} declined, ${gone.length} gone), expires ${body.expiresAt}`);
+  return 0;
 }
 
 async function serve(argv: string[]): Promise<number> {
@@ -620,6 +897,8 @@ async function main(argv: string[]): Promise<number> {
       return serve(rest);
     case "mcp-stdio":
       return mcpStdio(rest);
+    case "pin":
+      return pinCommand(rest);
     case "status":
     case "kill":
     case "resume":
