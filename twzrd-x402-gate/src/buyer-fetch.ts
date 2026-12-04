@@ -426,7 +426,10 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
       if (!approval.approved && firstBuyerCfg && approval.reason.startsWith("twzrd_unevaluated_subject_")) {
         approval = await twzrdApprovePayment(request, firstBuyerCfg);
         // The second read must still be the never-evaluated seller the first one refused.
-        if (approval.approved && approval.unevaluated !== true) return refuse(attempt, "twzrd_wash_unknown");
+        if (approval.approved && approval.unevaluated !== true) {
+          return refuse(attempt, "twzrd_wash_unknown", undefined,
+            { detail: "intel evaluated the seller between the strict read and the first-buyer read" });
+        }
       }
       const intel = intelCodes(approval.card);
       if (!approval.approved) {

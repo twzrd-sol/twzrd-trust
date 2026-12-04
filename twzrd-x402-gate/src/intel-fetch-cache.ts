@@ -15,11 +15,12 @@
  * - Merchant-card cache. A card that answered 2xx with a JSON object is reused
  *   for `cardTtlMs`, counted from when its request was sent on both the
  *   monotonic and the wall clock, whichever runs out first; at most
- *   `maxCards` entries, oldest dropped first. A slow answer to an older
- *   request never replaces a newer card; if the two differ, the card is
- *   dropped and the next read asks intel again. Nothing
- *   else is kept: no 4xx, 5xx or 429, no unreadable body, no thrown fetch, and
- *   never a preflight, so every payment still gets its own intel decision.
+ *   `maxCards` entries, oldest dropped first. Only the answer to the newest
+ *   request for a card is kept: when a 2xx JSON answer to an older request
+ *   arrives late, whatever is kept for that card is dropped and the next read
+ *   asks intel again. Nothing else is kept: no 4xx, 5xx or 429, no unreadable
+ *   body, no thrown fetch, and never a preflight, so every payment still gets
+ *   its own intel decision.
  *
  * Nothing here decides anything. A shared or cached answer reaches the same
  * code that reads a fresh one, so outages still refuse (fail-closed) exactly
@@ -79,20 +80,17 @@ function rebuild(answer: Answer): Response {
   });
 }
 
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException("This operation was aborted", "AbortError");
 }
 
-function isJsonObject(body: Uint8Array): boolean {
+/** A 2xx answer whose body is a JSON object (not an array) small enough to keep. */
+function keepable(answer: Answer): boolean {
+  if (answer.status < 200 || answer.status > 299 || answer.body === null) return false;
+  if (answer.body.byteLength > MAX_CACHED_CARD_BYTES) return false;
   try {
-    const value: unknown = JSON.parse(new TextDecoder().decode(body));
-    return value !== null && typeof value === "object";
+    const value: unknown = JSON.parse(new TextDecoder().decode(answer.body));
+    return value !== null && typeof value === "object" && !Array.isArray(value);
   } catch {
     return false;
   }
@@ -125,19 +123,20 @@ export function createIntelFetchCache(base: typeof fetch, options: IntelFetchCac
     if (flights.get(flight.key) === flight) flights.delete(flight.key);
   }
 
-  function remember(key: string, answer: Answer, sentAt: number, sentWall: number): void {
-    if (!(ttl > 0) || answer.status < 200 || answer.status > 299 || answer.body === null) return;
-    if (answer.body.byteLength > MAX_CACHED_CARD_BYTES || !isJsonObject(answer.body)) return;
-    // A slow answer to an older request never replaces a newer card. If the two
-    // differ, intel said two things about one seller: keep neither, so the next
-    // read asks again.
-    const kept = cards.get(key);
-    if (kept && kept.sentAt > sentAt) {
-      if (kept.answer.body === null || !sameBytes(kept.answer.body, answer.body)) cards.delete(key);
-      return;
-    }
-    cards.delete(key);
-    cards.set(key, { sentAt, sentWall, answer });
+  /**
+   * Keeps a card only from the answer to the newest request for it. A late 2xx
+   * JSON answer to an older request (one a newer request replaced, or one whose
+   * callers all left) drops what is kept instead: intel may have said something
+   * else in between, so the next read asks again. A 4xx, 5xx, 429 or unreadable
+   * answer says nothing about the seller and changes nothing kept.
+   */
+  function settle(flight: Flight, card: boolean, answer: Answer): void {
+    const newest = flights.get(flight.key) === flight;
+    forget(flight);
+    if (!card || !keepable(answer)) return;
+    cards.delete(flight.key);
+    if (!newest || !(ttl > 0)) return;
+    cards.set(flight.key, { sentAt: flight.startedAt, sentWall: flight.startedWall, answer });
     while (cards.size > maxCards) {
       const oldest = cards.keys().next();
       if (oldest.done) break;
@@ -161,8 +160,7 @@ export function createIntelFetchCache(base: typeof fetch, options: IntelFetchCac
     promise.then(
       (answer) => {
         flight.settled = true;
-        forget(flight);
-        if (card) remember(key, answer, startedAt, startedWall);
+        settle(flight, card, answer);
       },
       () => {
         flight.settled = true;

@@ -1806,9 +1806,10 @@ a merchant card that answered 2xx with a JSON object is reused for the same
 seller for `merchantCardCacheMs` (default 30000 ms, `0` keeps none, at most
 300000; at most 256 cards per instance). A card's age runs from when it was
 requested, on both the monotonic and the wall clock, and it is read again once
-either clock says it is too old. When a slow answer to an earlier request
-disagrees with a newer card, neither is kept. The preflight is never reused, so
-every payment still gets its own decision, and an intel outage still refuses.
+either clock says it is too old. Only the answer to the newest request for a
+card is kept: when an answer to an earlier request arrives after a newer one, no
+card is kept and the next payment reads it again. The preflight is never reused,
+so every payment still gets its own decision, and an intel outage still refuses.
 
 `attribution: { integration, runId }` (0.31.0, opt-in) adds
 `X-TWZRD-Integration` and `X-TWZRD-Run-Id` to the free preflight and sets

@@ -40,7 +40,7 @@ test("identical preflights in flight share one request, and each caller reads it
   }
 });
 
-test("a different body, header or wallet is its own request, and a preflight is never kept", async () => {
+test("a different body, header or wallet is its own request, and a preflight answer is never kept", async () => {
   const g = gated();
   const f = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000 });
   const pending = [
@@ -157,6 +157,7 @@ test("outages, refusals, unreadable bodies and thrown fetches are never kept", a
     ["html", () => new Response("<html>captive portal</html>", { status: 200 })],
     ["null", () => new Response("null", { status: 200 })],
     ["string", () => new Response('"x"', { status: 200 })],
+    ["array", () => Response.json([{ wash_flagged: false }])],
     ["throw", () => { throw new TypeError("fetch failed"); }],
   ];
   for (const [name, answer] of answers) {
@@ -207,7 +208,7 @@ test("anything that is not a free intel read passes straight through, unshared",
   await Promise.all(pending);
 });
 
-test("a request sent maxJoinMs ago or earlier is not joined; a slow card that disagrees with a newer one drops it", async () => {
+test("a request sent maxJoinMs ago or earlier is not joined, and its late answer drops the newer card", async () => {
   const g = gated();
   let t = 0;
   const f = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, maxJoinMs: 2_000, now: () => t });
@@ -226,7 +227,7 @@ test("a request sent maxJoinMs ago or earlier is not joined; a slow card that di
   g.calls[0].release(Response.json({ wash_flagged: true }));
   assert.deepEqual(await (await old).json(), { wash_flagged: true });
   assert.deepEqual(await (await joined).json(), { wash_flagged: true });
-  // Intel said two things about one seller, so neither card is kept and the next read asks again.
+  // The older request answered last, so nothing is kept and the next read asks again.
   const next = f(card("A"), GET);
   await tick();
   assert.equal(g.calls.length, 3);
@@ -234,7 +235,7 @@ test("a request sent maxJoinMs ago or earlier is not joined; a slow card that di
   assert.deepEqual(await (await next).json(), { wash_flagged: true });
 });
 
-test("a slow card that agrees with a newer one leaves the newer one, with its own window", async () => {
+test("a late answer to an older request drops the newer card even when the two agree", async () => {
   const g = gated();
   let t = 0;
   const f = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, maxJoinMs: 2_000, now: () => t });
@@ -247,15 +248,80 @@ test("a slow card that agrees with a newer one leaves the newer one, with its ow
   await fresh;
   g.calls[0].release(Response.json({ wash_flagged: false }));
   await old;
-  t = 31_999;
-  await f(card("A"), GET);
-  assert.equal(g.calls.length, 2, "the card sent at 2000 is still inside its 30 s");
-  t = 32_000;
-  const after = f(card("A"), GET);
+  t = 2_001;
+  const next = f(card("A"), GET);
   await tick();
   assert.equal(g.calls.length, 3);
   g.calls[2].release(Response.json({ wash_flagged: false }));
-  await after;
+  await next;
+  // That answer came from the newest request, so it is kept for its own 30 s.
+  t = 32_000;
+  await f(card("A"), GET);
+  assert.equal(g.calls.length, 3);
+});
+
+test("an older request that answers first is not kept; the newer one's answer is", async () => {
+  const g = gated();
+  let t = 0;
+  const f = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, maxJoinMs: 2_000, now: () => t });
+  const old = f(card("A"), GET);
+  await tick();
+  t = 2_000;
+  const fresh = f(card("A"), GET);
+  await tick();
+  g.calls[0].release(Response.json({ served: "old" }));
+  assert.deepEqual(await (await old).json(), { served: "old" });
+  g.calls[1].release(Response.json({ served: "fresh" }));
+  assert.deepEqual(await (await fresh).json(), { served: "fresh" });
+  t = 2_001;
+  assert.deepEqual(await (await f(card("A"), GET)).json(), { served: "fresh" });
+  assert.equal(g.calls.length, 2);
+});
+
+test("with three requests in flight, only the newest answer is kept, and a later one from an older request drops it", async () => {
+  const g = gated();
+  let t = 0;
+  const f = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, maxJoinMs: 2_000, now: () => t });
+  const a = f(card("A"), GET);
+  await tick();
+  t = 2_000;
+  const b = f(card("A"), GET);
+  await tick();
+  t = 4_000;
+  const c = f(card("A"), GET);
+  await tick();
+  assert.equal(g.calls.length, 3);
+  g.calls[2].release(Response.json({ wash_flagged: false, from: "c" }));
+  await c;
+  g.calls[1].release(Response.json({ wash_flagged: true, from: "b" }));
+  await b;
+  g.calls[0].release(Response.json({ wash_flagged: false, from: "a" }));
+  await a;
+  // b dropped c's card, and a, older still, is not kept in its place.
+  t = 4_001;
+  const next = f(card("A"), GET);
+  await tick();
+  assert.equal(g.calls.length, 4);
+  g.calls[3].release(Response.json({ wash_flagged: true, from: "d" }));
+  assert.deepEqual(await (await next).json(), { wash_flagged: true, from: "d" });
+});
+
+test("a 4xx, 5xx or 429 answer to an older request leaves the newer card in place", async () => {
+  const g = gated();
+  let t = 0;
+  const f = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, maxJoinMs: 2_000, now: () => t });
+  const old = f(card("A"), GET);
+  await tick();
+  t = 2_000;
+  const fresh = f(card("A"), GET);
+  await tick();
+  g.calls[1].release(Response.json({ wash_flagged: false }));
+  await fresh;
+  g.calls[0].release(new Response("slow down", { status: 429 }));
+  assert.equal((await old).status, 429);
+  t = 2_001;
+  assert.deepEqual(await (await f(card("A"), GET)).json(), { wash_flagged: false });
+  assert.equal(g.calls.length, 2);
 });
 
 test("a card or a join is stale once either clock says so; wall time also counts a suspended host", async () => {

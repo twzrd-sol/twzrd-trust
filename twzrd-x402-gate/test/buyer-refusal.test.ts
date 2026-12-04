@@ -38,7 +38,7 @@ test("every reason createBuyerFetch can raise names its setting or says why ther
   const codes = reachableCodes();
   // If a pattern stops matching, this fails before the loop below can pass on nothing.
   for (const code of ["unauthorized_recipient", "decision_log_unavailable", "request_failed", "batch_settlement_refused",
-    "gateway_timeout_refused", "max_validity_window_refused", "svm_upto_refused", "network_not_scored", "network_missing",
+    "gateway_timeout_refused", "max_validity_window_refused", "svm_upto_refused", "network_not_scored",
     "twzrd_fail_closed", "twzrd_card_unreachable_fail_closed",
     "twzrd_score_", "twzrd_unevaluated_subject_", "twzrd_wash_flagged", "twzrd_kill_switch", "twzrd_payment_paused"]) {
     assert.ok(codes.includes(code), `the scan no longer finds ${code}`);

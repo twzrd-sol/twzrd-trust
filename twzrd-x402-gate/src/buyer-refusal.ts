@@ -59,7 +59,7 @@ const EXACT: Readonly<Record<string, string>> = {
   twzrd_unscored_price_unknown: NETWORK,
   twzrd_decision_block: "none (an intel block is final)",
   twzrd_wash_flagged: "none (a wash-flagged seller is always refused)",
-  twzrd_wash_unknown: "none (no complete wash evidence was read for this seller)",
+  twzrd_wash_unknown: "none (the seller's wash evidence was missing or incomplete, or changed between reads)",
   twzrd_warn_no_cap: "none (an intel warn needs a cap)",
   twzrd_warn_unknown_price: "none (an intel warn needs a known price)",
   twzrd_can_spend_false: "none (fixed in createBuyerFetch)",
