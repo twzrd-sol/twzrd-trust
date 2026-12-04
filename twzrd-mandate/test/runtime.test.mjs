@@ -273,6 +273,27 @@ test("with several offers the payer is handed only the cheapest one the mandate 
   }
 });
 
+test("gate 0.30.0: a Base offer with no or a too-long validity window is refused before signing", async () => {
+  for (const [mts, refused] of [[undefined, true], [0, true], [301, true], [31_536_000, true], [300, false], [60, false]]) {
+    const rig = await makeRig({ mandate: { allowedChains: ["solana", "base"] } });
+    try {
+      const product = rig.world.product("b");
+      product.priceMicro = 900_000; // over the per-call cap, so only the Base offer is eligible
+      product.extraOffers = [{ scheme: "exact", payTo: LOOPBACK_BASE_SELLER, amount: "5000", network: "base", asset: BASE_USDC, ...(mts === undefined ? {} : { maxTimeoutSeconds: mts }) }];
+      const result = await rig.buy("b");
+      if (refused) {
+        assert.deepEqual([result.outcome, result.refusal?.layer, result.refusal?.code, rig.payer.signatures], ["refused", 6, "max_validity_window_refused", 0], String(mts));
+      } else {
+        // The loopback seller cannot settle Base; what matters is that the offer reached the payer.
+        assert.notEqual(result.refusal?.code, "max_validity_window_refused", String(mts));
+        assert.equal(rig.payer.signatures, 1, String(mts));
+      }
+    } finally {
+      await rig.close();
+    }
+  }
+});
+
 test("billing: the signed amount is what is recorded; a seller report that differs from it pauses spending", async () => {
   // Security review finding 1: recording the seller's lower report let a
   // seller (or a forged header) shrink the hourly and daily windows.

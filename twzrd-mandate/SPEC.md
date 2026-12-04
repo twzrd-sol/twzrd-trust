@@ -177,7 +177,7 @@ verify-breakers` proves each on loopback.
 | 3 Tool allow-list | `tool_not_allowed` |
 | 4 Spend caps | `per_request_cap`, `budget_exceeded`, `monthly_ceiling_exceeded`, `duplicate_purchase` |
 | 5 Trust screen | `chain_not_allowed`, `counterparty_blocked`, `counterparty_not_allowed`, `trust_gate_refused` (wash flag, score below `minTrustScore`, intel block or outage; never under `trustScreen: "off"`) |
-| 6 Challenge integrity | `payment_required_unreadable`, `unpriced_offer`, `offer_changed_after_approval`, `no_payer_configured` |
+| 6 Challenge integrity | `payment_required_unreadable`, `unpriced_offer`, `offer_changed_after_approval`, `no_payer_configured`, `max_validity_window_refused` |
 
 A refusal is one of these codes at one of these layers, and the ledger line
 for it carries `signatures: 0`. Two layer-4 codes are reached only after

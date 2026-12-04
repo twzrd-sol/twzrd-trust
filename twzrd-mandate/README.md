@@ -189,7 +189,7 @@ Without `--pay-module`, every 402 is refused with `no_payer_configured`.
 | 3 Tool allow-list | the tool is not named in `allowedTools` |
 | 4 Spend caps | the price is over the per-call cap, would pass the hourly, daily or monthly ceiling, or the same purchase was paid within the dedupe window (`duplicate_purchase`) |
 | 5 Trust screen | the chain or recipient is not allowed, the seller is wash-flagged or below `minTrustScore`, or the trust service cannot be reached (no lookup at all under `trustScreen: "off"`) |
-| 6 Challenge integrity | the 402 cannot be read strictly, has no USDC price, changed after approval, or there is no payer |
+| 6 Challenge integrity | the 402 cannot be read strictly, has no USDC price, changed after approval, or there is no payer; or, off Solana, the offer's `maxTimeoutSeconds` is missing, invalid or over 300 seconds (`max_validity_window_refused`; a Circle Gateway batching offer with scheme `exact` that signs EIP-3009 keeps the gate's 8-day rule) |
 
 A refusal is HTTP 403 with
 `{ "error": { "type": "twzrd_mandate_refused", "layer", "code", "detail", "signatures": 0, "mandateId", "ledgerSeq" } }`;

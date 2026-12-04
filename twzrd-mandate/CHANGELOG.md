@@ -76,6 +76,17 @@ checks and the batch refusals below apply with pins off too.
   error; a stdio server can no longer stop the proxy with one.
 - The pin rollback record is kept per upstream; an unreadable record stops
   startup; pin files and the record are 0600 also over an existing file.
+- Breaking: depends on `twzrd-x402-gate` 0.30.0 (was 0.29.0). A payment offer
+  off Solana whose `maxTimeoutSeconds` is missing, invalid or over 300 seconds
+  is now refused at layer 6 with `max_validity_window_refused`, before
+  anything is signed, so a seller off Solana that omits `maxTimeoutSeconds` can
+  no longer be paid. The one exception is a Circle Gateway batching offer with
+  scheme `exact` that signs EIP-3009: it keeps the gate's 8-day rule, as in
+  0.29.0, and may omit the window. 0.29.0 signed any such offer, so a seller
+  could hold the signed authorization for as long as it asked.
+  Known limit, for 0.2.1: offer selection does not look at the window, so a
+  cheaper offer with too long a window refuses the whole call (nothing
+  signed) even when another listed offer would be accepted.
 - Test vectors in `test/vectors/mcp-tool-pins-v1.json`;
   `npm run demo:rug-pull`.
 ## 0.1.3 (2026-12-04)
