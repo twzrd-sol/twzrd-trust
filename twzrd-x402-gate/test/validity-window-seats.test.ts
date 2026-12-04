@@ -1,5 +1,5 @@
 /**
- * Validity-window cap, second sweep: the seats 0.29.1 adds, the Gateway rule
+ * Validity-window cap, second sweep: the seats 0.30.0 adds, the Gateway rule
  * on every seat, and every x402 v1 EVM network name.
  *
  * The x402 EVM clients sign `validBefore` (EIP-3009) or the Permit2 `deadline`
@@ -135,7 +135,7 @@ function allowIntel() {
 }
 const quiet = { refuseWashFlagged: false, refuseWashUnknown: false } as const;
 
-// ── Part 1: seats that reached the Gateway check before 0.29.1 ───────────
+// ── Part 1: seats that reached the Gateway check before 0.30.0 ───────────
 
 test("the pin refuses a long or non-integer Gateway window and keeps the recipient", () => {
   for (const t of [TEN_YEARS, GATEWAY_MAX_TIMEOUT_SECONDS + 1, "60", "345600", 1.5, -1]) {
@@ -408,7 +408,7 @@ test("B: the Cloudflare Base seat signs what the main entry signs and refuses wi
     gatewayOffer({ version: "3" }),
     gatewayOffer({ version: undefined }),
     ...[...GATEWAY_WALLET_CONTRACTS].map((c) => gatewayOffer({ verifyingContract: c })),
-    // 0.29.1: the 8-day rule holds only for an exact EIP-3009 batch.
+    // 0.30.0: the 8-day rule holds only for an exact EIP-3009 batch.
     withExtra(gatewayOffer(), { assetTransferMethod: "permit2" }),
     withExtra(gatewayOffer(), { assetTransferMethod: "eip3009" }),
     withExtra(gatewayOffer(), { assetTransferMethod: "Permit2" }),

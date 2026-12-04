@@ -8,7 +8,7 @@
  * authorization). Solana means an exact label from a fixed list, or `solana:`
  * plus one of the three Solana network references (mainnet, devnet, testnet);
  * anything else, a look-alike included, is capped.
- * 0.29.1.
+ * 0.30.0.
  *
  * Run: npx tsx --test test/max-validity-window.test.ts
  */
@@ -128,7 +128,7 @@ const UNCAPPED_SOLANA = [
 ];
 /**
  * Strings that look Solana-ish but are not on the list. Each is capped,
- * including a bare cluster name (0.29.1). Base58 has no 0, O, I or l, so
+ * including a bare cluster name (0.30.0). Base58 has no 0, O, I or l, so
  * `solana:localnet` is capped.
  */
 const SOLANA_LOOKALIKES = [
@@ -231,7 +231,7 @@ test("maxValidityWindowRefusal: upto is checked; Solana and Gateway batching are
   const gatewayYear = evmOffer({ maxTimeoutSeconds: 31_536_000, extra: gatewayExtra });
   assert.equal(maxValidityWindowRefusal(gatewayYear, 300), undefined);
   assert.equal(gatewayBatchRefusal(gatewayYear), GATEWAY_TIMEOUT_REFUSED);
-  // Every scheme is capped (0.29.1): @x402/evm's auth-capture and
+  // Every scheme is capped (0.30.0): @x402/evm's auth-capture and
   // batch-settlement clients sign now + maxTimeoutSeconds too, and a missing,
   // empty or non-string scheme is no reason to skip the check.
   for (const scheme of ["auth-capture", "batch-settlement", "something-else", "", "  ", 5, null, undefined]) {

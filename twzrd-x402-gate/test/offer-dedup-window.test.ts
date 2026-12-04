@@ -1,9 +1,9 @@
 /**
  * Every accepts[] entry the client could sign is checked, including one that
- * differs from another only in its window (0.29.1).
+ * differs from another only in its window (0.30.0).
  *
  * A fetch wrapper or MCP hook cannot tell which accepts[] entry the paying
- * client will sign, so it checks each distinct entry (0.11.2). Until 0.29.1
+ * client will sign, so it checks each distinct entry (0.11.2). Until 0.30.0
  * two entries were one offer when recipient, amount, asset and network agreed.
  * @x402/core passes over an entry whose scheme it has not registered (the
  * match is case-sensitive: "Exact" is not "exact") and prefers an

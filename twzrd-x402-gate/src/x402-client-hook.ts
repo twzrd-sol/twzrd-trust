@@ -56,7 +56,7 @@ export type X402SelectedRequirements = {
   /**
    * The seller-set validity window (seconds) the paying client derives the
    * authorization's `validBefore` from. Required on every non-Solana
-   * requirement, whatever its scheme, since 0.29.1: without it the max-validity-window
+   * requirement, whatever its scheme, since 0.30.0: without it the max-validity-window
    * refusal fires, so an adapter that builds this object field by field must
    * pass it through.
    */
@@ -956,7 +956,7 @@ export function mapX402SolanaRequirements(
     context?.requestUrl;
   // Keep extra and the window on every return. Dropping extra let a caller
   // score the mapped object and never see extra.splits; dropping
-  // maxTimeoutSeconds let a refused window read clean on the copy (0.29.1).
+  // maxTimeoutSeconds let a refused window read clean on the copy (0.30.0).
   // The window is carried as given, so a string or other malformed value
   // still refuses on the copy.
   const carried: Pick<X402SelectedRequirements, "extra" | "maxTimeoutSeconds"> = {};

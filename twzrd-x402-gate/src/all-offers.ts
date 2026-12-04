@@ -40,7 +40,7 @@ const MAX_KEY_CHARS = 1_000_000;
  * "60" differ, and so do 0 and -0; object keys are sorted, so key order does
  * not split one offer in two. Nothing here calls toJSON or an accessor, and a
  * non-enumerable property counts, because the cap and the signer read
- * properties directly (0.29.1: JSON.stringify keyed an extra by what its
+ * properties directly (0.30.0: JSON.stringify keyed an extra by what its
  * toJSON method returned). A Proxy's traps still run, and a Proxy can answer
  * them differently from what the cap later reads; an offer parsed from JSON
  * cannot be one.
@@ -112,7 +112,7 @@ function keyPart(value: unknown): string {
 /**
  * Two entries are one offer only when everything a client selects or signs
  * from agrees: recipient, amount and asset, and also scheme, maxTimeoutSeconds,
- * extra and the network as written (0.29.1; the network was lower-cased, and
+ * extra and the network as written (0.30.0; the network was lower-cased, and
  * @x402/core matches it as written). Without them, a seller could list a 60 s
  * entry the client passes over (a scheme in another case, or an
  * extra.paymentFlow it ranks lower) next to a one-year entry it signs: the two

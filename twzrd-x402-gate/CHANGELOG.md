@@ -2,7 +2,7 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
-## 0.29.1 (unreleased)
+## 0.30.0 (unreleased)
 
 - Breaking: a payment requirement with no maxTimeoutSeconds, or with one that is zero, negative, or not a whole number, is now refused on every non-Solana network (a requirement that names no network counts as non-Solana), before anything is signed. The default cap is 300 seconds (maxValidityWindowSeconds). Adapters that rebuild X402SelectedRequirements field by field must pass maxTimeoutSeconds through.
 - **Signed payment authorizations are capped at a 300 s validity window.** An `exact` (or
@@ -84,7 +84,7 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   own cap to the wash check, so a raised cap is not re-read as 300. Found by PR #456.
 - **`twzrd-x402-gate/cloudflare-base` reads the window and the Gateway domain.**
   `createTwzrdCloudflareBaseApproval`, `withTwzrdBasePreflight` and `twzrdBasePreflight` read
-  neither `extra` nor `maxTimeoutSeconds` before 0.29.1, so they approved any validity window and
+  neither `extra` nor `maxTimeoutSeconds` before 0.30.0, so they approved any validity window and
   any Gateway `verifyingContract`. They now refuse a Gateway batching offer whose contract,
   version or window the main entry refuses (`gateway_verifying_contract_refused`,
   `gateway_version_refused`, `gateway_timeout_refused`) and cap every other offer at

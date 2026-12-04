@@ -107,11 +107,11 @@ export type WashSelectedRequirements = {
   scheme?: string;
   /**
    * Carried whenever present, so the re-read still sees `extra.splits` and
-   * still reads a Gateway batching offer as one (0.29.1).
+   * still reads a Gateway batching offer as one (0.30.0).
    */
   extra?: unknown;
   /**
-   * Carried whenever present (0.29.1). The client signs `validBefore` from it;
+   * Carried whenever present (0.30.0). The client signs `validBefore` from it;
    * dropping it let a refused Gateway window read clean on the copy.
    */
   maxTimeoutSeconds?: unknown;
@@ -158,7 +158,7 @@ export type WashDefaultOptions = {
   /**
    * Longest `maxTimeoutSeconds` a non-Solana offer of any scheme may ask for
    * (default 300). Above it, or missing, zero, negative or not an integer, the
-   * offer refuses with `max_validity_window_refused` before intel (0.29.1).
+   * offer refuses with `max_validity_window_refused` before intel (0.30.0).
    * An `exact` EIP-3009 Gateway batching offer keeps its 8-day rule. Anything
    * but a positive integer throws a TypeError.
    */
@@ -209,7 +209,7 @@ export function mapWashRequirements(
     resourceFromReq ??
     flattenDeclaredResource(context?.declaredResource) ??
     context?.requestUrl;
-  // Keep extra and the window on every return (0.29.1). The re-read needs
+  // Keep extra and the window on every return (0.30.0). The re-read needs
   // extra to see splits and to recognize a Gateway batching offer, and the
   // client signs validBefore from maxTimeoutSeconds: dropping the window let a
   // refused Gateway window read clean on the copy. Both are carried as given.
@@ -375,7 +375,7 @@ export async function evaluateWashOnlyBeforePayment(
   }
 
   // The client signs validBefore = now + maxTimeoutSeconds. A window above the
-  // cap, or a malformed one, refuses here as on every other seat (0.29.1).
+  // cap, or a malformed one, refuses here as on every other seat (0.30.0).
   const windowRefused = maxValidityWindowRefusal(
     selected,
     resolveMaxValidityWindowSeconds(options?.maxValidityWindowSeconds),

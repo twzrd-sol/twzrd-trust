@@ -50,7 +50,7 @@ test("control: the same seller is blocked by preflight under the mainnet label",
 });
 
 // "solana:localnet" and a bare "devnet" are the labels here outside the
-// validity-window cap's Solana list (0.29.1: "localnet" is not a base58
+// validity-window cap's Solana list (0.30.0: "localnet" is not a base58
 // reference, and a bare cluster name names no chain), so they carry a 60 s
 // window; every other label is exempt and keeps the original offer.
 const CAPPED_LABELS: ReadonlySet<string> = new Set(["solana:localnet", "devnet"]);

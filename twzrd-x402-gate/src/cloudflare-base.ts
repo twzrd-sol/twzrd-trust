@@ -62,7 +62,7 @@ export type CloudflareBaseGateOptions = {
    * `maxTimeoutSeconds`; above the cap, or missing, zero, negative or not an
    * integer, the offer is refused as `max_validity_window_refused`. An `exact`
    * EIP-3009 Gateway batching offer keeps its 8-day rule. Anything but a
-   * positive integer throws a TypeError (0.29.1).
+   * positive integer throws a TypeError (0.30.0).
    */
   maxValidityWindowSeconds?: number;
   /**
@@ -426,7 +426,7 @@ class OfferRefusal extends Error {
  * Circle Gateway wallet contracts (mainnet, testnet), lowercased, the Gateway
  * versions Circle signs, and the window limits. Restated from payto.ts because
  * this module imports nothing; test/validity-window-seats.test.ts checks this
- * seat refuses what the main entry refuses (0.29.1).
+ * seat refuses what the main entry refuses (0.30.0).
  */
 const GATEWAY_WALLET_CONTRACTS: ReadonlySet<string> = new Set([
   "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
@@ -447,7 +447,7 @@ function windowCap(value: unknown): number {
 
 /**
  * The signer reads `validBefore` from the offer's `maxTimeoutSeconds`, and a
- * Gateway batching offer's EIP-712 domain from `extra`. Before 0.29.1 this
+ * Gateway batching offer's EIP-712 domain from `extra`. Before 0.30.0 this
  * module read neither, so a ten-year window or an unpinned Gateway contract was
  * signed after a clean preflight. Same rules as the main entry:
  * gatewayBatchRefusal for a Gateway batching offer, which skips the cap only

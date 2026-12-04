@@ -145,7 +145,7 @@ function isGatewayBatch(req: Record<string, unknown>): boolean {
  * (`extra.assetTransferMethod` absent or exactly "eip3009"). @x402/evm signs
  * a Permit2 transfer for "permit2", and its `upto` scheme signs Permit2 too,
  * whatever `extra.name` says, with deadline = now + `maxTimeoutSeconds`: such
- * an offer is capped like any other (0.29.1). The scheme is compared as
+ * an offer is capped like any other (0.30.0). The scheme is compared as
  * written, as @x402/core matches it, so a client that would normalize "Exact"
  * or " exact " cannot be handed an 8-day window under another spelling.
  */
@@ -205,7 +205,7 @@ export const DEFAULT_MAX_VALIDITY_WINDOW_SECONDS = 300;
 /**
  * An offer of any scheme on any network that is not Solana whose
  * `maxTimeoutSeconds` is above the payer's validity-window cap, or is
- * missing, zero, negative, NaN, infinite or not an integer (0.29.1). Refused
+ * missing, zero, negative, NaN, infinite or not an integer (0.30.0). Refused
  * before intel and before any signature, on every payer seat that reads the
  * selected requirement. An `exact` EIP-3009 Gateway batching offer keeps
  * its own 8-day rule (`gatewayBatchRefusal`), and Solana offers are not
@@ -218,7 +218,7 @@ export const MAX_VALIDITY_WINDOW_REFUSED = "max_validity_window_refused";
  * after trimming and lower-casing. Deliberately not `solanaCluster`, which
  * matches substrings (`raw.includes("solana")`): a look-alike such as
  * `solana-evil` must stay capped. A bare cluster name (`devnet`, `testnet`,
- * `localnet`) is capped too (0.29.1): it names no chain, and the Solana
+ * `localnet`) is capped too (0.30.0): it names no chain, and the Solana
  * clients spell their networks `solana`, `solana-devnet` or `solana:<reference>`.
  */
 const SOLANA_WINDOW_EXEMPT_LABELS: ReadonlySet<string> = new Set([
@@ -272,7 +272,7 @@ export function resolveMaxValidityWindowSeconds(value: unknown): number {
  * Why an offer's `maxTimeoutSeconds` is refused, or undefined when the
  * requirement is on Solana, is a Gateway batch Circle's client signs
  * (gatewayWindowExempt), or the field is a positive integer within
- * `maxSeconds`. Every scheme is capped, not only exact and upto (0.29.1): a
+ * `maxSeconds`. Every scheme is capped, not only exact and upto (0.30.0): a
  * scheme the gate does not know may sign `validBefore` or a deadline as now +
  * `maxTimeoutSeconds`, as @x402/evm's auth-capture and batch-settlement
  * clients do (those two are refused outright by resolveRequirementFields).
