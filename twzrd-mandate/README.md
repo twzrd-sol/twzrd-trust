@@ -127,7 +127,10 @@ mandate serve --trust-issuer <operator pubkey> --mcp-upstream-cmd "node ./server
 outside printable ASCII escaped, and asks you to approve it on the terminal
 (`--answers-from-stdin` reads answers from a pipe). `--yes` re-signs only when
 nothing changed. `serve` refuses a pin file issued before the newest one its
-state directory has used, so an older approval cannot be put back. The pin file holds hashes, is
+state directory has used for the same upstream, so an older approval cannot be
+put back (two pin files issued in the same second are not ordered; someone who
+can write the state directory can remove the record). Pin files and the
+record are written mode 0600, also over an existing file. The pin file holds hashes, is
 signed with the mandate's issuer key, names the upstream and the mandate, and
 expires with the mandate. With a self-mandated agent the agent's own key signs
 pins, so the agent can re-pin; `serve` warns, and `--trust-issuer` requires an
@@ -138,7 +141,11 @@ This checks what a tool says, not what it does: a server can keep the same
 description and change its behavior. Prompts, resources, tool results and the
 content of server requests (`sampling/createMessage`, `elicitation/create`)
 are not pinned. One sidecar keeps one pin state, so run one MCP client per
-sidecar. A stdio pin names the command line, not the program behind it. The stdio
+sidecar. Server notifications are forwarded rebuilt but their `params` are not
+pinned; a later `tools/list` page that cannot be read leaves the last
+complete listing in force; the GET stream is not resumed after it drops
+(`Last-Event-ID` and keep-alive comments are not carried). A stdio pin names
+the command line, not the program behind it. The stdio
 upstream's stderr goes to the proxy's stderr as it comes.
 `--mcp-deny-prompts-resources` refuses `prompts/*` and `resources/*` outright. Pinning applies to MCP traffic through the mandate
 proxy only. It does not limit spending in Claude Code, Cursor, Codex or any

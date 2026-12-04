@@ -12,6 +12,7 @@
  *   mandate status | kill | resume | ledger
  *   mandate verify-breakers
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -442,7 +443,7 @@ function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGat
   if (runtime === null) fail("--mcp-tool-pins needs a mandate");
   const loaded = loadToolPinsFile(pinsFile, { mandate: runtime.mandate, upstream: named.pinUpstream, trustedIssuers: trustedIssuers(flags) });
   if (!loaded.ok) fail(`refusing to start: ${loaded.code}: ${loaded.detail}`);
-  refuseRolledBackPins(runtime.stateDir, loaded.pins.doc.issuedAt);
+  refuseRolledBackPins(runtime.stateDir, loaded.pins.doc.upstream, loaded.pins.doc.issuedAt);
   if (loaded.pins.agentCanRepin) {
     process.stderr.write(
       "warning: the MCP tool pins are signed by this self-mandated agent's own key, so the agent can re-pin a changed tool; pass --trust-issuer to require an operator key\n",
@@ -457,24 +458,36 @@ function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGat
 
 /**
  * Refuse a pin file older than the newest one this state directory has
- * started with: putting back an older signed file must not restore a tool
- * approval that a re-pin withdrew. Someone who can also write the state
- * directory can remove the marker; this guards the pin file path only.
+ * started with for the same upstream: putting back an older signed file must
+ * not restore a tool approval that a re-pin withdrew. One record per pinned
+ * upstream, so pins for a second upstream do not collide. Two pin files issued
+ * in the same second are not ordered against each other. Someone who can also
+ * write the state directory can remove the record; this guards the pin file
+ * path only.
  */
-function refuseRolledBackPins(stateDir: string, issuedAt: string): void {
-  const marker = path.join(stateDir, "mcp-tool-pins.newest");
+function refuseRolledBackPins(stateDir: string, upstream: unknown, issuedAt: string): void {
+  const key = crypto.createHash("sha256").update(canonicalJson(upstream), "utf8").digest("hex").slice(0, 32);
+  const marker = path.join(stateDir, `mcp-tool-pins.${key}.newest`);
   const issuedMs = parseUtcSecond(issuedAt);
   if (issuedMs === null) fail(`refusing to start: mcp_tool_pins_invalid: issuedAt ${issuedAt} is not a UTC second`);
-  let newest: number | null = null;
+  let text: string | null = null;
   try {
-    newest = parseUtcSecond(fs.readFileSync(marker, "utf8").trim());
-  } catch {
-    newest = null;
+    text = fs.readFileSync(marker, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") fail(`refusing to start: mcp_tool_pins_invalid: the pin rollback record ${marker} cannot be read`);
   }
+  const newest = text === null ? null : parseUtcSecond(text.trim());
+  if (text !== null && newest === null) fail(`refusing to start: mcp_tool_pins_invalid: the pin rollback record ${marker} is not a UTC second; remove it only if you know why it changed`);
   if (newest !== null && issuedMs < newest) {
     fail(`refusing to start: mcp_tool_pins_invalid: this pin file was issued at ${issuedAt}, before one this state directory already used (${formatUtcSecond(newest)}); an older pin file cannot be put back`);
   }
-  if (newest === null || issuedMs > newest) fs.writeFileSync(marker, `${issuedAt}\n`, { mode: 0o600 });
+  if (newest === null || issuedMs > newest) writePrivate(marker, `${issuedAt}\n`);
+}
+
+/** Write a file readable by its owner only, also when it already existed with wider permissions. */
+function writePrivate(file: string, content: string): void {
+  fs.writeFileSync(file, content, { mode: 0o600 });
+  fs.chmodSync(file, 0o600);
 }
 
 /**
@@ -607,7 +620,7 @@ async function pinCommand(argv: string[]): Promise<number> {
     tools,
   };
   const file = path.resolve(values.out ?? "mcp-tool-pins.json");
-  fs.writeFileSync(file, `${JSON.stringify(signToolPins(body, key), null, 2)}\n`, { mode: 0o600 });
+  writePrivate(file, `${JSON.stringify(signToolPins(body, key), null, 2)}\n`);
   out(`wrote ${file}: ${Object.keys(tools).length} tools pinned (${approved} newly approved, ${pending.length - approved} declined, ${gone.length} gone), expires ${body.expiresAt}`);
   return 0;
 }

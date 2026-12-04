@@ -117,6 +117,21 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** How deep an upstream message may nest before it is dropped (the rebuild and the writers recurse). */
+const MAX_MESSAGE_DEPTH = 64;
+
+/** Whether a parsed JSON value nests deeper than max. Iterative, so a hostile value cannot exhaust the stack here. */
+export function nestedDeeperThan(value: unknown, max: number): boolean {
+  const stack: Array<[unknown, number]> = [[value, 0]];
+  while (stack.length > 0) {
+    const [v, d] = stack.pop() as [unknown, number];
+    if (v === null || typeof v !== "object") continue;
+    if (d >= max) return true;
+    for (const child of Array.isArray(v) ? v : Object.values(v)) if (child !== null && typeof child === "object") stack.push([child, d + 1]);
+  }
+  return false;
+}
+
 /** How long a buffered upstream exchange may take with pins on. */
 const UPSTREAM_TIMEOUT_MS = 120_000;
 
@@ -138,6 +153,7 @@ function isAnswer(m: JsonRpcMessage): boolean {
  */
 function serverMessageOf(m: JsonRpcMessage): JsonRpcMessage | null {
   if (typeof m.method !== "string") return null;
+  if (nestedDeeperThan(m.params, MAX_MESSAGE_DEPTH)) return null;
   return {
     jsonrpc: "2.0",
     ...(typeof m.id === "string" || typeof m.id === "number" ? { id: m.id } : {}),
@@ -148,6 +164,9 @@ function serverMessageOf(m: JsonRpcMessage): JsonRpcMessage | null {
 
 /** An upstream answer rebuilt under the client's id: its error, or else its result, never both. */
 function answerOf(m: JsonRpcMessage, id: unknown, fixedError?: string): JsonRpcMessage {
+  if (nestedDeeperThan(m.result, MAX_MESSAGE_DEPTH) || nestedDeeperThan(m.error, MAX_MESSAGE_DEPTH)) {
+    return rpcError(id, -32603, "the MCP upstream's answer is nested too deeply to forward");
+  }
   if (m.error !== undefined) {
     const e = isObject(m.error) ? m.error : {};
     const code = typeof e.code === "number" && Number.isInteger(e.code) ? e.code : -32603;
@@ -243,19 +262,28 @@ export function createStdioUpstream(command: string, args: string[], opts: { env
     }
     if (!isObject(message)) return;
     const waiter = typeof message.id === "number" && message.method === undefined ? pending.get(message.id) : undefined;
+    // A message nested past the limit is not handed to anything that recurses over it.
+    const tooDeep = nestedDeeperThan(message, MAX_MESSAGE_DEPTH + 2);
     if (waiter) {
       pending.delete(message.id as number);
       clearTimeout(waiter.timer);
-      waiter.resolve({ ...message, id: waiter.id });
+      waiter.resolve(tooDeep ? rpcError(waiter.id, -32603, "the MCP server's answer is nested too deeply") : { ...message, id: waiter.id });
       return;
     }
-    upstream.onMessage?.(message);
+    if (tooDeep) return;
+    try {
+      upstream.onMessage?.(message);
+    } catch {
+      // one bad server message must not stop the proxy
+    }
   });
   return upstream;
 }
 
 /** The JSON-RPC answer in an upstream reply, from a JSON body or an SSE stream. */
-export function readReply(headers: Headers, bytes: Uint8Array): { message: JsonRpcMessage; only: boolean } | null {
+export function readReply(headers: Headers, bytes: Uint8Array, forRequest?: { id: unknown }): { message: JsonRpcMessage; only: boolean } | null {
+  // With forRequest, only the answer to that request's id counts: an answer to another id is never read as this one.
+  const mine = (m: JsonRpcMessage): boolean => forRequest === undefined || sameId(m.id, forRequest.id);
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -273,12 +301,12 @@ export function readReply(headers: Headers, bytes: Uint8Array): { message: JsonR
         // an event that is not JSON is not a JSON-RPC message
       }
     }
-    const answer = events.find((e) => e.method === undefined && (e.result !== undefined || e.error !== undefined));
+    const answer = events.find((e) => e.method === undefined && (e.result !== undefined || e.error !== undefined) && mine(e));
     return answer ? { message: answer, only: events.length === 1 } : null;
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    return isObject(parsed) ? { message: parsed, only: true } : null;
+    return isObject(parsed) && mine(parsed) ? { message: parsed, only: true } : null;
   } catch {
     return null;
   }
@@ -423,7 +451,14 @@ export function x402McpTransport(inner: typeof fetch): typeof fetch {
     const out = new Headers(resp.headers);
     out.delete("content-length");
     out.delete("content-encoding");
-    const reply = readReply(resp.headers, bytes);
+    let requestId: unknown;
+    try {
+      requestId = (JSON.parse(body) as JsonRpcMessage).id;
+    } catch {
+      requestId = undefined;
+    }
+    // The payment terms are read only from the answer to this call's own id, on the first try and on the paid retry.
+    const reply = readReply(resp.headers, bytes, { id: requestId });
     if (reply === null) return new Response(bytes, { status: resp.status, headers: out });
     const result = reply.message.result;
     const required = paymentRequiredOf(result);
@@ -596,8 +631,9 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
 
   /**
    * The tools/call transport with pins on. The reply is cleaned here, before
-   * the runtime sees it, so the response hash on the ledger is of the bytes the
-   * client gets: one answer, to this call's id, plus rebuilt messages that carry
+   * the runtime hashes it, so the response hash on the ledger is of the bytes the
+   * client gets (the payment terms were already read, from this call's own answer
+   * only, by x402McpTransport underneath): one answer, to this call's id, plus rebuilt messages that carry
    * a method (a list_changed among them is seen). Answers to other ids are dropped.
    */
   function pinnedCallTransport(inner: typeof fetch): typeof fetch {
@@ -1014,6 +1050,12 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
       // Forward what was parsed, not the bytes that arrived: the upstream reads the message the proxy decided on.
       body = new TextEncoder().encode(JSON.stringify(message));
       if (Array.isArray(message)) {
+        // JSON-RPC has no empty or nested batches; a member that is not an object is no message. Refused here, not forwarded.
+        if (message.length === 0 || message.some((m) => !isObject(m))) {
+          if (gate !== null) recordPin({ outcome: "refused", code: "mcp_batch_refused", tool: null, detail: "a JSON-RPC batch that is empty or holds a member that is not an object was refused" });
+          writeJson(res, 400, rpcError(null, -32600, "a JSON-RPC batch must hold one or more message objects"));
+          return;
+        }
         if (message.some((m) => isObject(m) && m.method === "tools/call")) {
           const answers = message
             .filter((m): m is JsonRpcMessage => isObject(m) && m.id !== undefined)
@@ -1023,17 +1065,28 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
         }
         if (gate !== null && message.some((m) => isObject(m) && typeof m.method === "string")) {
           // A batch reply is not gated message by message, so with pins on a batch carries no requests or notifications.
-          const record = recordPin({ outcome: "refused", code: "mcp_tools_list_batch", tool: null, detail: "a JSON-RPC batch was refused while tool pins are on" });
+          const record = recordPin({ outcome: "refused", code: "mcp_batch_refused", tool: null, detail: "a JSON-RPC batch was refused while tool pins are on" });
           const answers = message
             .filter((m): m is JsonRpcMessage => isObject(m) && m.id !== undefined && typeof m.method === "string")
-            .map((m) => pinRpcError(m.id, { code: "mcp_tools_list_batch", detail: `a batch cannot carry requests while tool pins are on (ledger ${record.seq})` }));
+            .map((m) => pinRpcError(m.id, { code: "mcp_batch_refused", detail: `a batch cannot carry requests while tool pins are on (ledger ${record.seq})` }));
           if (answers.length === 0) res.writeHead(202).end();
           else writeJson(res, 200, answers);
           return;
         }
         if (gate !== null) {
-          // Only answers to server requests are left in this batch.
-          await forwardSilently(req, res, body);
+          // Only the client's answers to server requests are left. Nothing is forwarded while spending is halted,
+          // and each answer is rebuilt (an id, and a result or an error) before it goes.
+          if (runtime.precheck() !== null) {
+            res.writeHead(202).end();
+            return;
+          }
+          const answers = message as JsonRpcMessage[];
+          if (!answers.every((m) => isAnswer(m) && (typeof m.id === "string" || typeof m.id === "number"))) {
+            recordPin({ outcome: "refused", code: "mcp_batch_refused", tool: null, detail: "a JSON-RPC batch member was neither a request nor an answer" });
+            writeJson(res, 400, rpcError(null, -32600, "a JSON-RPC batch member is neither a request nor an answer"));
+            return;
+          }
+          await forwardSilently(req, res, new TextEncoder().encode(JSON.stringify(answers.map((m) => answerOf(m, m.id)))));
           return;
         }
       } else if (isObject(message) && deniedMethod(message.method)) {

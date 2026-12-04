@@ -35,6 +35,28 @@ not an object is refused.
 One gate serves every client of a sidecar (the stdio proxy has one client);
 run one client per sidecar until state is kept per `mcp-session-id`.
 
+`capabilities` is rebuilt from the members MCP defines (`tools.listChanged`,
+`prompts.listChanged`, `resources.subscribe`, `resources.listChanged`,
+`logging`, `completions`); `experimental` and anything else are dropped.
+
+A message nested deeper than 64 levels is dropped (a notification) or
+answered with the proxy's own error (an answer); one bad message from a stdio
+server does not stop the proxy.
+
+Batches (HTTP; stdio takes no batches): an empty batch, or one with a member
+that is not an object (a nested batch among them), is refused here with
+-32600 and never forwarded, with pins on or off. With pins on, a batch with
+any member that carries a method is refused; a batch of the client's answers
+is forwarded only when spending is not halted, each answer rebuilt, and is
+refused if a member is not an answer. Each refusal is `mcp_batch_refused`.
+
+Payment terms in an MCP reply (x402 over MCP) are read only from the answer
+to the call's own id, on the first try and on the paid retry.
+
+The listing refusal cap (256 per session) does not apply to the first
+refusal for each pinned tool and code, or to the first instructions change,
+so a flood of unpinned names cannot hide the drift of an approved tool.
+
 ## 1. Problem
 
 The mandate MCP proxy forwards every message except `tools/call` unchanged
@@ -288,7 +310,7 @@ work. (Refusing the session is decision D4.)
   own. Duplicate names are tracked across pages of one listing.
 - **Batches.** A JSON-RPC batch containing `tools/list` is refused for every
   member with an id, the same way batches with `tools/call` are refused today
-  (code `mcp_tools_list_batch`).
+  (code `mcp_batch_refused`).
 - **Unreadable reply** (not JSON, SSE with no result, over the size cap):
   answer the client with a JSON-RPC error, record
   `mcp_tools_list_unreadable`, forward nothing from the reply.
@@ -354,7 +376,7 @@ point, and it must be the first sentence of the README section.
 | `mcp_tools_list_duplicate_name` | list | refused | whole listing refused |
 | `mcp_tools_list_changed` | notify, call | control / refused | calls refused until re-list |
 | `mcp_tools_list_unreadable` | list | refused | listing refused |
-| `mcp_tools_list_batch` | list | refused | batch refused |
+| `mcp_batch_refused` | batch | refused | batch refused (requests, or empty, nested, non-object or malformed members) |
 | `mcp_server_instructions_changed` | initialize | refused | instructions stripped |
 
 ## 7. Ledger records

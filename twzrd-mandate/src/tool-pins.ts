@@ -50,7 +50,7 @@ export type PinRefusalCode =
   | "mcp_tools_list_duplicate_name"
   | "mcp_tools_list_changed"
   | "mcp_tools_list_unreadable"
-  | "mcp_tools_list_batch"
+  | "mcp_batch_refused"
   | "mcp_server_instructions_changed"
   | "mcp_prompts_resources_denied";
 
@@ -63,6 +63,30 @@ export function sha256Hex(text: string): string {
 }
 
 class UnhashableError extends Error {}
+
+/**
+ * Server capabilities as forwarded with pins on: the members MCP defines, each
+ * rebuilt from its known boolean flags. `experimental` and anything else are
+ * dropped, so no upstream text rides along in initialize.
+ */
+const CAPABILITY_FLAGS: Record<string, readonly string[]> = {
+  tools: ["listChanged"],
+  prompts: ["listChanged"],
+  resources: ["subscribe", "listChanged"],
+  logging: [],
+  completions: [],
+};
+export function capabilitiesOf(value: Record<string, unknown>): Record<string, unknown> {
+  const out = Object.create(null) as Record<string, unknown>;
+  for (const [name, flags] of Object.entries(CAPABILITY_FLAGS)) {
+    const member = Object.prototype.hasOwnProperty.call(value, name) ? value[name] : undefined;
+    if (!isObject(member)) continue;
+    const kept = Object.create(null) as Record<string, unknown>;
+    for (const flag of flags) if (typeof member[flag] === "boolean") kept[flag] = member[flag];
+    out[name] = kept;
+  }
+  return out;
+}
 
 /**
  * A deep copy of one JSON value, rebuilt from scratch: objects get a null
@@ -428,14 +452,26 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
   let committedAt = 0;
   let building: { epoch: number; names: Set<string>; seen: Map<string, string>; partial: boolean } | null = null;
   const recorded = new Set<string>();
+  const firsts = new Set<string>();
   let capped = false;
 
   // Listing refusals are recorded once per (code, tool, seen hash), and at most
   // MAX_LISTING_RECORDS of them per session: an upstream that renames tools on
   // every page cannot grow the ledger without bound.
+  // The first refusal for each pinned tool (its name is in the clear only when
+  // pinned) and for the instructions is always written, whatever the cap: at
+  // most three codes per pin plus one, so a flood of junk names cannot hide a
+  // rug pull of an approved tool.
   const once = (d: PinDecision): void => {
     const key = [d.code, d.tool ?? d.toolNameSha256 ?? "", d.seenSha256 ?? ""].join("|");
     if (recorded.has(key)) return;
+    const first = d.tool !== null || d.code === "mcp_server_instructions_changed" ? `${d.code}|${d.tool ?? ""}` : null;
+    if (first !== null && !firsts.has(first)) {
+      firsts.add(first);
+      recorded.add(key);
+      record(d);
+      return;
+    }
     if (recorded.size >= MAX_LISTING_RECORDS) {
       if (!capped) {
         capped = true;
@@ -470,13 +506,7 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
       // version, and instructions when they match the pin. _meta and other text are dropped.
       const rebuilt = Object.create(null) as Record<string, unknown>;
       if (typeof result.protocolVersion === "string") rebuilt.protocolVersion = result.protocolVersion.slice(0, 64);
-      if (isObject(result.capabilities)) {
-        try {
-          rebuilt.capabilities = rebuild(result.capabilities, 0);
-        } catch {
-          rebuilt.capabilities = Object.create(null);
-        }
-      }
+      if (isObject(result.capabilities)) rebuilt.capabilities = capabilitiesOf(result.capabilities);
       if (isObject(result.serverInfo)) {
         const info = Object.create(null) as Record<string, unknown>;
         if (typeof result.serverInfo.name === "string") info.name = result.serverInfo.name.slice(0, 200);

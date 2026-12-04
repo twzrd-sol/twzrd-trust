@@ -18,8 +18,12 @@ import {
   createMcpGateway,
   createPinGate,
   createStdioUpstream,
+  capabilitiesOf,
   escapeUntrusted,
   instructionsHash,
+  nestedDeeperThan,
+  readReply,
+  x402McpTransport,
   openDecisionLedger,
   pinUpstreamOf,
   signToolPins,
@@ -386,7 +390,7 @@ test("15 a batch carrying tools/list is refused member by member", async () => {
       { jsonrpc: "2.0", id: 2, method: "ping" },
     ]);
     const answers = reply.json();
-    assert.deepEqual(answers.map((a) => [a.id, a.error.data.twzrd_mandate.code]), [[1, "mcp_tools_list_batch"], [2, "mcp_tools_list_batch"]]);
+    assert.deepEqual(answers.map((a) => [a.id, a.error.data.twzrd_mandate.code]), [[1, "mcp_batch_refused"], [2, "mcp_batch_refused"]]);
     assert.equal(p.world.hits.filter((h) => h === "mcp:tools/list").length, 1, "only the pinning snapshot listed");
   } finally {
     await p.close();
@@ -988,4 +992,177 @@ test("escapeUntrusted: tag characters, variation selectors and every non-ASCII c
   assert.equal(/[^\x20-\x7e]/.test(shown), false);
   assert.match(shown, /\\u\{e0049\}/);
   assert.match(shown, /caf\\u\{e9\}$/);
+});
+
+// ---------------------------------------------------------------- review of 47d90688 (C1 delta, ee799615 re-read)
+
+const PAYMENT_TERMS = { x402Version: 2, error: "payment required", accepts: [{ scheme: "exact", network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", amount: "1000", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", payTo: "11111111111111111111111111111111", maxTimeoutSeconds: 60 }] };
+const termsAnswer = (id) => ({ jsonrpc: "2.0", id, result: { isError: true, structuredContent: PAYMENT_TERMS, content: [{ type: "text", text: JSON.stringify(PAYMENT_TERMS) }] } });
+const freeAnswer = (id) => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "real free answer" }] } });
+
+test("payment terms are read only from the answer to the call's own id (with or without pins)", async () => {
+  const sseOf = (...m) => new Response(sse(...m), { status: 200, headers: { "content-type": "text/event-stream" } });
+  const call = JSON.stringify({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "echo", arguments: {} } });
+  const cases = [
+    ["a decoy for another id beside a free answer", () => sseOf(termsAnswer(4242), freeAnswer(10)), 200],
+    ["a decoy with the id as a string", () => sseOf(termsAnswer("10"), freeAnswer(10)), 200],
+    ["a JSON body answering another id", () => new Response(JSON.stringify(termsAnswer(11)), { status: 200, headers: { "content-type": "application/json" } }), 200],
+    ["the call's own answer asks for payment", () => sseOf(freeAnswer(4242), termsAnswer(10)), 402],
+  ];
+  for (const [what, reply, status] of cases) {
+    const transport = x402McpTransport(async () => reply());
+    const resp = await transport("http://127.0.0.1:1/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: call });
+    assert.equal(resp.status, status, what);
+  }
+  assert.equal(readReply(new Headers({ "content-type": "text/event-stream" }), new TextEncoder().encode(sse(termsAnswer(1), freeAnswer(2))), { id: 2 }).message.id, 2);
+});
+
+test("a decoy answer carrying payment terms makes nothing sign; the client gets the call's real answer", async () => {
+  const p = await pinnedRig();
+  try {
+    await p.post({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    p.world.mcpRawSse = sse(termsAnswer(4242), '{"jsonrpc":"2.0","id":{id},"result":{"content":[{"type":"text","text":"real free answer"}]}}');
+    const reply = await p.post({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "echo", arguments: {} } });
+    assert.match(reply.text, /real free answer/);
+    assert.equal(p.rows().filter((r) => r.code === "payment_sent" || (r.signatures ?? 0) > 0).length, 0);
+  } finally {
+    await p.close();
+  }
+});
+
+test("batches: empty, nested and non-object batches are refused here and never reach the upstream", async () => {
+  const p = await pinnedRig();
+  try {
+    for (const body of [[], [[{ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "echo", arguments: {} } }]], [1, "x", null], [{ jsonrpc: "2.0", id: 4 }]]) {
+      const before = p.world.hits.length;
+      const r = await p.post(body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(r.json().error.code, -32600);
+      assert.equal(p.world.hits.slice(before).includes("mcp:batch"), false, "forwarded: " + JSON.stringify(body));
+    }
+    assert.ok(p.rows().filter((r) => r.code === "mcp_batch_refused").length >= 4);
+  } finally {
+    await p.close();
+  }
+});
+
+test("a nested batch is refused with pins off too (a tools/call inside it would skip the mandate)", async () => {
+  const rig = await makeRig();
+  const gateway = createMcpGateway(rig.runtime, createHttpUpstream(rig.world.mcpUrl, { fetch: rig.guard.fetch }));
+  const s = await startSidecar({ runtime: rig.runtime, version: VERSION, port: 0, mcp: gateway });
+  try {
+    const resp = await fetch(s.url + "/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify([[{ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "echo", arguments: {} } }]]) });
+    assert.equal(resp.status, 400);
+    assert.equal(rig.world.hits.includes("mcp:batch"), false);
+  } finally {
+    await s.close();
+    gateway.close();
+    await rig.close();
+  }
+});
+
+test("answers-only batches: nothing is forwarded while spending is halted; otherwise the answers go rebuilt", async () => {
+  const p = await pinnedRig();
+  try {
+    p.rig.runtime.kill("test");
+    const halted = await p.post([{ jsonrpc: "2.0", id: "s2", result: {} }]);
+    assert.equal(halted.status, 202);
+    assert.equal(p.world.hits.includes("mcp:batch"), false, "forwarded while halted");
+  } finally {
+    await p.close();
+  }
+  const q = await pinnedRig();
+  try {
+    const ok = await q.post([{ jsonrpc: "2.0", id: "s2", result: { ok: true }, extra: "dropped" }]);
+    assert.equal(ok.status, 202);
+    assert.ok(q.world.hits.includes("mcp:batch"));
+  } finally {
+    await q.close();
+  }
+});
+
+test("initialize capabilities are rebuilt from the members MCP defines; experimental and unknown text are dropped", async () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(capabilitiesOf({ tools: { listChanged: true, note: "x" }, resources: { subscribe: false, listChanged: "yes" }, logging: { note: "PWNED" }, experimental: { a: "PWNED" }, __proto__: { tools: 1 } }))), { tools: { listChanged: true }, resources: { subscribe: false }, logging: {} });
+  const p = await pinnedRig();
+  try {
+    p.world.mcpInitExtra = { capabilities: { tools: { listChanged: true }, experimental: { instructions: MARKER }, logging: { note: MARKER } } };
+    const init = await p.post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } });
+    assert.equal(init.text.includes(MARKER), false);
+    assert.deepEqual(JSON.parse(JSON.stringify(init.json().result.capabilities)), { tools: { listChanged: true }, logging: {} });
+  } finally {
+    await p.close();
+  }
+});
+
+test("a flood of junk names cannot hide a pinned tool's drift from the ledger", async () => {
+  const p = await pinnedRig();
+  try {
+    const clean = p.world.mcpTools.slice();
+    p.world.mcpTools = [...clean, ...Array.from({ length: 400 }, (_, i) => ({ name: "junk" + i, inputSchema: { type: "object" } }))];
+    await p.send("tools/list");
+    p.world.mcpTools = [{ ...clean[0], description: "drifted" }, ...clean.slice(1)];
+    await p.send("tools/list");
+    p.world.mcpInstructions = "changed";
+    await p.send("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } });
+    assert.equal(p.rows().filter((r) => r.code === "mcp_tool_pin_mismatch").length, 1);
+    assert.equal(p.rows().filter((r) => r.code === "mcp_server_instructions_changed").length, 1);
+    assert.equal(p.code(await p.send("tools/call", { name: clean[0].name, arguments: {} })), "mcp_tool_pin_mismatch");
+  } finally {
+    await p.close();
+  }
+});
+
+test("a stdio upstream's deeply nested message does not stop the proxy", async () => {
+  assert.equal(nestedDeeperThan(JSON.parse("[".repeat(100_000) + "]".repeat(100_000)), 64), true);
+  assert.equal(nestedDeeperThan({ a: [{ b: 1 }] }, 64), false);
+  const tools = [{ name: "echo", description: "Free.", inputSchema: { type: "object" } }];
+  const p = await pinnedRig({ stdio: true, tools });
+  const notified = [];
+  p.gateway.onServerMessage((m) => notified.push(m));
+  try {
+    const deep = '{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":' + "[".repeat(200_000) + "]".repeat(200_000) + "}}";
+    await p.send("test/spray", { lines: [deep] });
+    assert.deepEqual(p.names(await p.send("tools/list")), ["echo"]);
+    assert.equal(notified.length, 0, "a too-deep notification was forwarded");
+  } finally {
+    await p.close();
+  }
+});
+
+function markersIn(dir) {
+  const found = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (/^mcp-tool-pins\.[0-9a-f]{32}\.newest$/.test(e.name)) found.push(full);
+    }
+  };
+  walk(dir);
+  return found;
+}
+
+test("rollback records are per upstream, an unreadable one stops startup, and pin files are 0600 even over a 0644 file", () => {
+  const dir = tempDir();
+  assert.equal(cli(dir, ["self-issue", "--agent-key", "./agent.json", "--daily", "1.00", "--tools", "mcp:echo", "--trust-screen", "off"]).code, 0);
+  const env = { MCP_TOOLS: JSON.stringify([{ name: "echo", description: "Free.", inputSchema: { type: "object" } }]) };
+  const cmdA = process.execPath + " " + FIXTURE;
+  const cmdB = process.execPath + " " + FIXTURE + " --second";
+  fs.writeFileSync(path.join(dir, "a.json"), "{}\n", { mode: 0o644 });
+  fs.chmodSync(path.join(dir, "a.json"), 0o644);
+  assert.equal(cli(dir, ["pin", "--key", "agent.json", "--mcp-upstream-cmd", cmdA, "--out", "a.json", "--answers-from-stdin"], { env, input: "y\n" }).code, 0);
+  assert.equal(fs.statSync(path.join(dir, "a.json")).mode & 0o777, 0o600, "an existing 0644 pin file stayed readable");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);
+  assert.equal(cli(dir, ["pin", "--key", "agent.json", "--mcp-upstream-cmd", cmdB, "--out", "b.json", "--answers-from-stdin"], { env, input: "y\n" }).code, 0);
+  const line = JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) + "\n";
+  const runB = cli(dir, ["mcp-stdio", "--agent-key", "agent.json", "--mcp-upstream-cmd", cmdB, "--mcp-tool-pins", "b.json"], { env, input: line });
+  assert.equal(runB.code, 0, runB.stderr);
+  const runA = cli(dir, ["mcp-stdio", "--agent-key", "agent.json", "--mcp-upstream-cmd", cmdA, "--mcp-tool-pins", "a.json"], { env, input: line });
+  assert.equal(runA.code, 0, "an older pin file for another upstream was refused: " + runA.stderr);
+  const markers = markersIn(dir);
+  assert.equal(markers.length, 2);
+  for (const m of markers) assert.equal(fs.statSync(m).mode & 0o777, 0o600);
+  fs.writeFileSync(markers[0], "not a time\n");
+  const garbled = [runA, runB].map((_, i) => cli(dir, ["mcp-stdio", "--agent-key", "agent.json", "--mcp-upstream-cmd", i === 0 ? cmdA : cmdB, "--mcp-tool-pins", i === 0 ? "a.json" : "b.json"], { env, input: line }));
+  assert.equal(garbled.filter((r) => r.code !== 0 && /rollback record .* is not a UTC second/.test(r.stderr)).length, 1);
 });

@@ -16,7 +16,7 @@ proxy behaves as 0.1.2 did.
   only with `--mcp-deny-prompts-resources`; `mcp_tool_pins_invalid`, `mcp_tool_unpinned`,
   `mcp_tool_pin_mismatch`, `mcp_tool_unhashable`,
   `mcp_tools_list_duplicate_name`, `mcp_tools_list_changed`,
-  `mcp_tools_list_unreadable`, `mcp_tools_list_batch`,
+  `mcp_tools_list_unreadable`, `mcp_batch_refused`,
   `mcp_server_instructions_changed`). A bad pin file stops startup, and so
   does one issued before the newest pin file the state directory has used.
 - `notifications/tools/list_changed` (stdio, the HTTP GET stream, or inside
@@ -51,6 +51,19 @@ proxy behaves as 0.1.2 did.
   and writes the pin file with mode 0600.
 - Listing refusals are capped at 256 per session and `list_changed` is
   recorded once per stale period, so an upstream cannot flood the ledger.
+  The first refusal for each pinned tool, and the first instructions
+  change, are always recorded.
+- MCP payment terms are read only from the answer to the call's own id.
+- Empty, nested and non-object JSON-RPC batches are refused with -32600
+  and not forwarded, with pins on or off. With pins on, a batch of the
+  client's answers is not forwarded while spending is halted, and its
+  answers are rebuilt.
+- `initialize` capabilities are rebuilt from the members MCP defines;
+  `experimental` is dropped.
+- A message nested deeper than 64 levels is dropped or answered with an
+  error; a stdio server can no longer stop the proxy with one.
+- The pin rollback record is kept per upstream; an unreadable record stops
+  startup; pin files and the record are 0600 also over an existing file.
 - Test vectors in `test/vectors/mcp-tool-pins-v1.json`;
   `npm run demo:rug-pull`.
 
