@@ -19,6 +19,12 @@
  * batch-settlement, whose @x402/evm clients also sign now + maxTimeoutSeconds,
  * are refused outright on their own.)
  *
+ * And: a Gateway-named offer that signs Permit2 (assetTransferMethod
+ * "permit2", or the upto scheme) is capped on every seat, while an exact
+ * EIP-3009 batch keeps Gateway's 8-day rule; and an extra that is not plain
+ * data (a toJSON method, a getter, a class instance) never merges with
+ * another entry, so a programmatic caller cannot make two extras key alike.
+ *
  * The seat tests drive the real @x402/fetch client (x402Client and
  * wrapFetchWithPayment) with a scheme that records the window it signs. Intel
  * allows every seller, so the window check is all that stands between the
@@ -43,7 +49,7 @@ import { resolveConfig } from "../src/config.js";
 import { createLocalDecisionSigner } from "../src/decision-token.js";
 import { twzrdOnPaymentRequested } from "../src/mcp-hook.js";
 import { createTwzrdPayingFetch } from "../src/paying-fetch.js";
-import { MAX_VALIDITY_WINDOW_REFUSED } from "../src/payto.js";
+import { GATEWAY_MAX_TIMEOUT_SECONDS, MAX_VALIDITY_WINDOW_REFUSED } from "../src/payto.js";
 import { createTwzrdPolicyFetch } from "../src/policy-fetch.js";
 import { createMemorySpendLedger } from "../src/policy-runtime.js";
 import { safeFetch } from "../src/safe-fetch.js";
@@ -85,6 +91,21 @@ const INTEL_ALLOW = {
   readiness_card: { decision: "allow", can_spend: true, trust_score: 90, wash_flagged: false },
 };
 const quiet = { refuseWashFlagged: false, refuseWashUnknown: false } as const;
+
+/** A Gateway batching offer at its 8-day limit, exempt from the cap only as an exact EIP-3009 batch. */
+const GATEWAY_EXTRA = {
+  name: "GatewayWalletBatched",
+  version: "1",
+  verifyingContract: "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+};
+const EIGHT_DAYS = GATEWAY_MAX_TIMEOUT_SECONDS;
+const gatewayOffer = (extra: Offer = {}, top: Offer = {}): Offer =>
+  offer(EIGHT_DAYS, { extra: { ...GATEWAY_EXTRA, ...extra }, ...top });
+/** Gateway-named entries the stock EVM client signs as Permit2, with deadline = now + maxTimeoutSeconds. */
+const GATEWAY_CAPPED: ReadonlyArray<[string, Offer, readonly string[]]> = [
+  ['Gateway-named, assetTransferMethod "permit2"', gatewayOffer({ assetTransferMethod: "permit2" }), ["exact"]],
+  ["Gateway-named, scheme upto", gatewayOffer({}, { scheme: "upto" }), ["upto"]],
+];
 
 /**
  * A seller that answers 402 with `accepts` (JSON body and PAYMENT-REQUIRED
@@ -182,6 +203,35 @@ test("distinctOffers: an extra JSON cannot write (a cycle, a BigInt) never match
   assert.equal(distinctOffers([looped, looped]).length, 2);
   assert.equal(distinctOffers([big, big]).length, 2);
   assert.equal(sameOffer(big, big), false);
+});
+
+test("distinctOffers: an extra that is not plain data (toJSON, a getter, a class instance) never matches", () => {
+  const a = offer(60);
+  const getter: Offer = { ...USDC_EXTRA };
+  Object.defineProperty(getter, "assetTransferMethod", { get: () => "permit2", enumerable: true });
+  class Extra {
+    name = "USD Coin";
+    version = "2";
+  }
+  const opaque: ReadonlyArray<[string, Offer]> = [
+    ["toJSON", offer(60, { extra: { ...USDC_EXTRA, assetTransferMethod: "permit2", toJSON: () => ({ ...USDC_EXTRA }) } })],
+    ["getter", offer(60, { extra: getter })],
+    ["class instance", offer(60, { extra: new Extra() })],
+  ];
+  for (const [label, other] of opaque) {
+    assert.equal(distinctOffers([a, other]).length, 2, label);
+    assert.equal(distinctOffers([other, other]).length, 2, `${label}: not even itself`);
+    assert.equal(sameOffer(other, other), false, label);
+  }
+});
+
+test("distinctOffers: a non-enumerable extra field counts; plain data without a prototype still matches", () => {
+  const a = offer(60);
+  const hidden: Offer = { ...USDC_EXTRA };
+  Object.defineProperty(hidden, "assetTransferMethod", { value: "permit2", enumerable: false });
+  assert.equal(distinctOffers([a, offer(60, { extra: hidden })]).length, 2);
+  const bare = Object.assign(Object.create(null) as Offer, USDC_EXTRA);
+  assert.equal(distinctOffers([a, offer(60, { extra: bare }), JSON.parse(JSON.stringify(a)) as Offer]).length, 1);
 });
 
 test("variants of one offer count toward the eight-offer limit", async () => {
@@ -285,6 +335,35 @@ for (const [seat, pay] of SEATS) {
   });
 }
 
+// ── Gateway's 8-day rule holds only for an exact EIP-3009 batch ──────────
+
+test("premise: with no gate, the client signs an 8-day Gateway-named entry that signs Permit2", async () => {
+  for (const [label, o, schemes] of GATEWAY_CAPPED) {
+    const m = market([o], schemes);
+    const r = await wrapFetchWithPayment(m.fetch, m.client)(RESOURCE);
+    assert.equal(r.status, 200, label);
+    assert.deepEqual(m.signed, [EIGHT_DAYS], label);
+  }
+});
+
+for (const [seat, pay] of SEATS) {
+  test(`${seat}: an 8-day Gateway-named entry that signs Permit2 refuses; nothing is signed`, async () => {
+    for (const [label, o, schemes] of GATEWAY_CAPPED) {
+      const m = market([o], schemes);
+      await quietly(() => assert.rejects(pay(m), new RegExp(MAX_VALIDITY_WINDOW_REFUSED), label));
+      assert.deepEqual(m.signed, [], `${label}: signed windows`);
+      assert.equal(m.state.paid, 0, `${label}: paid retries`);
+    }
+  });
+
+  test(`${seat}: control, an exact EIP-3009 Gateway batch keeps Gateway's 8-day rule`, async () => {
+    const m = market([gatewayOffer()]);
+    const r = await quietly(() => pay(m));
+    assert.equal(r.status, 200);
+    assert.deepEqual(m.signed, [EIGHT_DAYS]);
+  });
+}
+
 test("MCP hook: a one-year entry listed after a 60 s decoy refuses; a lone 60 s entry is approved", async () => {
   for (const [label, decoy] of DECOYS) {
     const m = market([decoy, YEAR_OFFER]);
@@ -298,6 +377,17 @@ test("MCP hook: a one-year entry listed after a 60 s decoy refuses; a lone 60 s 
     twzrdOnPaymentRequested({ toolName: "t", paymentRequired: m.challenge } as never, resolveConfig({ fetch: m.fetch, ...quiet })),
   );
   assert.equal(ok, true);
+});
+
+test("MCP hook: a Permit2 Gateway entry whose extra.toJSON copies an exempt entry's extra is still checked", async () => {
+  const exempt = gatewayOffer();
+  const mimic = gatewayOffer({ assetTransferMethod: "permit2", toJSON: () => exempt.extra });
+  const hook = (m: Market) =>
+    quietly(() =>
+      twzrdOnPaymentRequested({ toolName: "t", paymentRequired: m.challenge } as never, resolveConfig({ fetch: m.fetch, ...quiet })),
+    );
+  assert.equal(await hook(market([exempt, mimic])), false);
+  assert.equal(await hook(market([exempt])), true, "control: the exempt batch alone");
 });
 
 test("safeFetch: a one-year entry listed after a 60 s decoy refuses before the payer runs", async () => {

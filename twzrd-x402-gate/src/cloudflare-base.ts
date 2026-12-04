@@ -60,9 +60,9 @@ export type CloudflareBaseGateOptions = {
    * Longest `maxTimeoutSeconds` an exact offer may ask for, in seconds (default
    * 300, the package default). The signer sets `validBefore` to now +
    * `maxTimeoutSeconds`; above the cap, or missing, zero, negative or not an
-   * integer, the offer is refused as `max_validity_window_refused`. A Gateway
-   * batching offer keeps its 8-day rule. Anything but a positive integer throws
-   * a TypeError (0.29.1).
+   * integer, the offer is refused as `max_validity_window_refused`. An `exact`
+   * EIP-3009 Gateway batching offer keeps its 8-day rule. Anything but a
+   * positive integer throws a TypeError (0.29.1).
    */
   maxValidityWindowSeconds?: number;
   /**
@@ -474,9 +474,9 @@ function windowRefusal(accept: Record<string, unknown>, maxSeconds: number): Off
     // Circle's client signs a batch as an exact EIP-3009 authorization. A
     // Gateway-named offer that asks for Permit2, or for upto, is signed by the
     // stock EVM client with deadline = now + maxTimeoutSeconds: capped below.
-    const scheme = accept.scheme;
+    // The scheme is compared as written, as @x402/core matches it.
     const method = x.assetTransferMethod;
-    if (typeof scheme === "string" && scheme.trim().toLowerCase() === "exact" && (method === undefined || method === "eip3009")) {
+    if (accept.scheme === "exact" && (method === undefined || method === "eip3009")) {
       return undefined;
     }
   }
@@ -500,7 +500,8 @@ function refusalCode(error: unknown): string {
  * the amount is an ASCII base-unit integer, the asset is Base USDC (or unnamed,
  * which the exact EVM scheme resolves to USDC), v1/v2 duplicates agree, and the
  * validity window is within the cap (a Gateway batching offer: pinned contract
- * and version, at most 8 days).
+ * and version, at most 8 days, and within the cap unless it is an exact
+ * EIP-3009 batch).
  */
 function baseOffer(requirements: CloudflareBaseRequirements, maxSeconds: number): { payTo: string; priceUsdc: number } {
   const accepts = Array.isArray(requirements.accepts) ? requirements.accepts : [];

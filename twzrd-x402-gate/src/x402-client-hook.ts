@@ -353,8 +353,8 @@ async function evaluateHoldingSpend(
 
   // Same class as the conflict refusal, and also unconditional: a non-Solana
   // offer that would keep the signed authorization settleable past the
-  // payer's cap must not reach intel or the signer. Gateway batching keeps
-  // its own 8-day rule; Solana offers are not checked here.
+  // payer's cap must not reach intel or the signer. An exact EIP-3009 Gateway
+  // batch keeps its own 8-day rule; Solana offers are not checked here.
   const maxValidityRefusal = maxValidityWindowRefusal(selectedRequirements, maxValidity);
   if (maxValidityRefusal) {
     const reason = `[twzrd] ${maxValidityRefusal}`;

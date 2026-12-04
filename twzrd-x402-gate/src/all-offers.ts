@@ -23,29 +23,61 @@ export const MAX_DISTINCT_OFFERS = 8;
 export const TOO_MANY_PAYMENT_OPTIONS = "too_many_payment_options";
 
 let opaqueOffers = 0;
+/** Deepest nesting, and longest array, a key part reads before it gives up. */
+const MAX_KEY_DEPTH = 32;
+const MAX_KEY_ARRAY = 10_000;
 
 /**
- * One field of an offer as a key part: tagged by type, so 60 and "60" differ,
- * with object keys sorted, so key order does not split one offer in two. A
- * value JSON cannot write (a BigInt, a cycle) never matches another entry.
+ * A value as canonical text, or undefined when it is not plain data: what
+ * JSON.parse returns, that is null, booleans, numbers, strings, arrays, and
+ * objects whose prototype is Object.prototype or null holding only data
+ * properties. Values are tagged by type, so 60 and "60" differ, and so do 0
+ * and -0; object keys are sorted, so key order does not split one offer in
+ * two. Nothing here calls toJSON or a getter, and a non-enumerable property
+ * counts, because the cap and the signer read properties directly (0.29.1:
+ * JSON.stringify keyed an extra by what its toJSON method returned).
+ */
+function canonical(value: unknown, ancestors: Set<object>): string | undefined {
+  if (value === undefined) return "u";
+  if (value === null) return "null";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "number") return "n:" + (Object.is(value, -0) ? "-0" : String(value));
+  if (typeof value === "string") return "s:" + JSON.stringify(value);
+  if (typeof value !== "object") return undefined; // a BigInt, a symbol, a function
+  const obj = value as object;
+  const isArray = Array.isArray(obj);
+  const proto: unknown = Object.getPrototypeOf(obj);
+  if (isArray ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return undefined;
+  if (ancestors.has(obj) || ancestors.size >= MAX_KEY_DEPTH) return undefined; // a cycle, or too deep
+  ancestors.add(obj);
+  try {
+    const length = isArray ? (obj as unknown[]).length : 0;
+    if (length > MAX_KEY_ARRAY) return undefined;
+    const keys = isArray ? Array.from({ length }, (_, i) => String(i)) : Object.getOwnPropertyNames(obj).sort();
+    const parts: string[] = [];
+    for (const k of keys) {
+      const d = Object.getOwnPropertyDescriptor(obj, k);
+      if (d !== undefined && !("value" in d)) return undefined; // a getter or a setter
+      const part = canonical(d?.value, ancestors);
+      if (part === undefined) return undefined;
+      parts.push(isArray ? part : JSON.stringify(k) + ":" + part);
+    }
+    return isArray ? "[" + parts.join(",") + "]" : "{" + parts.join(",") + "}";
+  } finally {
+    ancestors.delete(obj);
+  }
+}
+
+/**
+ * One field of an offer as a key part. A value that is not plain data (a
+ * BigInt, a cycle, a class instance, a getter, a toJSON method) never
+ * matches another entry, so each such entry is checked on its own.
  */
 function keyPart(value: unknown): string {
-  if (value === undefined) return "u";
-  if (typeof value === "number") return "n:" + (Object.is(value, -0) ? "-0" : String(value));
-  if (typeof value === "string") return "s:" + value;
-  try {
-    // A plain pass first: it throws on a cycle or a BigInt. The key-sorting
-    // pass below copies each object, so it would not see a cycle.
-    JSON.stringify(value);
-    return "j:" + JSON.stringify(value, (_key: string, v: unknown) =>
-      v !== null && typeof v === "object" && !Array.isArray(v)
-        ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, (v as Record<string, unknown>)[k]]))
-        : v,
-    );
-  } catch {
-    opaqueOffers += 1;
-    return "opaque:" + opaqueOffers;
-  }
+  const part = canonical(value, new Set());
+  if (part !== undefined) return part;
+  opaqueOffers += 1;
+  return "opaque:" + opaqueOffers;
 }
 
 /**
@@ -113,8 +145,8 @@ export async function firstRefusedOffer(
     if (f.conflict) return { offer, payTo: f.payTo, reason: f.conflict };
     // Same class as the conflict refusal: whatever entry the payer selects,
     // a non-Solana offer whose signed authorization would outlive the
-    // validity-window cap refuses (Gateway batching and Solana are skipped
-    // inside the check).
+    // validity-window cap refuses (an exact EIP-3009 Gateway batch and
+    // Solana are skipped inside the check).
     const maxValidity = opts.config?.maxValidityWindowSeconds ?? DEFAULT_MAX_VALIDITY_WINDOW_SECONDS;
     const timeoutRefusal = maxValidityWindowRefusal(offer, maxValidity);
     if (timeoutRefusal) return { offer, payTo: f.payTo, reason: timeoutRefusal };

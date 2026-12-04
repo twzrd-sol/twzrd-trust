@@ -54,10 +54,15 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   lower) next to a one-year entry it signs, and only the 60 s entry was checked. Two entries now
   count as one only when `scheme`, `maxTimeoutSeconds` and `extra` agree as well, and the
   network as written (@x402/core matches it case-sensitively), so such variants also count
-  separately toward the eight-offer limit.
+  separately toward the eight-offer limit: a seller that lists one asset on five networks, each
+  as an EIP-3009 and a Permit2 entry, now shows ten offers and is refused
+  `too_many_payment_options` (0.29.0 counted five). An `extra` that is not plain JSON data (a
+  class instance, a getter, a `toJSON` method, a cycle) never counts as the same offer as
+  another entry.
 - **Gateway's 8-day rule covers only what Circle's client signs.** A Gateway batching offer
-  keeps the 8-day rule only when it is `exact` and signs EIP-3009 (`extra.assetTransferMethod`
-  absent or `eip3009`). @x402/evm signs a Permit2 transfer when `assetTransferMethod` is
+  keeps the 8-day rule only when its scheme is exactly `exact` (compared as written, as
+  @x402/core matches it) and it signs EIP-3009 (`extra.assetTransferMethod` absent or exactly
+  `eip3009`). @x402/evm signs a Permit2 transfer when `assetTransferMethod` is
   `permit2`, and for `upto`, whatever `extra.name` says, with a deadline of now +
   `maxTimeoutSeconds`. A Gateway-named offer that asks for either is now capped like any other,
   in the main entry and in `twzrd-x402-gate/cloudflare-base`.
@@ -95,7 +100,10 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
   there and Gateway keeps its 8-day rule. An unsettled Gateway authorization can stay collectable
   for days while its spend-ledger hold counts for one hour under the default cap. The exposure is
   bounded by the buyer's Gateway balance. The exemption covers only an `exact` offer that signs
-  EIP-3009, so the stock @x402/evm Permit2 path cannot use it.
+  EIP-3009, so the stock @x402/evm Permit2 path cannot use it. The gate cannot tell which client
+  will sign: @x402/evm's own `exact` client signs such an offer for the domain name
+  "GatewayWalletBatched" with the `asset` address as `verifyingContract`, and USDC does not
+  accept a signature made for that domain.
 
 ## 0.29.0 (2026-11-29)
 

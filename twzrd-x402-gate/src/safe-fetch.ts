@@ -57,8 +57,9 @@ export type SafeFetchOptions = {
    * (default 300). An offer of any scheme on any network that is not Solana
    * asking for more — or with a missing, zero, negative, NaN, infinite or
    * non-integer `maxTimeoutSeconds` — blocks with
-   * `max_validity_window_refused` before the payer is invoked. Gateway
-   * batching keeps its own 8-day rule; Solana offers are not checked.
+   * `max_validity_window_refused` before the payer is invoked. An `exact`
+   * EIP-3009 Gateway batching offer keeps its own 8-day rule; Solana offers
+   * are not checked.
    */
   maxValidityWindowSeconds?: number;
   gateOnCanSpend?: boolean;

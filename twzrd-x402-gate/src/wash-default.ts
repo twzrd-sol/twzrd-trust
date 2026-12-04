@@ -159,8 +159,8 @@ export type WashDefaultOptions = {
    * Longest `maxTimeoutSeconds` a non-Solana offer of any scheme may ask for
    * (default 300). Above it, or missing, zero, negative or not an integer, the
    * offer refuses with `max_validity_window_refused` before intel (0.29.1).
-   * Gateway batching keeps its 8-day rule. Anything but a positive integer
-   * throws a TypeError.
+   * An `exact` EIP-3009 Gateway batching offer keeps its 8-day rule. Anything
+   * but a positive integer throws a TypeError.
    */
   maxValidityWindowSeconds?: number;
   /** Optional telemetry; never throws into the payment path. */

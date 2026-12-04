@@ -415,6 +415,9 @@ test("B: the Cloudflare Base seat signs what the main entry signs and refuses wi
     withExtra(longGateway(GATEWAY_MAX_TIMEOUT_SECONDS), { assetTransferMethod: "permit2" }),
     { ...withExtra(gatewayOffer(), { assetTransferMethod: "permit2" }), maxTimeoutSeconds: CAP },
     { ...longGateway(GATEWAY_MAX_TIMEOUT_SECONDS), scheme: undefined },
+    // The scheme is compared as written, as @x402/core matches it.
+    { ...longGateway(GATEWAY_MAX_TIMEOUT_SECONDS), scheme: "Exact" },
+    { ...longGateway(GATEWAY_MAX_TIMEOUT_SECONDS), scheme: " exact " },
     // upto is in the test below: this seat refuses any scheme but exact first, with its own code.
   ];
   for (const o of offers) {
@@ -427,11 +430,13 @@ test("B: the Cloudflare Base seat signs what the main entry signs and refuses wi
   }
 });
 
-test("B: the Cloudflare Base seat caps a Gateway-named offer that asks for Permit2 or upto", async () => {
+test("B: the Cloudflare Base seat caps a Gateway-named offer that asks for Permit2 or upto, or spells exact another way", async () => {
   const eightDays = longGateway(GATEWAY_MAX_TIMEOUT_SECONDS);
   const cases: Array<[Record<string, unknown>, string]> = [
     [withExtra(eightDays, { assetTransferMethod: "permit2" }), MAX_VALIDITY_WINDOW_REFUSED],
     [{ ...eightDays, scheme: "upto" }, "scheme_not_exact"],
+    [{ ...eightDays, scheme: "Exact" }, MAX_VALIDITY_WINDOW_REFUSED],
+    [{ ...eightDays, scheme: " exact " }, MAX_VALIDITY_WINDOW_REFUSED],
   ];
   for (const [offer, code] of cases) {
     const r = await cloudflareBase([offer]);

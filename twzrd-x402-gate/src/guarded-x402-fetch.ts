@@ -51,9 +51,10 @@ export type GuardedX402FetchOptions = {
    * (default 300). An offer of any scheme on any network that is not Solana
    * asking for more — or with a missing, zero, negative, NaN, infinite or
    * non-integer `maxTimeoutSeconds` — refuses with
-   * `max_validity_window_refused` before signing. Gateway batching keeps its
-   * own 8-day rule; Solana offers are not checked. Also passed to the TWZRD
-   * evaluator unless `twzrd.maxValidityWindowSeconds` is set.
+   * `max_validity_window_refused` before signing. An `exact` EIP-3009 Gateway
+   * batching offer keeps its own 8-day rule; Solana offers are not checked.
+   * Also passed to the TWZRD evaluator unless `twzrd.maxValidityWindowSeconds`
+   * is set.
    */
   maxValidityWindowSeconds?: number;
   /** Options passed to the existing TWZRD x402 pre-sign evaluator. */

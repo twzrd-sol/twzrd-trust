@@ -141,15 +141,17 @@ function isGatewayBatch(req: Record<string, unknown>): boolean {
 
 /**
  * A Gateway batching offer keeps its 8-day rule only where Circle's client
- * signs it: an `exact` offer that signs EIP-3009 (`extra.assetTransferMethod`
- * absent or "eip3009"). @x402/evm signs a Permit2 transfer for "permit2", and
- * its `upto` scheme signs Permit2 too, whatever `extra.name` says, with
- * deadline = now + `maxTimeoutSeconds`: such an offer is capped like any
- * other (0.29.1).
+ * signs it: scheme exactly "exact", signing EIP-3009
+ * (`extra.assetTransferMethod` absent or exactly "eip3009"). @x402/evm signs
+ * a Permit2 transfer for "permit2", and its `upto` scheme signs Permit2 too,
+ * whatever `extra.name` says, with deadline = now + `maxTimeoutSeconds`: such
+ * an offer is capped like any other (0.29.1). The scheme is compared as
+ * written, as @x402/core matches it, so a client that would normalize "Exact"
+ * or " exact " cannot be handed an 8-day window under another spelling.
  */
 function gatewayWindowExempt(req: Record<string, unknown>): boolean {
   if (!isGatewayBatch(req)) return false;
-  if (typeof req.scheme !== "string" || req.scheme.trim().toLowerCase() !== "exact") return false;
+  if (req.scheme !== "exact") return false;
   const method = (req.extra as Record<string, unknown>).assetTransferMethod;
   return method === undefined || method === "eip3009";
 }
@@ -205,9 +207,9 @@ export const DEFAULT_MAX_VALIDITY_WINDOW_SECONDS = 300;
  * `maxTimeoutSeconds` is above the payer's validity-window cap, or is
  * missing, zero, negative, NaN, infinite or not an integer (0.29.1). Refused
  * before intel and before any signature, on every payer seat that reads the
- * selected requirement. Gateway batching offers keep their own 8-day rule
- * (`gatewayBatchRefusal`), and Solana offers are not checked: x402-solana
- * signs a transfer, not a validity-window authorization.
+ * selected requirement. An `exact` EIP-3009 Gateway batching offer keeps
+ * its own 8-day rule (`gatewayBatchRefusal`), and Solana offers are not
+ * checked: x402-solana signs a transfer, not a validity-window authorization.
  */
 export const MAX_VALIDITY_WINDOW_REFUSED = "max_validity_window_refused";
 

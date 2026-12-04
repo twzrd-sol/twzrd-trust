@@ -120,7 +120,8 @@ export type TwzrdGateConfig = {
    * whose `maxTimeoutSeconds` exceeds it (or is missing, zero, negative, NaN,
    * infinite or non-integer) refuses with
    * `max_validity_window_refused` before intel and before any signature.
-   * Gateway batching keeps its own 8-day rule; Solana offers are not checked
+   * An `exact` EIP-3009 Gateway batching offer keeps its own 8-day rule;
+   * Solana offers are not checked
    * (an exact label list, or `solana:` plus the mainnet, devnet or testnet
    * network reference, compared exactly; a look-alike is capped). Raisable by callers that knowingly want longer windows.
    */
