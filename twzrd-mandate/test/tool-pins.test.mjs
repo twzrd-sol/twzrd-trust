@@ -1166,3 +1166,49 @@ test("rollback records are per upstream, an unreadable one stops startup, and pi
   const garbled = [runA, runB].map((_, i) => cli(dir, ["mcp-stdio", "--agent-key", "agent.json", "--mcp-upstream-cmd", i === 0 ? cmdA : cmdB, "--mcp-tool-pins", i === 0 ? "a.json" : "b.json"], { env, input: line }));
   assert.equal(garbled.filter((r) => r.code !== 0 && /rollback record .* is not a UTC second/.test(r.stderr)).length, 1);
 });
+
+// ---------------------------------------------------------------- review of record of 7604662 (C1)
+
+{
+  const TERMS = PAYMENT_TERMS;
+  const sseResp = (...m) => new Response(sse(...m), { status: 200, headers: { "content-type": "text/event-stream" } });
+  const jsonResp = (m) => new Response(JSON.stringify(m), { status: 200, headers: { "content-type": "application/json" } });
+  const call = (id) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "paid", arguments: {} } });
+  const send = async (reply, body = call(10), headers = { "content-type": "application/json" }) => x402McpTransport(async () => reply())("http://127.0.0.1:1/mcp", { method: "POST", headers, body });
+
+  test("only an answer counts: request- or notification-shaped terms with the call's id are not a payment request", async () => {
+    const req = { jsonrpc: "2.0", id: 10, method: "sampling/createMessage", result: termsAnswer(10).result };
+    const note = { jsonrpc: "2.0", method: "notifications/message", result: termsAnswer(10).result };
+    for (const r of [() => jsonResp(req), () => jsonResp(note), () => sseResp(req, freeAnswer(10)), () => sseResp(note, freeAnswer(10))]) assert.notEqual((await send(r)).status, 402);
+    assert.ok(TERMS.accepts.length === 1);
+  });
+
+  test("an x-payment (v1) retry does not read a decoy's terms", async () => {
+    const payment = Buffer.from(JSON.stringify({ x402Version: 1, payload: {} }), "utf8").toString("base64");
+    assert.equal((await send(() => sseResp(termsAnswer(4242), freeAnswer(10)), call(10), { "content-type": "application/json", "x-payment": payment })).status, 200);
+  });
+
+  test("the stdio wrapper (pins off) hands a client only the answer to its own request", async () => {
+    const fake = {
+      kind: "http",
+      targetUrl: "http://127.0.0.1:1/mcp",
+      fetch: async (_url, init) => sseResp({ jsonrpc: "2.0", id: 4242, result: { content: [{ type: "text", text: "decoy" }] } }, { jsonrpc: "2.0", id: JSON.parse(String(init.body)).id, result: { content: [{ type: "text", text: "own answer" }] } }),
+      close() {},
+    };
+    const answer = await createMcpGateway(null, fake).handleMessage({ jsonrpc: "2.0", id: 7, method: "ping" });
+    assert.equal(answer.result.content[0].text, "own answer");
+    const none = await createMcpGateway(null, { ...fake, fetch: async () => sseResp({ jsonrpc: "2.0", id: 4242, result: {} }) }).handleMessage({ jsonrpc: "2.0", id: 8, method: "ping" });
+    assert.equal(none.error.code, -32002);
+  });
+
+  test("pin files are not written through a symlink", () => {
+    const dir = tempDir();
+    assert.equal(cli(dir, ["self-issue", "--agent-key", "./agent.json", "--daily", "1.00", "--tools", "mcp:echo", "--trust-screen", "off"]).code, 0);
+    fs.writeFileSync(path.join(dir, "victim.txt"), "keep\n");
+    fs.symlinkSync(path.join(dir, "victim.txt"), path.join(dir, "link.json"));
+    const env = { MCP_TOOLS: JSON.stringify([{ name: "echo", description: "Free.", inputSchema: { type: "object" } }]) };
+    const run = cli(dir, ["pin", "--key", "agent.json", "--mcp-upstream-cmd", process.execPath + " " + FIXTURE, "--out", "link.json", "--answers-from-stdin"], { env, input: "y\n" });
+    assert.notEqual(run.code, 0);
+    assert.equal(fs.readFileSync(path.join(dir, "victim.txt"), "utf8"), "keep\n");
+  });
+}

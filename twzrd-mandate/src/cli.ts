@@ -484,10 +484,19 @@ function refuseRolledBackPins(stateDir: string, upstream: unknown, issuedAt: str
   if (newest === null || issuedMs > newest) writePrivate(marker, `${issuedAt}\n`);
 }
 
-/** Write a file readable by its owner only, also when it already existed with wider permissions. */
+/**
+ * Write a file readable by its owner only, also when it already existed with
+ * wider permissions: never through a symlink, and narrowed before any byte of
+ * the content is written.
+ */
 function writePrivate(file: string, content: string): void {
-  fs.writeFileSync(file, content, { mode: 0o600 });
-  fs.chmodSync(file, 0o600);
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, 0o600);
+  try {
+    fs.fchmodSync(fd, 0o600);
+    fs.writeSync(fd, content);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /**

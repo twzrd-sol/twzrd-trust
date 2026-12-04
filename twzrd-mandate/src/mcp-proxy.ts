@@ -306,7 +306,10 @@ export function readReply(headers: Headers, bytes: Uint8Array, forRequest?: { id
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    return isObject(parsed) && mine(parsed) ? { message: parsed, only: true } : null;
+    // Only an answer counts (no method, a result or an error), as in an event stream.
+    return isObject(parsed) && parsed.method === undefined && (parsed.result !== undefined || parsed.error !== undefined) && mine(parsed)
+      ? { message: parsed, only: true }
+      : null;
   } catch {
     return null;
   }
@@ -1173,7 +1176,7 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
     const sessionId = resp.headers.get("mcp-session-id");
     if (sessionId !== null) session["mcp-session-id"] = sessionId;
     if (message.method === "initialize" && resp.ok) {
-      const reply = readReply(resp.headers, resp.body);
+      const reply = readReply(resp.headers, resp.body, { id: message.id });
       const version = reply && isObject(reply.message.result) ? reply.message.result.protocolVersion : undefined;
       if (typeof version === "string") session["mcp-protocol-version"] = version;
     }
@@ -1200,7 +1203,8 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
       return answered ? reply : null;
     }
     if (!answered) return null;
-    const reply = readReply(resp.headers, resp.body);
+    // Only the answer to this request's own id is handed back as its answer.
+    const reply = readReply(resp.headers, resp.body, { id: message.id });
     if (reply !== null && (reply.message.result !== undefined || reply.message.error !== undefined)) return { ...reply.message, id: message.id };
     return rpcError(message.id, -32002, `the MCP upstream answered ${resp.status} without a JSON-RPC message`);
   }
