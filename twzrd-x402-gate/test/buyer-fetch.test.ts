@@ -840,6 +840,28 @@ test("a merchant card is read again once merchantCardCacheMs has passed, and on 
   assert.equal(kept.state.preflights, 2);
 });
 
+test("a kept merchant card with no wash answer, a wash flag or partial coverage refuses again from the cache", async () => {
+  type Card = NonNullable<Parameters<typeof setup>[0]>["merchantCard"];
+  const cases: Array<[string, Card, string]> = [
+    ["no wash answer", { wash_flagged: null }, "twzrd_wash_unknown"],
+    ["wash flagged", { wash_flagged: true, wash_confidence: "full" }, "twzrd_wash_flagged"],
+    ["partial coverage", { wash_flagged: false, wash_confidence: "partial" }, "twzrd_wash_unknown"],
+  ];
+  for (const [name, merchantCard, reason] of cases) {
+    for (const [cacheMs, cards] of [[30_000, 1], [0, 2]] as const) {
+      const h = setup({ merchantCard });
+      const pay = createBuyerFetch({ ...h.config, merchantCardCacheMs: cacheMs });
+      for (const n of [1, 2]) {
+        await assert.rejects(pay(URL), (error: unknown) => error instanceof BuyerFetchBlockedError && error.reason === reason,
+          `${name}, merchantCardCacheMs ${cacheMs}, payment ${n}`);
+      }
+      // Kept, the second payment refused on the card from the cache; not kept, it read the card again.
+      assert.equal(h.state.cards, cards, `${name}, merchantCardCacheMs ${cacheMs}`);
+      assert.equal(h.state.signs, 0, name);
+    }
+  }
+});
+
 test("one payment's intel deadline leaves the shared preflight to a payment that joined it later", async () => {
   // About 500 ms of margin on every side: the first deadline (1.5 s) passes 500 ms before the
   // answer (2 s); the second payment joins about 1 s into the 1.5 s join window; its own

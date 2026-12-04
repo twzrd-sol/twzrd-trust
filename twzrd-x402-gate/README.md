@@ -1811,6 +1811,12 @@ card is kept: when an answer to an earlier request arrives after a newer one, no
 card is kept and the next payment reads it again. The preflight is never reused,
 so every payment still gets its own decision, and an intel outage still refuses.
 
+With a card kept, the first-buyer re-read (`refuseUnevaluated: false`) gets the
+same card from the cache, so a change to the card between the two reads is not
+seen; only the re-read's fresh preflight can show it. Identical payments in
+flight share one preflight answer, its `preflight_id` included, so intel counts
+one preflight for them; each payment still gets its own decision row.
+
 `attribution: { integration, runId }` (0.30.1, opt-in) adds
 `X-TWZRD-Integration` and `X-TWZRD-Run-Id` to the free preflight and sets
 `X-Twzrd-Caller` to `<integration>@<gate version>`. Omitted, nothing is added;
