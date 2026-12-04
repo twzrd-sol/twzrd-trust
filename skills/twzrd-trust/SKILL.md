@@ -26,14 +26,14 @@ homepage: https://intel.twzrd.xyz
 metadata:
   version: "1.14.0"
   canonical_url: https://intel.twzrd.xyz/skill.md
-  gate_npm: twzrd-x402-gate@0.21.0
+  gate_npm: twzrd-x402-gate@0.29.0
   x402_solana_npm: x402-solana@3.0.1
   # Floor, not an exact pin: a receipt verifier should track the newest
   # signature-checking code, and an exact pin goes stale on every publish.
   # Floor must stay >= 1.4 - V7 freshness binding requires it; 1.3.x rejects
   # live receipts (unknown AO_REPUTATION_RECEIPT_V7 domain). See
   # test_receipt_verifier_pin.py.
-  verifier_npm: "twzrd-receipt-verifier@^1.4.0"
+  verifier_npm: "twzrd-receipt-verifier@^1.4.6"
   openclaw:
     requires:
       bins: [curl]
@@ -61,7 +61,7 @@ Ten terms used below, one line each.
 - **payTo**: the wallet that receives a payment, read from the seller's 402 (`accepts[].payTo`). It is what TWZRD scores. A seller can list a different payTo on each rail.
 - **readiness card**: the free preflight answer (`POST /v1/intel/preflight`): `decision` (allow, warn or block), `can_spend`, `recommended_cap_usdc` and reason codes. Advice for your policy, never permission to spend.
 - **unknown subject**: TWZRD has no evidence on this wallet (`null_reason: "unknown_subject"`, `score: null`). Not a clean seller. Do not read that card's `trust_score` or `can_spend` as a score or a go-ahead.
-- **wash_flagged**: on the free merchant card. `true` means the seller's inbound payments look like a ring of wallets paying each other: refuse. `null` means never evaluated, not clean.
+- **wash_flagged**: on the free merchant card, and on the ReadinessCard (section 1 below). `true` means the seller's inbound payments look like a ring of wallets paying each other: refuse. `null` means never evaluated, not clean.
 - **price_kind**: whether a listed price is a unit price (`exact`), a ceiling (`upto_cap`) or `unknown`. An unlabeled `0.05` is the paid-trust default, not a unit price.
 - **pay-path gate (AutoGate)**: `twzrd-x402-gate` seated on your x402 client's pay path (`installTwzrdAutoGate`, `createTwzrdBeforePaymentHook`). It refuses before your signer runs. Free preflight alone enforces nothing.
 - **Path A / Path B**: Path A is optional paid intel (`/quick` $0.001, `/trust` $0.05). Path B is the free refuse seat, the pay-path gate; it succeeds when a blocked payment shows `signer_invocations: 0`.
@@ -99,7 +99,7 @@ not paid trust. Paid trust is optional Path A (paid intel).
   stay unit prices. Omit leftover `price_usdc` on preflight curl.
 - wash hard-stop: `wash_flagged=true` never soft-allows (preflight `block`,
   merchant `refuse`). `null` = never evaluated, not clean.
-- Refuse path: honor `decision=block` / `next_action.decision=refuse` /
+- Refuse path: honor preflight `decision=block` / merchant_card `decision=refuse` /
   owned `GET /v1/intel/refuse-fixture`. Path B success is signer=0.
 
 TWZRD is not a marketplace that ranks services from settlement volume.
@@ -116,11 +116,11 @@ No API key. No signup. Free tier needs nothing but curl.
 |------|---------|
 | **REFUSE dogfood** (owned) | `GET https://intel.twzrd.xyz/v1/intel/refuse-fixture` is **HTTP 402** (`payment-required` header + 402 body). It is not a helper JSON. PayTo is `fixture.pay_to` and `accepts[0].payTo` = `CnTmHDXVEafkc8sFSzNky9w5zwk63Bk2mHZZodorjhvR`. A naive curl looks like a failed paywall. Then `POST /v1/intel/preflight` that payTo — do not expect `merchant_card.wash_flagged` to catch it. **TWZRD synthetic hard refuse** for AutoGate proof (signer=0). Not a third-party brand judgment. |
 | **WARN** control | minifetch `https://minifetch.com/api/v1/x402/extract/url-preview?url=https://github.com` (GET, 0.002 USDC) · `46vMcwuC4sK11sB3gkLhyA7J7GEwfkhn5rFyDtihBwqe` |
-| Preflight **warn / high score** (not a refuse-proof; card wash is **not** stable) | `BJGdsDXJFy63eCAnX3UmGfShp8BuqbtkTfcamyRGr7VQ` |
+| Third-party worked example (preflight **warn**; not a refuse or wash proof; its card follows corpus coverage) | `BJGdsDXJFy63eCAnX3UmGfShp8BuqbtkTfcamyRGr7VQ` |
 
 > Free preflight `decision=block` is a **policy on settlement-graph shape** (or the owned dogfood fixture), not a finding that a product is illegitimate. Thin/captive inbound is normal for **new or tested endpoints** — those get **warn+cap**, not hard refuse.
 
-> BJGd is preflight **warn+cap** with a high teaser score. `merchant_card.wash_flagged` can flip with `in_corpus`. Do not use BJGd as the refuse-proof — use the **owned refuse-fixture** for AutoGate signer=0 dogfood.
+> BJGd is a third-party wallet, preflight **warn+cap**. Its score and `merchant_card.wash_flagged` follow corpus coverage: on 2026-11-05 preflight read `null_reason: unknown_subject` (score 45, insufficient free evidence) and the card read `wash_flagged: null` (never evaluated, not clean). Do not use BJGd as the refuse-proof — use the **owned refuse-fixture** for AutoGate signer=0 dogfood.
 
 ### Buyer success metric
 
@@ -148,14 +148,14 @@ curl -sS -X POST https://intel.twzrd.xyz/v1/intel/preflight \
 # 2) PRIMARY seat — stock PayAI client beforePayment (x402-solana@3.0.1).
 #    Gate runs AFTER requirement selection, BEFORE signTransaction. Do not only
 #    describe the enrollment step — seat the gate on a signer path.
-npm install twzrd-x402-gate@0.21.0 x402-solana@3.0.1
+npm install twzrd-x402-gate@0.29.0 x402-solana@3.0.1
 # createX402Client({ wallet, network: "solana",
 #   beforePayment: createTwzrdBeforePaymentHook({ refuseWashFlagged: true }) })
 
 # 2b) Prove refuse-before-sign (signer=0). Published tarball has no examples/;
 #     bin/ is the proof path. Optional peers are not auto-installed, so on a
 #     cold machine run the full line first:
-# npm install twzrd-x402-gate@0.21.0 x402-solana@3.0.1 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
+# npm install twzrd-x402-gate@0.29.0 x402-solana@3.0.1 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
 # node node_modules/twzrd-x402-gate/bin/twzrd-gate-eval-refuse.js
 
 # 3) OPTIONAL Path A (paid intel) — start at 0.001 USDC /quick. Does not enforce.
@@ -216,7 +216,7 @@ exist. Correct install is `clawhub install` or `npx clawhub install` above.
 **Primary (stock PayAI `x402-solana@3.0.1`):**
 
 ```bash
-npm install twzrd-x402-gate@0.21.0 x402-solana@3.0.1
+npm install twzrd-x402-gate@0.29.0 x402-solana@3.0.1
 ```
 
 ```ts
@@ -311,7 +311,7 @@ Opt out: `requireReceipt: false` and/or `escalateOnWarn: false`.
 **Fallback CLI only** (agents that only run a script and stop do not clear W1):
 
 ```bash
-npm install twzrd-x402-gate@0.21.0 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
+npm install twzrd-x402-gate@0.29.0 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
 node node_modules/twzrd-x402-gate/bin/twzrd-gate-eval-refuse.js
 ```
 
@@ -389,10 +389,18 @@ Read `readiness_card.decision` and **`next_action.command`**:
 - `warn` / `allow` -> host pay path: run `gate_eval_live` (refuse transcript). Cap spend on warn.
   Paid trust is optional Path A only — never the protection completion criterion.
 
-**`wash_flagged` is NOT on the ReadinessCard.** It lives on the free
-`merchant_card` (rule 2 below) — a preflight response has no such field, so an
-implementer reading `readiness_card.wash_flagged` gets `undefined`, which is not
-"clean". Wash refuse requires the second call.
+**`readiness_card.wash_flagged`** is on every ReadinessCard, with the same value as
+`decision_envelope.evidence.wash_flagged`. Read it at the card's top level:
+- `true` -> a wash signal. Do not pay.
+- `null` -> never evaluated (`null_reason` is `unknown_subject`, `insufficient_signal`,
+  `evaluation_failed` or `no_subject`). Not clean.
+- `false` -> no wash signal on a seller the corpus knows. When the card has no
+  structured wash field, `false` only means no caveat mentions wash.
+
+Free HTTP preflight strips `proof.provider_reputation` (part of the paid `/quick`
+diagnostic), so `proof.provider_reputation.wash_flagged` is absent there; the MCP
+tool keeps it. Keep step 2 either way: the merchant card's `wash_flagged` is the
+graph evaluation.
 
 Also returned: `trust_score`, `caveats[]`, and `proof`. The response carries `can_spend` -
 price-aware under the free cap. Gate hard on `decision=block`. Fail open on preflight
@@ -405,15 +413,22 @@ but say so in your output.
 curl -s "https://intel.twzrd.xyz/v1/intel/merchant_card/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs"
 ```
 
+Two shapes, same values. The default card (HTTP, and the MCP `get_merchant_card`
+tool unless `full=true`) is compact: `decision`, `recommendation` and `reason` sit
+at the top level and there is no `next_action`. With `?full=true` (MCP
+`full=true`) the full card carries them as `next_action.decision`,
+`next_action.recommended.step` and `next_action.reason`, with no top-level
+`decision`. On the default card `next_action.decision` is `undefined`, not a pass.
+
 Read the graph card:
 - `wash_flagged: true` -> hard-stop (preflight `block`, merchant `refuse`). Never
   warn / allow / quick / proceed. Intel surfaces never soft-allow. Gate default
   is refuse (`refuseWashFlagged: true`).
 - `wash_flagged: false` -> evaluated, no wash. `wash_flagged: null` -> **never evaluated**
-  (not clean) - read `next_action.decision` (`refuse` / `insufficient_evidence` /
+  (not clean) - read `decision` (`refuse` / `insufficient_evidence` /
   `no_negative_signal`), do not fall through as if nothing was flagged. A corpus
   outage or an unevaluated wash axis both collapse into `insufficient_evidence`
-  here; `next_action.reason` names which one actually happened. Card
+  here; `reason` names which one actually happened. Card
   unreachable -> treat the same as null.
 - `catalog_enriched: true` is listing metadata only (`claim: catalog_listing_only` or
   `resource_listing_only`), not proof of service quality and not a reason to override wash.
@@ -434,10 +449,11 @@ merchant_card still refuses.
 Wash only **tightens** preflight. Card unreachable -> fail-open (no invent wash).
 
 `merchant_card.wash_flagged` is **null** on the owned refuse payTo `CnTmHDXV…`
-(never evaluated, not in corpus) — the card's `next_action` fails closed to
-`refuse` (`step: do_not_pay`), so a card-only agent that reads `next_action`
-**will** abort. Preflight remains the canonical, mandatory block basis for
-that fixture regardless. Do not use BJGd as the refuse-proof — preflight is
+(never evaluated, not in corpus), and the card reads `decision:
+insufficient_evidence` (`recommendation: quick`), not `refuse`. Preflight on the
+same payTo reads `decision: block`, `wash_flagged: true` (checked 2026-11-24).
+A card-only agent aborts there only if it treats null as not clean, as above.
+Preflight is the canonical, mandatory block basis for that fixture. Do not use BJGd as the refuse-proof — preflight is
 warn+cap even when a card once showed wash.
 
 ### 3) Prefer TWZRD as facilitator when you settle (the settle rail)
@@ -489,8 +505,9 @@ Solana accept carries `extra.feePayer`, which may change with
 `@x402/svm ExactSvmScheme`. For a Base accept, use
 `next_action.commands.agentcash_base_fetch` only when the 402 includes it; it
 selects Base and caps the quoted amount. Trust and merchant receipt routes omit
-that command because Base settlement does not currently deliver their promised
-portable V7 receipt. The recipient is rail-specific: the current Solana accept pays
+that generic command: `/trust` offers the explicitly named
+`agentcash_base_intel_fetch` instead (a Base settlement returns the same signed
+V7 receipt), and `/merchant` is Solana-only. The recipient is rail-specific: the current Solana accept pays
 `GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs`, while Base pays
 `0xfB9819456bd9248A9D3c9E12F4cb7bBda5fc2578`. Do not assume `accepts[0]`, a
 fixed fee payer, or a shared payee across rails. The scored `{pubkey}` is not
@@ -526,9 +543,9 @@ is the teaser for the **seller you are about to pay**. Portable V7 is optional.
 - For a Base accept, use `next_action.commands.agentcash_base_fetch` only when
   the 402 includes it; it explicitly selects Base and caps payment at the quote.
 - On `/trust`, `next_action.commands.agentcash_base_intel_fetch` is an optional
-  Base-only purchase of the paid trust JSON. Base may not return the portable
-  V7 receipt; use it only when the data is sufficient. Choose a supported
-  Solana accept and a compatible client when you require V7.
+  Base purchase of the paid trust JSON and the signed V7 receipt; the Base tx
+  hash is the receipt's `settlement_tx`. The subject wallet in the path must
+  still be a Solana address.
 - `/merchant` offers the signed merchant receipt on Solana only; it does not
   include a Base accept.
 - For a Solana accept with `extra.feePayer`, use `@x402/svm` `ExactSvmScheme`
@@ -550,19 +567,18 @@ npx agentcash@0.17.1 fetch --payment-network base --max-amount 0.001 \
   'https://intel.twzrd.xyz/v1/intel/quick/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs'
 ```
 
-Optional portable V7 receipt: pay `/trust` with a supported Solana accept and a
-client that honors `accepts[].extra.feePayer`. The optional
-`commands.agentcash_base_intel_fetch` buys the paid JSON on Base, but Base may
-not return the portable V7 receipt. Use that command only when the JSON intel
-is sufficient; choose Solana when you need the signed credential.
+Optional portable V7 receipt: pay `/trust` on either rail. For the Solana accept,
+use a client that honors `accepts[].extra.feePayer`. For Base, the optional
+`commands.agentcash_base_intel_fetch` selects Base and caps the charge, and the
+signed V7 receipt comes back with the Base tx hash as `settlement_tx`.
 
 Unpaid Path A `next_action.command` is a `PAYMENT-SIGNATURE` retry curl on
 **this** challenge. On `/trust`, `commands.agentcash_base_intel_fetch` is an
-explicit optional Base purchase of trust data; it may not return portable V7.
+explicit optional Base purchase of the same trust data and signed V7 receipt.
 The cheaper Quick sibling exposes
 `commands.cheaper_quick_challenge`, which fetches that route's unpaid 402. Read
-its own `accepts[]` before selecting a rail. For the signed Trust receipt, use
-the `@x402/svm` path above.
+its own `accepts[]` before selecting a rail. For a Solana accept, use the
+`@x402/svm` path above.
 
 **Raw x402 flow** (any payer skill / `@wzrd_sol/sdk` / `@x402/fetch`):
 
@@ -575,8 +591,8 @@ First request returns 402 with `accepts[]` **and** `next_action.command`
 (PAYMENT-SIGNATURE retry). AgentCash appears as
 `commands.agentcash_base_fetch` only when the route has an advertised Base
 accept that can deliver the described product. Trust has a separately named
-`commands.agentcash_base_intel_fetch` for paid JSON that may lack V7; merchant
-receipt routes do not offer Base.
+`commands.agentcash_base_intel_fetch` that buys the same paid JSON and V7
+receipt on Base; merchant receipt routes do not offer Base.
 
 ### Paid Solana GET: one signed retry
 
@@ -668,9 +684,10 @@ reconcile the transaction before starting another payment.
 > Its `accepts[]` may also be multi-rail (that fixture offers Base *and* Solana) with a
 > third-party `extra.feePayer` — pin the rail you intend to pay.
 
-Sign and retry with the payment header. A supported Solana settlement returns
-the renormalized trust model and portable Ed25519-signed V7 receipt. Base may
-return paid trust intel without the portable receipt.
+Sign and retry with the payment header. A Solana or Base settlement returns the
+renormalized trust model and the portable Ed25519-signed V7 receipt; on Base the
+receipt's `settlement_tx` is the Base tx hash. The subject wallet in the path
+must be a Solana address.
 
 Pass the seller counterparty on every paid call (`?seller_wallet=` here, `?merchant=` on
 market intel routes). A below-threshold seller can be refused settlement (402,
@@ -759,7 +776,7 @@ the scored subject for the payment recipient. Retry this same resource request
 with the payment header. Response fields that matter:
 - `attestation_kind: merchant_track_record` (observed inbound payment graph, **not** payer trust, identity, or customer demand)
 - `merchant_track_record` / `demand_quality_snapshot` (may still show wash_flagged honestly)
-- `twzrd_receipt` (portable V7 Ed25519 receipt) + settlement `tx` for a supported Solana accept; Base receipt issuance is deferred
+- `twzrd_receipt` (portable V7 Ed25519 receipt) + settlement `tx` for a supported Solana accept; `/merchant` is Solana-only, with no Base accept
 - Zero inbound -> `422` with `charged:false` (settle-when-deliverable; no charge)
 
 ### 3) Offline verify (trusts no TWZRD runtime after you have the JSON)
@@ -768,7 +785,7 @@ Save `twzrd_receipt` to `receipt.json`, then either:
 
 ```bash
 # A) published CLI (offline crypto) — floor pin so npm publish does not stale the skill
-npx 'twzrd-receipt-verifier@^1.4.0' receipt.json --pubkey Ak5SQwHpuQAqU7ty7ZWX7qgF39A9yi72c22KNn8sHzvS
+npx 'twzrd-receipt-verifier@^1.4.6' receipt.json --pubkey Ak5SQwHpuQAqU7ty7ZWX7qgF39A9yi72c22KNn8sHzvS
 
 # B) server verify endpoint (optional; recompute+sig check)
 curl -s -X POST https://intel.twzrd.xyz/v1/receipts/verify \
@@ -798,8 +815,8 @@ Same tools as step 3 above — works for merchant track-record receipts **and** 
 `/v1/intel/trust` receipts:
 
 ```bash
-npx 'twzrd-receipt-verifier@^1.4.0' receipt.json --pubkey Ak5SQwHpuQAqU7ty7ZWX7qgF39A9yi72c22KNn8sHzvS
-# Also on PyPI: `pip install 'twzrd-receipt-verifier>=1.4.0'`
+npx 'twzrd-receipt-verifier@^1.4.6' receipt.json --pubkey Ak5SQwHpuQAqU7ty7ZWX7qgF39A9yi72c22KNn8sHzvS
+# Also on PyPI: `pip install 'twzrd-receipt-verifier>=1.4.6'`
 # resolves. Keep the >=1.4 floor on BOTH registries - V7 freshness binding
 # requires it. 1.3.x rejects live V7 (unknown AO_REPUTATION_RECEIPT_V7 domain).
 curl -s -X POST https://intel.twzrd.xyz/v1/receipts/verify \
@@ -854,9 +871,9 @@ Re-call: `evaluateRecall(receipt)` / `shouldRecheckTrusted(receipt)` from
 leaf-bound). `shouldRecheck` is compatibility-only unauthenticated advice.
 
 Do not overclaim external traction. Paid Path A / V7 receipts are 0.05 USDC x402
-on Solana mainnet. Completions x402 is a separate Solana-only $0.01 SKU.
+on Solana or Base mainnet. Completions x402 is a separate Solana-only $0.01 SKU.
 Per-merchant Base cards and free preflight are scored from x402_base_daily (provisional
-thresholds, no paid receipts); the bulk directory still carries wash=`unknown` for
+thresholds, no paid receipt for a Base subject wallet); the bulk directory still carries wash=`unknown` for
 Base/Polygon. Do not invent wash flags off-Solana. Re-check directory / health
 rather than freezing a one-day corpus probe. Ranking settlement volume is not
 ranking a catalog of services to buy.
