@@ -1,7 +1,39 @@
-# MCP tool pinning for @twzrd1111/mandate (spec, draft)
+# MCP tool pinning for @twzrd1111/mandate (spec)
 
-Status: draft for review. Nothing here is built. Written 2026-12-04 against
-twzrd-trust main 60c4c19 (mandate 0.1.2 on npm; same mandate source as main).
+Status: built in mandate 0.2.0 (unreleased), on a local branch under review.
+Written 2026-12-04 against twzrd-trust main 60c4c19 (mandate 0.1.2 on npm).
+Section 5.0 was added after the first review of record; where it is stricter
+than a later section, 5.0 wins.
+
+## 5.0 Forwarding rule (all paths, pins on)
+
+Nothing the upstream sends reaches the client as it came. From any reply
+(JSON, SSE, the GET stream, a stdio line) the proxy hands on only:
+
+- the one answer whose id equals the request's id, rebuilt as
+  `{jsonrpc, id, result}` or `{jsonrpc, id, error}` (an answer with both is
+  unreadable for `tools/list` and `initialize`, and only its error is kept
+  otherwise), after the gate for `tools/list` and `initialize`;
+- messages that carry a method (notifications, server requests), rebuilt as
+  `{jsonrpc, id?, method, params?}`.
+
+Every other message (an answer to another id, an unsolicited answer on stdio
+or on the GET stream) is dropped. SSE lines end at CRLF, LF or a lone CR, and
+events are re-encoded from the parsed message, never copied. A non-2xx reply
+keeps its status and headers but its body is replaced by the proxy's own
+JSON-RPC error; a GET reply that is not an event stream is handed on with no
+body; the client's own answers to server requests get an empty 202. A
+`tools/call` reply is cleaned the same way inside the call transport, before
+the runtime hashes it, so `responseSha256` is of the bytes the client gets.
+
+`initialize` is rebuilt from `protocolVersion`, `capabilities`,
+`serverInfo.name` and `serverInfo.version` (each string cut to 200
+characters), and `instructions` when they match the pin. A key that folds to
+`instructions` (case, NFKC) counts as changed instructions. A result that is
+not an object is refused.
+
+One gate serves every client of a sidecar (the stdio proxy has one client);
+run one client per sidecar until state is kept per `mcp-session-id`.
 
 ## 1. Problem
 
@@ -235,16 +267,18 @@ work. (Refusing the session is decision D4.)
   the upstream body unread. With pins on, a `tools/list` request is answered
   by a buffered exchange instead: forward the request, read the full reply with
   the existing `readCapped(..., MAX_BODY_BYTES)` and `readReply` (JSON or SSE),
-  gate it, answer the client with plain `application/json`. If the SSE reply
-  carries more than one message (server requests or notifications ride along),
-  those are handled per 5.5 and not forwarded raw.
+  gate it, and answer the client with plain `application/json`, or with a
+  re-encoded SSE stream when rebuilt notifications ride along (5.0).
 - **stdio path.** `handleMessage` already buffers; gate the reply there.
 - **Gate.** For each upstream tool: build the pin object; on canonicalization
   failure strip it (`mcp_tool_unhashable`); if its name has no pin strip it
   (`mcp_tool_unpinned`); if the hash differs strip it
   (`mcp_tool_pin_mismatch`); otherwise keep it. Record each stripped tool
   once per session per (name, seen hash), not once per listing, so a polling
-  client cannot flood the ledger.
+  client cannot flood the ledger, and at most 256 distinct listing refusals per
+  session, then one summary line. A drifted or unhashable pinned tool is
+  withdrawn from the last committed listing at once. In strict mode a refused
+  page voids the committed listing, so no earlier listing vouches for a call.
 - **Strip, not refuse.** The client receives a valid listing of the matching
   tools. Refusing the whole listing on one drifted tool would let any single
   tool change deny service for all of them; stripping keeps the poisoned text
@@ -262,7 +296,7 @@ work. (Refusing the session is decision D4.)
 ### 5.4 `notifications/tools/list_changed`
 
 Set `listStale = true` and record `mcp_tools_list_changed` (outcome
-`control`, once per notification). Forward the notification to the client, so
+`control`, once each time calls start being refused, not per notification). Forward the notification to the client, so
 it re-lists through the gate. While `listStale` is true every `tools/call` is
 refused with `mcp_tools_list_changed` until a complete re-list (all pages) has
 been gated. The proxy does not re-list on its own: a re-list it initiated would
@@ -281,8 +315,8 @@ Where the notification arrives:
 ### 5.5 Other server-to-client messages
 
 Server requests (`sampling/createMessage`, `elicitation/create`, `roots/list`)
-and other notifications are forwarded as today. They are out of scope for
-pinning; listed here so the parser in 5.3/5.4 forwards rather than drops them.
+and other notifications are forwarded, rebuilt per 5.0. Their content is not
+pinned.
 
 ### 5.6 `tools/call`
 

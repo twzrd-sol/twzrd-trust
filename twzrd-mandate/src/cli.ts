@@ -124,6 +124,7 @@ Approve MCP tools
       --pins <file>                  the current pin file, to compare against
       --out <file>                   default ./mcp-tool-pins.json
       --yes                          re-sign without asking; refused when anything is new or changed
+      --answers-from-stdin           read y/N answers from a pipe (by default approvals need a terminal)
       --trust-issuer <pubkey>        when set, only these keys may sign pins (serve checks the same)
 
 Operate
@@ -441,6 +442,7 @@ function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGat
   if (runtime === null) fail("--mcp-tool-pins needs a mandate");
   const loaded = loadToolPinsFile(pinsFile, { mandate: runtime.mandate, upstream: named.pinUpstream, trustedIssuers: trustedIssuers(flags) });
   if (!loaded.ok) fail(`refusing to start: ${loaded.code}: ${loaded.detail}`);
+  refuseRolledBackPins(runtime.stateDir, loaded.pins.doc.issuedAt);
   if (loaded.pins.agentCanRepin) {
     process.stderr.write(
       "warning: the MCP tool pins are signed by this self-mandated agent's own key, so the agent can re-pin a changed tool; pass --trust-issuer to require an operator key\n",
@@ -451,6 +453,28 @@ function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGat
   return createMcpGateway(runtime, named.open(), {
     pins: { pins: loaded.pins, strict, denyPromptsResources: flags["mcp-deny-prompts-resources"] === true },
   });
+}
+
+/**
+ * Refuse a pin file older than the newest one this state directory has
+ * started with: putting back an older signed file must not restore a tool
+ * approval that a re-pin withdrew. Someone who can also write the state
+ * directory can remove the marker; this guards the pin file path only.
+ */
+function refuseRolledBackPins(stateDir: string, issuedAt: string): void {
+  const marker = path.join(stateDir, "mcp-tool-pins.newest");
+  const issuedMs = parseUtcSecond(issuedAt);
+  if (issuedMs === null) fail(`refusing to start: mcp_tool_pins_invalid: issuedAt ${issuedAt} is not a UTC second`);
+  let newest: number | null = null;
+  try {
+    newest = parseUtcSecond(fs.readFileSync(marker, "utf8").trim());
+  } catch {
+    newest = null;
+  }
+  if (newest !== null && issuedMs < newest) {
+    fail(`refusing to start: mcp_tool_pins_invalid: this pin file was issued at ${issuedAt}, before one this state directory already used (${formatUtcSecond(newest)}); an older pin file cannot be put back`);
+  }
+  if (newest === null || issuedMs > newest) fs.writeFileSync(marker, `${issuedAt}\n`, { mode: 0o600 });
 }
 
 /**
@@ -471,6 +495,7 @@ async function pinCommand(argv: string[]): Promise<number> {
       pins: { type: "string" },
       out: { type: "string" },
       yes: { type: "boolean" },
+      "answers-from-stdin": { type: "boolean" },
     },
     strict: true,
   });
@@ -532,18 +557,23 @@ async function pinCommand(argv: string[]): Promise<number> {
     out(`  ${row.status.padEnd(9)}  ${row.name}  ${row.hash.slice(0, 21)}...`);
     if (row.status !== "unchanged") {
       if (row.status === "changed") out(`             was ${(previous?.tools.get(row.name) ?? "").slice(0, 21)}...`);
-      out(`             ${escapeUntrusted(canonicalJson(row.pin), 2000)}`);
+      // Shown whole: the hash being approved covers every character, so every character is shown.
+      out(`             ${escapeUntrusted(canonicalJson(row.pin), Number.POSITIVE_INFINITY)}`);
     }
   }
   for (const name of gone) out(`  gone       ${name}  (no longer listed; its pin is dropped)`);
   if (instructionsChanged) {
-    out(`  instructions ${previous === null ? "new" : "changed"}: ${typeof snapshot.instructions === "string" ? escapeUntrusted(snapshot.instructions, 2000) : "(none)"}`);
+    out(`  instructions ${previous === null ? "new" : "changed"}: ${typeof snapshot.instructions === "string" ? escapeUntrusted(snapshot.instructions, Number.POSITIVE_INFINITY) : "(none)"}`);
   }
   const pending = rows.filter((r) => r.status !== "unchanged");
   if (values.yes === true && (pending.length > 0 || instructionsChanged)) {
     fail(`refusing --yes: ${pending.length} tool(s) are new or changed${instructionsChanged ? " and the instructions changed" : ""}; run without --yes and approve each one`);
   }
-  const tools: Record<string, string> = {};
+  if (values.yes !== true && (pending.length > 0 || instructionsChanged) && process.stdin.isTTY !== true && values["answers-from-stdin"] !== true) {
+    // "yes | mandate pin" would approve what --yes refuses to.
+    fail("approvals are read from a terminal; stdin is not one. Pass --answers-from-stdin to read y/N answers from it");
+  }
+  const tools = Object.create(null) as Record<string, string>;
   let instructions = previous?.instructions ?? (instructionsHash(undefined) as string);
   let approved = 0;
   const rl = values.yes === true ? null : readline.createInterface({ input: process.stdin, terminal: false });
@@ -577,7 +607,7 @@ async function pinCommand(argv: string[]): Promise<number> {
     tools,
   };
   const file = path.resolve(values.out ?? "mcp-tool-pins.json");
-  fs.writeFileSync(file, `${JSON.stringify(signToolPins(body, key), null, 2)}\n`);
+  fs.writeFileSync(file, `${JSON.stringify(signToolPins(body, key), null, 2)}\n`, { mode: 0o600 });
   out(`wrote ${file}: ${Object.keys(tools).length} tools pinned (${approved} newly approved, ${pending.length - approved} declined, ${gone.length} gone), expires ${body.expiresAt}`);
   return 0;
 }

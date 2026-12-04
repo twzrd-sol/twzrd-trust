@@ -117,6 +117,52 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** How long a buffered upstream exchange may take with pins on. */
+const UPSTREAM_TIMEOUT_MS = 120_000;
+
+/** Two JSON-RPC ids are the same request's: equal strings or equal numbers. */
+function sameId(a: unknown, b: unknown): boolean {
+  return (typeof a === "string" || typeof a === "number") && a === b;
+}
+
+/** An upstream message that answers a request: no method, and a result or an error. */
+function isAnswer(m: JsonRpcMessage): boolean {
+  return typeof m.method !== "string" && (m.result !== undefined || m.error !== undefined);
+}
+
+/**
+ * With pins on, a message from the upstream reaches the client only rebuilt.
+ * One that carries a method (a notification or a server request) keeps its
+ * JSON-RPC members and nothing else; anything else (an answer the client did
+ * not ask this exchange for) is null and is dropped.
+ */
+function serverMessageOf(m: JsonRpcMessage): JsonRpcMessage | null {
+  if (typeof m.method !== "string") return null;
+  return {
+    jsonrpc: "2.0",
+    ...(typeof m.id === "string" || typeof m.id === "number" ? { id: m.id } : {}),
+    method: m.method,
+    ...(m.params !== undefined ? { params: m.params } : {}),
+  };
+}
+
+/** An upstream answer rebuilt under the client's id: its error, or else its result, never both. */
+function answerOf(m: JsonRpcMessage, id: unknown, fixedError?: string): JsonRpcMessage {
+  if (m.error !== undefined) {
+    const e = isObject(m.error) ? m.error : {};
+    const code = typeof e.code === "number" && Number.isInteger(e.code) ? e.code : -32603;
+    if (fixedError !== undefined) return rpcError(id, code, fixedError);
+    return { jsonrpc: "2.0", id: id ?? null, error: { code, message: typeof e.message === "string" ? e.message : "error", ...(e.data !== undefined ? { data: e.data } : {}) } };
+  }
+  return { jsonrpc: "2.0", id: id ?? null, result: m.result };
+}
+
+/** Messages as one HTTP body: plain JSON for one, an SSE stream for several. */
+function encodeMessages(messages: JsonRpcMessage[]): { type: string; body: Buffer } {
+  if (messages.length === 1) return { type: "application/json", body: Buffer.from(JSON.stringify(messages[0]), "utf8") };
+  return { type: "text/event-stream", body: Buffer.from(messages.map((m) => `event: message\ndata: ${JSON.stringify(m)}\n\n`).join(""), "utf8") };
+}
+
 /** An upstream MCP server reached over Streamable HTTP. `headers` are added to every request (an upstream API key, say). */
 export function createHttpUpstream(url: string, opts: { fetch?: typeof fetch; headers?: Record<string, string> } = {}): McpUpstream {
   const target = new URL(url);
@@ -219,13 +265,7 @@ export function readReply(headers: Headers, bytes: Uint8Array): { message: JsonR
   const type = (headers.get("content-type") ?? "").toLowerCase();
   if (type.includes("text/event-stream")) {
     const events: JsonRpcMessage[] = [];
-    for (const block of text.split(/\r?\n\r?\n/)) {
-      const data = block
-        .split(/\r?\n/)
-        .filter((l) => l.startsWith("data:"))
-        .map((l) => l.slice(5).replace(/^ /, ""))
-        .join("\n");
-      if (data.length === 0) continue;
+    for (const data of sseDataOf(text)) {
       try {
         const parsed: unknown = JSON.parse(data);
         if (isObject(parsed)) events.push(parsed);
@@ -254,9 +294,7 @@ export function readAllMessages(headers: Headers, bytes: Uint8Array): JsonRpcMes
   }
   if ((headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")) {
     const events: JsonRpcMessage[] = [];
-    for (const block of text.split(/\r?\n\r?\n/)) {
-      const data = sseData(block);
-      if (data.length === 0) continue;
+    for (const data of sseDataOf(text)) {
       try {
         const parsed: unknown = JSON.parse(data);
         if (isObject(parsed)) events.push(parsed);
@@ -274,9 +312,19 @@ export function readAllMessages(headers: Headers, bytes: Uint8Array): JsonRpcMes
   }
 }
 
+/** The data of each event in an SSE text. Lines end at CRLF, LF or a lone CR, as the SSE spec reads them. */
+function sseDataOf(text: string): string[] {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n\n")
+    .map(sseData)
+    .filter((d) => d.length > 0);
+}
+
+/** The data lines of one event block whose line ends are already LF. */
 function sseData(block: string): string {
   return block
-    .split(/\r?\n/)
+    .split("\n")
     .filter((l) => l.startsWith("data:"))
     .map((l) => l.slice(5).replace(/^ /, ""))
     .join("\n");
@@ -504,7 +552,8 @@ function pinRefusalResult(id: unknown, refusal: PinRefusal, record: DecisionReco
  * checked here, because the upstream is itself a mandate sidecar.
  */
 export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUpstream, opts: McpGatewayOptions = {}): McpGateway {
-  const transport = x402McpTransport(upstream.fetch);
+  const baseTransport = x402McpTransport(upstream.fetch);
+  let transport: typeof fetch = baseTransport;
   // The stdio wrapper is one client with one session.
   const session: Record<string, string> = {};
   if (opts.pins !== undefined && runtime === null) throw new Error("MCP tool pins need a mandate runtime");
@@ -535,18 +584,73 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
   function observe(message: JsonRpcMessage): void {
     if (gate !== null && message.method === LIST_CHANGED) gate.listChanged();
   }
+  /** A message the upstream sent on its own (stdio, or riding in a reply): forwarded only if it carries a method, and rebuilt. */
   function fromServer(message: JsonRpcMessage): void {
-    observe(message);
-    listener?.(message);
+    const rebuilt = serverMessageOf(message);
+    if (rebuilt === null) return; // an answer to nothing this exchange asked: dropped
+    observe(rebuilt);
+    listener?.(rebuilt);
   }
   if (gate !== null && upstream.kind === "stdio") upstream.onMessage = fromServer;
+  if (gate !== null) transport = pinnedCallTransport(baseTransport);
+
+  /**
+   * The tools/call transport with pins on. The reply is cleaned here, before
+   * the runtime sees it, so the response hash on the ledger is of the bytes the
+   * client gets: one answer, to this call's id, plus rebuilt messages that carry
+   * a method (a list_changed among them is seen). Answers to other ids are dropped.
+   */
+  function pinnedCallTransport(inner: typeof fetch): typeof fetch {
+    return async (input, init) => {
+      const resp = await inner(input, init);
+      if (resp.status === 402) return resp; // the payment challenge, read by the runtime itself
+      let requestId: unknown;
+      try {
+        const raw = init?.body;
+        const text = typeof raw === "string" ? raw : Buffer.from((raw ?? "") as Uint8Array).toString("utf8");
+        requestId = (JSON.parse(text) as JsonRpcMessage).id;
+      } catch {
+        requestId = undefined;
+      }
+      const headers = new Headers(resp.headers);
+      headers.delete("content-length");
+      headers.delete("content-encoding");
+      const reply = (status: number, messages: JsonRpcMessage[]): Response => {
+        const { type, body } = encodeMessages(messages);
+        headers.set("content-type", type);
+        return new Response(body, { status, headers });
+      };
+      if (!resp.ok) {
+        await resp.body?.cancel().catch(() => {});
+        return reply(resp.status, [rpcError(requestId, -32002, `the MCP upstream answered ${resp.status}`)]);
+      }
+      const bytes = await readCapped(resp, MAX_BODY_BYTES);
+      const messages = bytes.length > 0 ? readAllMessages(resp.headers, bytes) : [];
+      if (messages === null) return reply(200, [rpcError(requestId, -32002, "the MCP upstream's reply to tools/call is not a JSON-RPC message")]);
+      const kept: JsonRpcMessage[] = [];
+      let answered = false;
+      for (const m of messages) {
+        const rebuilt = serverMessageOf(m);
+        if (rebuilt !== null) {
+          observe(rebuilt);
+          kept.push(rebuilt);
+        } else if (!answered && isAnswer(m) && sameId(m.id, requestId)) {
+          answered = true;
+          kept.push(answerOf(m, requestId));
+        }
+      }
+      if (!answered) kept.push(rpcError(requestId, -32002, "the MCP upstream's reply carries no answer to this tools/call"));
+      return reply(resp.status, kept);
+    };
+  }
 
   function deniedMethod(method: unknown): boolean {
     return gate !== null && gate.denyPromptsResources && typeof method === "string" && /^(prompts|resources)\//.test(method);
   }
   function denial(id: unknown): JsonRpcMessage {
+    const record = recordPin({ outcome: "refused", code: "mcp_prompts_resources_denied", tool: null, detail: "prompts/* and resources/* are refused while tool pins are on" });
     return rpcError(id, -32001, "TWZRD mandate: mcp_prompts_resources_denied. prompts/* and resources/* are refused while tool pins are on (--mcp-deny-prompts-resources)", {
-      twzrd_mandate: { outcome: "refused", layer: 3, code: "mcp_prompts_resources_denied" },
+      twzrd_mandate: { outcome: "refused", layer: 3, code: "mcp_prompts_resources_denied", signatures: 0, ledgerSeq: record.seq, mandateId: record.mandateId },
     });
   }
 
@@ -564,6 +668,7 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
           headers: { ...headers, accept: "application/json, text/event-stream", "content-type": "application/json" },
           body: Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list", ...(cursor !== undefined ? { params: { cursor } } : {}) })),
           redirect: "manual",
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
         const bytes = await readCapped(raw, MAX_BODY_BYTES);
         messages = raw.ok ? readAllMessages(raw.headers, bytes) : null;
@@ -571,7 +676,7 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
         g.listUnreadable(`the proxy's own tools/list failed (${(err as Error).message})`);
         return;
       }
-      const answer = messages?.find((m) => m.method === undefined && m.id === id && m.result !== undefined);
+      const answer = messages?.find((m) => isAnswer(m) && sameId(m.id, id) && m.result !== undefined && m.error === undefined);
       if (answer === undefined) {
         g.listUnreadable("the proxy's own tools/list got no result");
         for (const m of messages ?? []) if (m.method !== undefined) fromServer(m);
@@ -659,9 +764,11 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
 
   /**
    * The server-sent stream with pins on: read event by event, never piped.
-   * list_changed marks the listing stale; an answer (which would carry
-   * content the gate never checked) is dropped; an event that cannot be read
-   * ends the stream and marks the listing stale.
+   * Lines end at CRLF, LF or a lone CR, as an SSE client reads them. Each
+   * event that carries a method is re-encoded from its parsed message (no
+   * upstream bytes are written); list_changed marks the listing stale; an
+   * answer is dropped; an event that cannot be read ends the stream and marks
+   * the listing stale. A reply that is not an event stream is not handed on.
    */
   async function gatedServerStream(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const g = gate as PinGate;
@@ -674,20 +781,16 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
     }
     const out: Record<string, string> = {};
     resp.headers.forEach((value, key) => {
-      if (!DROP_RESPONSE_HEADERS.has(key)) out[key] = value;
+      if (!DROP_RESPONSE_HEADERS.has(key) && key !== "content-type") out[key] = value;
     });
     if (!resp.ok || resp.body === null || !(resp.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")) {
-      let bytes: Uint8Array = new Uint8Array();
-      try {
-        bytes = await readCapped(resp, MAX_BODY_BYTES);
-      } catch {
-        // an answer too large to hand on is not handed on
-      }
-      res.writeHead(resp.status, out);
-      res.end(Buffer.from(bytes));
+      await resp.body?.cancel().catch(() => {});
+      res.writeHead(resp.ok ? 502 : resp.status, out);
+      res.end();
       return;
     }
-    res.writeHead(resp.status, out);
+    res.writeHead(resp.status, { ...out, "content-type": "text/event-stream", "cache-control": "no-cache" });
+    res.flushHeaders(); // upstream comments are not handed on, so nothing else would send the headers yet
     const reader = resp.body.getReader();
     let clientGone = false;
     res.on("close", () => {
@@ -696,6 +799,7 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
     });
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let buffer = "";
+    let carry = ""; // a CR at the end of a chunk may be the first half of a CRLF
     const lost = (why: string): void => {
       if (!clientGone) g.listChanged(why);
       reader.cancel().catch(() => {});
@@ -703,22 +807,24 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
     try {
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+        let text = carry + (done ? decoder.decode() : decoder.decode(value, { stream: true }));
+        carry = "";
+        if (!done && text.endsWith("\r")) {
+          carry = "\r";
+          text = text.slice(0, -1);
+        }
+        buffer += text.replace(/\r\n?/g, "\n");
         if (buffer.length > MAX_BODY_BYTES) {
           lost("the server stream sent an event over the size limit");
           break;
         }
-        let at: RegExpExecArray | null;
+        let at: number;
         let broken = false;
-        while ((at = /\r?\n\r?\n/.exec(buffer)) !== null) {
-          const block = buffer.slice(0, at.index);
-          buffer = buffer.slice(at.index + at[0].length);
+        while ((at = buffer.indexOf("\n\n")) >= 0) {
+          const block = buffer.slice(0, at);
+          buffer = buffer.slice(at + 2);
           const data = sseData(block);
-          if (data.length === 0) {
-            res.write(`${block}\n\n`);
-            continue;
-          }
+          if (data.length === 0) continue; // a comment or keep-alive: nothing to hand on
           let parsed: unknown;
           try {
             parsed = JSON.parse(data);
@@ -730,11 +836,12 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
             broken = true;
             break;
           }
-          if (parsed.method === undefined) continue;
-          observe(parsed);
-          res.write(`${block}\n\n`);
+          const rebuilt = serverMessageOf(parsed);
+          if (rebuilt === null) continue; // an answer on the server stream: dropped
+          observe(rebuilt);
+          res.write(`event: message\ndata: ${JSON.stringify(rebuilt)}\n\n`);
         }
-        if (broken) break;
+        if (broken || done) break;
       }
     } catch {
       lost("the server stream could not be read");
@@ -743,73 +850,123 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
   }
 
   /**
-   * One POST exchange with pins on, read whole: an initialize or tools/list
-   * answer is gated before the client sees it, list_changed anywhere in the
-   * reply is seen, and nothing the gate has not read is forwarded.
+   * What goes back to the client for one exchange with pins on, from every
+   * message the upstream sent: the answer to this request's id (gated for
+   * tools/list and initialize, always rebuilt), and rebuilt messages that
+   * carry a method. Answers to other ids are dropped. Notifications are seen
+   * after the answer is gated, so a list_changed in the same reply leaves the
+   * listing stale.
+   */
+  function gatedReply(message: JsonRpcMessage, token: ReturnType<PinGate["beginPage"]> | null, messages: JsonRpcMessage[]): { reply: JsonRpcMessage | null; extras: JsonRpcMessage[] } {
+    const g = gate as PinGate;
+    const id = message.id;
+    const isRequest = typeof message.method === "string" && (typeof id === "string" || typeof id === "number");
+    const answer = isRequest ? (messages.find((m) => isAnswer(m) && sameId(m.id, id)) ?? null) : null;
+    let reply: JsonRpcMessage | null = null;
+    if (isRequest && message.method === "tools/list") {
+      if (answer === null || (answer.error !== undefined && answer.result !== undefined) || token === null) {
+        reply = pinRpcError(id, g.listUnreadable(answer === null ? "the tools/list reply carries no answer to this request" : "the tools/list answer carries both an error and a result"));
+      } else if (answer.error !== undefined) {
+        reply = answerOf(answer, id, "the MCP upstream refused tools/list");
+      } else {
+        const gated = g.listPage(token, answer.result);
+        reply = gated.ok ? { jsonrpc: "2.0", id, result: gated.result } : pinRpcError(id, gated.refusal);
+      }
+    } else if (isRequest && message.method === "initialize") {
+      if (answer !== null && answer.error !== undefined && answer.result === undefined) {
+        reply = answerOf(answer, id, "the MCP upstream refused initialize");
+      } else if (answer === null || answer.error !== undefined) {
+        reply = rpcError(id, -32002, "the upstream's initialize answer could not be read, so its instructions cannot be checked");
+      } else {
+        const gated = g.initialize(answer.result);
+        reply = gated.ok ? { jsonrpc: "2.0", id, result: gated.result } : pinRpcError(id, gated.refusal);
+      }
+    } else if (isRequest) {
+      reply = answer !== null ? answerOf(answer, id) : rpcError(id, -32002, "the MCP upstream's reply carries no answer to this request");
+    }
+    const extras: JsonRpcMessage[] = [];
+    for (const m of messages) {
+      if (m === answer) continue;
+      const rebuilt = serverMessageOf(m);
+      if (rebuilt === null) continue;
+      observe(rebuilt);
+      extras.push(rebuilt);
+    }
+    return { reply, extras };
+  }
+
+  /** The client's answers to server requests (a lone answer or a batch of them): forwarded; nothing the upstream says back is handed on. */
+  async function forwardSilently(req: http.IncomingMessage, res: http.ServerResponse, body: Uint8Array): Promise<void> {
+    try {
+      const resp = await upstream.fetch(upstream.targetUrl, {
+        method: "POST",
+        headers: forwardHeaders(flatHeaders(req)),
+        body: Buffer.from(body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+      await resp.body?.cancel().catch(() => {});
+      res.writeHead(resp.ok ? 202 : resp.status).end();
+    } catch {
+      res.writeHead(502).end();
+    }
+  }
+
+  /**
+   * One POST exchange with pins on, read whole. Only what gatedReply returns
+   * is handed on, re-encoded; a reply that is not 2xx JSON-RPC becomes the
+   * proxy's own error, keeping the status and headers (a 401's
+   * WWW-Authenticate, a session's 404) but none of the upstream's body.
    */
   async function bufferedExchange(req: http.IncomingMessage, res: http.ServerResponse, message: JsonRpcMessage, body: Uint8Array): Promise<void> {
     const g = gate as PinGate;
-    const isList = message.method === "tools/list";
+    if (typeof message.method !== "string") {
+      await forwardSilently(req, res, body);
+      return;
+    }
+    const id = message.id;
+    const isRequest = typeof id === "string" || typeof id === "number";
+    const isList = isRequest && message.method === "tools/list";
     const token = isList ? g.beginPage(firstListPage(message)) : null;
     let resp: Response;
     let bytes: Uint8Array;
     try {
-      resp = await upstream.fetch(upstream.targetUrl, { method: "POST", headers: forwardHeaders(flatHeaders(req)), body: Buffer.from(body), redirect: "manual" });
+      resp = await upstream.fetch(upstream.targetUrl, {
+        method: "POST",
+        headers: forwardHeaders(flatHeaders(req)),
+        body: Buffer.from(body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
       bytes = await readCapped(resp, MAX_BODY_BYTES);
     } catch (err) {
-      if (isList) {
-        writeJson(res, 200, pinRpcError(message.id, g.listUnreadable(`the listing could not be read (${(err as Error).message})`)));
-        return;
-      }
-      writeJson(res, 502, rpcError(message.id ?? null, -32002, `the MCP upstream could not be reached: ${(err as Error).message}`));
+      if (isList) writeJson(res, 200, pinRpcError(id, g.listUnreadable(`the listing could not be read (${(err as Error).message})`)));
+      else if (isRequest) writeJson(res, 502, rpcError(id, -32002, `the MCP upstream could not be reached: ${(err as Error).message}`));
+      else res.writeHead(502).end();
       return;
     }
     const out: Record<string, string> = {};
     resp.headers.forEach((value, key) => {
       if (!DROP_RESPONSE_HEADERS.has(key) && key !== "content-type") out[key] = value;
     });
-    const messages = resp.ok && bytes.length > 0 ? readAllMessages(resp.headers, bytes) : null;
-    const answer = messages?.find((m) => m.method === undefined && (m.result !== undefined || m.error !== undefined)) ?? null;
-    let replaced: JsonRpcMessage | null = null;
-    if (isList && message.id !== undefined) {
-      if (answer === null) {
-        const refusal = g.listUnreadable(resp.ok ? "the tools/list reply carries no JSON-RPC answer" : `the upstream answered ${resp.status} to tools/list`);
-        for (const m of messages ?? []) if (m.method !== undefined) observe(m);
-        writeJson(res, resp.ok ? 200 : resp.status, pinRpcError(message.id, refusal), out);
-        return;
-      }
-      if (answer.error !== undefined) replaced = answer;
-      else {
-        const gated = g.listPage(token as NonNullable<typeof token>, answer.result);
-        replaced = gated.ok ? { ...answer, result: gated.result } : pinRpcError(answer.id ?? message.id, gated.refusal);
-      }
-    } else if (message.method === "initialize" && message.id !== undefined) {
-      if (resp.ok && answer === null) {
-        writeJson(res, 200, rpcError(message.id, -32002, "the upstream's initialize answer could not be read, so its instructions cannot be checked"), out);
-        return;
-      }
-      if (answer !== null && answer.result !== undefined) {
-        const gated = g.initialize(answer.result);
-        replaced = gated.ok ? { ...answer, result: gated.result } : pinRpcError(answer.id ?? message.id, gated.refusal);
-      }
-    }
+    const messages = !resp.ok ? null : bytes.length > 0 ? readAllMessages(resp.headers, bytes) : [];
     if (messages === null) {
-      // Not JSON-RPC (an empty 202, an HTTP error page): handed on as it came. Nothing in it is a tool definition.
-      const type = resp.headers.get("content-type");
-      res.writeHead(resp.status, { ...out, ...(type !== null ? { "content-type": type } : {}) });
-      res.end(Buffer.from(bytes));
+      const why = resp.ok ? "is not a JSON-RPC message" : `was HTTP ${resp.status}`;
+      const status = resp.ok ? 200 : resp.status;
+      if (isList) writeJson(res, status, pinRpcError(id, g.listUnreadable(`the upstream's tools/list reply ${why}`)), out);
+      else if (isRequest) writeJson(res, status, rpcError(id, -32002, `the MCP upstream's reply ${why}`), out);
+      else res.writeHead(resp.ok ? 202 : resp.status, out).end();
       return;
     }
-    // The answer is gated first, so a list_changed in the same reply leaves the listing stale.
-    for (const m of messages) if (m !== answer && m.method !== undefined) observe(m);
-    const final = messages.map((m) => (m === answer && replaced !== null ? replaced : m));
-    if (final.length === 1) {
-      writeJson(res, resp.status, final[0], out);
+    const { reply, extras } = gatedReply(message, token, messages);
+    const all = reply !== null ? [...extras, reply] : extras;
+    if (all.length === 0) {
+      res.writeHead(202, out).end();
       return;
     }
-    const sse = Buffer.from(final.map((m) => `event: message\ndata: ${JSON.stringify(m)}\n\n`).join(""), "utf8");
-    res.writeHead(resp.status, { ...out, "content-type": "text/event-stream", "content-length": String(sse.length) });
-    res.end(sse);
+    const encoded = encodeMessages(all);
+    res.writeHead(200, { ...out, "content-type": encoded.type, "content-length": String(encoded.body.length) });
+    res.end(encoded.body);
   }
 
   async function handleHttp(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -872,6 +1029,11 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
             .map((m) => pinRpcError(m.id, { code: "mcp_tools_list_batch", detail: `a batch cannot carry requests while tool pins are on (ledger ${record.seq})` }));
           if (answers.length === 0) res.writeHead(202).end();
           else writeJson(res, 200, answers);
+          return;
+        }
+        if (gate !== null) {
+          // Only answers to server requests are left in this batch.
+          await forwardSilently(req, res, body);
           return;
         }
       } else if (isObject(message) && deniedMethod(message.method)) {
@@ -962,27 +1124,27 @@ export function createMcpGateway(runtime: MandateRuntime | null, upstream: McpUp
       const version = reply && isObject(reply.message.result) ? reply.message.result.protocolVersion : undefined;
       if (typeof version === "string") session["mcp-protocol-version"] = version;
     }
-    if (gate !== null && message.method !== "tools/call") {
-      const messages = resp.ok ? readAllMessages(resp.headers, resp.body) : null;
-      const answer = messages?.find((m) => m.method === undefined && (m.result !== undefined || m.error !== undefined)) ?? null;
-      let out: JsonRpcMessage | null = null;
-      if (isList) {
-        if (answer === null) out = pinRpcError(message.id, gate.listUnreadable(resp.ok ? "the tools/list reply carries no JSON-RPC answer" : `the upstream answered ${resp.status} to tools/list`));
-        else if (answer.error !== undefined) out = { ...answer, id: message.id };
-        else {
-          const gated = gate.listPage(token as NonNullable<typeof token>, answer.result);
-          out = gated.ok ? { ...answer, result: gated.result, id: message.id } : pinRpcError(message.id, gated.refusal);
+    if (gate !== null) {
+      if (message.method === "tools/call") {
+        // The pinned call transport already cleaned this reply: the answer goes back, the rest to the listener.
+        const messages = readAllMessages(resp.headers, resp.body) ?? [];
+        for (const m of messages) {
+          const rebuilt = serverMessageOf(m);
+          if (rebuilt !== null) listener?.(rebuilt);
         }
-      } else if (message.method === "initialize" && answer !== null && answer.result !== undefined) {
-        const gated = gate.initialize(answer.result);
-        out = gated.ok ? { ...answer, result: gated.result, id: message.id } : pinRpcError(message.id, gated.refusal);
-      } else if (message.method === "initialize" && resp.ok) {
-        out = rpcError(message.id, -32002, "the upstream's initialize answer could not be read, so its instructions cannot be checked");
+        if (!answered) return null;
+        const answer = messages.find((m) => isAnswer(m) && sameId(m.id, message.id));
+        return answer !== undefined ? answerOf(answer, message.id) : rpcError(message.id, -32002, `the MCP upstream answered ${resp.status} without an answer to this call`);
       }
-      // Gated answer first: a list_changed riding in the same reply leaves the listing stale.
-      for (const m of messages ?? []) if (m !== answer && m.method !== undefined) fromServer(m);
-      if (!answered) return null;
-      if (out !== null) return out;
+      const messages = !resp.ok ? null : resp.body.length > 0 ? readAllMessages(resp.headers, resp.body) : [];
+      if (messages === null) {
+        if (!answered) return null;
+        const why = resp.ok ? "is not a JSON-RPC message" : `was HTTP ${resp.status}`;
+        return isList ? pinRpcError(message.id, gate.listUnreadable(`the upstream's tools/list reply ${why}`)) : rpcError(message.id, -32002, `the MCP upstream's reply ${why}`);
+      }
+      const { reply, extras } = gatedReply(message, token, messages);
+      for (const m of extras) listener?.(m);
+      return answered ? reply : null;
     }
     if (!answered) return null;
     const reply = readReply(resp.headers, resp.body);

@@ -27,6 +27,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       return answer({ tools });
     case "tools/call":
       return answer({ content: [{ type: "text", text: JSON.stringify(message.params?.arguments ?? {}) }] });
+    case "test/spray":
+      // Raw lines first (unsolicited answers, say), then the answer.
+      for (const raw of message.params.lines) process.stdout.write(`${raw}\n`);
+      return answer({});
     case "test/set_tools":
       tools = message.params.tools;
       answer({});

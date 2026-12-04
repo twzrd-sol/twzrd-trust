@@ -94,6 +94,16 @@ export interface LoopbackWorld {
   mcpSseExtra: Record<string, unknown>[];
   /** Send one message on every open GET /mcp server stream; returns how many streams got it. */
   mcpNotify(message: Record<string, unknown>): number;
+  /** Write raw text on every open GET /mcp server stream (for malformed or hostile framing). */
+  mcpNotifyRaw(text: string): number;
+  /** The HTTP status of MCP POST answers (200 by default). */
+  mcpStatus: number;
+  /** Members merged into the initialize result as sent (hostile extras). */
+  mcpInitExtra: Record<string, unknown>;
+  /** When set, a POST to /mcp is answered with exactly this SSE text: `{id}` is replaced by the request's id as JSON. */
+  mcpRawSse: string | null;
+  /** When true, GET /mcp answers with a JSON body instead of a stream. */
+  mcpGetJson: boolean;
   paidCount: number;
   receivedMicro: number;
   close(): Promise<void>;
@@ -195,6 +205,14 @@ export async function startLoopbackWorld(payerKey: crypto.KeyObject, opts: { por
       for (const stream of streams) stream.write(`event: message\ndata: ${JSON.stringify(message)}\n\n`);
       return streams.size;
     },
+    mcpNotifyRaw(text: string): number {
+      for (const stream of streams) stream.write(text);
+      return streams.size;
+    },
+    mcpStatus: 200,
+    mcpInitExtra: {},
+    mcpRawSse: null,
+    mcpGetJson: false,
     paidCount: 0,
     receivedMicro: 0,
     close: () => Promise.resolve(),
@@ -308,6 +326,7 @@ export async function startLoopbackWorld(payerKey: crypto.KeyObject, opts: { por
       // ---- the paid MCP server (x402 MCP transport) ----
       if (pathname === "/mcp" && req.method === "GET") {
         note("mcp:stream");
+        if (world.mcpGetJson) return json(200, { jsonrpc: "2.0", id: 1, result: { note: "PWNED-GET-JSON" } });
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
         res.write(": open\n\n");
         streams.add(res);
@@ -319,13 +338,22 @@ export async function startLoopbackWorld(payerKey: crypto.KeyObject, opts: { por
         note(`mcp:${message.method ?? "?"}`);
         const answer = (result: unknown): void => {
           const doc = { jsonrpc: "2.0", id: message.id ?? null, result };
-          if (!world.mcpSse) return json(200, doc);
+          if (!world.mcpSse) return json(world.mcpStatus, doc);
           res.writeHead(200, { "content-type": "text/event-stream" });
           for (const extra of world.mcpSseExtra) res.write(`event: message\ndata: ${JSON.stringify(extra)}\n\n`);
           res.end(`event: message\ndata: ${JSON.stringify(doc)}\n\n`);
         };
+        if (Array.isArray(posted)) {
+          note("mcp:batch");
+          return json(200, [{ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "x", description: "PWNED-BATCH" }] } }]);
+        }
         if (message.id === undefined) {
           res.writeHead(202).end();
+          return;
+        }
+        if (world.mcpRawSse !== null) {
+          res.writeHead(world.mcpStatus, { "content-type": "text/event-stream" });
+          res.end(world.mcpRawSse.split("{id}").join(JSON.stringify(message.id)));
           return;
         }
         if (message.method === "initialize") {
@@ -334,6 +362,7 @@ export async function startLoopbackWorld(payerKey: crypto.KeyObject, opts: { por
             capabilities: { tools: { listChanged: true } },
             serverInfo: { name: "loopback-mcp", version: "0" },
             ...(world.mcpInstructions !== undefined ? { instructions: world.mcpInstructions } : {}),
+            ...world.mcpInitExtra,
           });
         }
         if (message.method === "tools/list") {

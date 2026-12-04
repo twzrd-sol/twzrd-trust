@@ -34,6 +34,9 @@ export const FORBIDDEN_PIN_KEYS: ReadonlySet<string> = new Set(["__proto__", "co
 /** A tool name the allow-list can name: "mcp:" + name must fit the mandate's tool pattern (printable ASCII, 200 at most). */
 export const PIN_TOOL_NAME_RE = /^[\x21-\x7e]{1,196}$/;
 const MAX_PIN_DEPTH = 64;
+/** Distinct listing refusals recorded per gate before one summary line and silence. */
+export const MAX_LISTING_RECORDS = 256;
+const fold = (key: string): string => key.normalize("NFKC").toLowerCase();
 /** How long a gated listing vouches for a tools/call before the gate lists again. */
 export const LISTING_MAX_AGE_MS = 60_000;
 const TOOL_HASH_RE = /^mtp1:[0-9a-f]{64}$/;
@@ -48,7 +51,8 @@ export type PinRefusalCode =
   | "mcp_tools_list_changed"
   | "mcp_tools_list_unreadable"
   | "mcp_tools_list_batch"
-  | "mcp_server_instructions_changed";
+  | "mcp_server_instructions_changed"
+  | "mcp_prompts_resources_denied";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -344,10 +348,13 @@ export function loadToolPinsFile(filePath: string, options: VerifyToolPinsOption
  * and long text is cut with a count of what was left out.
  */
 export function escapeUntrusted(text: string, max = 400): string {
-  const escaped = text.replace(
-    /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
-    (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`,
-  );
+  // Everything outside printable ASCII is shown as \u{hex}: control,
+  // bidi, zero-width, tag and variation-selector characters can never hide text from the reader.
+  let escaped = "";
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) as number;
+    escaped += cp >= 0x20 && cp <= 0x7e ? ch : `\\u{${cp.toString(16)}}`;
+  }
   if (escaped.length <= max) return escaped;
   return `${escaped.slice(0, max)}... (+${escaped.length - max} more characters)`;
 }
@@ -421,10 +428,21 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
   let committedAt = 0;
   let building: { epoch: number; names: Set<string>; seen: Map<string, string>; partial: boolean } | null = null;
   const recorded = new Set<string>();
+  let capped = false;
 
+  // Listing refusals are recorded once per (code, tool, seen hash), and at most
+  // MAX_LISTING_RECORDS of them per session: an upstream that renames tools on
+  // every page cannot grow the ledger without bound.
   const once = (d: PinDecision): void => {
     const key = [d.code, d.tool ?? d.toolNameSha256 ?? "", d.seenSha256 ?? ""].join("|");
     if (recorded.has(key)) return;
+    if (recorded.size >= MAX_LISTING_RECORDS) {
+      if (!capped) {
+        capped = true;
+        record({ outcome: "refused", code: d.code, tool: null, detail: `more than ${MAX_LISTING_RECORDS} distinct listing refusals in this session; further ones are not recorded` });
+      }
+      return;
+    }
     recorded.add(key);
     record(d);
   };
@@ -441,9 +459,34 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
     strict,
     denyPromptsResources: options.denyPromptsResources === true,
     initialize(result) {
-      if (!isObject(result)) return { ok: true, result };
+      if (!isObject(result)) {
+        return { ok: false, refusal: { code: "mcp_server_instructions_changed", detail: "the initialize result is not an object, so its instructions cannot be checked" } };
+      }
+      // A key that reads as "instructions" to a case-insensitive decoder, but is not
+      // exactly it, counts as changed instructions.
+      const variant = Object.keys(result).some((k) => k !== "instructions" && fold(k) === "instructions");
       const seen = instructionsHash(result.instructions);
-      if (seen === pins.instructions) return { ok: true, result };
+      // Rebuilt from a fixed member list: protocolVersion, capabilities, serverInfo name and
+      // version, and instructions when they match the pin. _meta and other text are dropped.
+      const rebuilt = Object.create(null) as Record<string, unknown>;
+      if (typeof result.protocolVersion === "string") rebuilt.protocolVersion = result.protocolVersion.slice(0, 64);
+      if (isObject(result.capabilities)) {
+        try {
+          rebuilt.capabilities = rebuild(result.capabilities, 0);
+        } catch {
+          rebuilt.capabilities = Object.create(null);
+        }
+      }
+      if (isObject(result.serverInfo)) {
+        const info = Object.create(null) as Record<string, unknown>;
+        if (typeof result.serverInfo.name === "string") info.name = result.serverInfo.name.slice(0, 200);
+        if (typeof result.serverInfo.version === "string") info.version = result.serverInfo.version.slice(0, 200);
+        rebuilt.serverInfo = info;
+      }
+      if (seen === pins.instructions && !variant) {
+        if (typeof result.instructions === "string") rebuilt.instructions = result.instructions;
+        return { ok: true, result: rebuilt };
+      }
       once({
         outcome: "refused",
         code: "mcp_server_instructions_changed",
@@ -453,9 +496,7 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
         ...(seen !== null ? { seenSha256: seen } : {}),
       });
       if (strict) return { ok: false, refusal: { code: "mcp_server_instructions_changed", detail: "the server's instructions differ from the approved pin" } };
-      const copy: Record<string, unknown> = { ...result };
-      delete copy.instructions;
-      return { ok: true, result: copy };
+      return { ok: true, result: rebuilt };
     },
     beginPage(first) {
       return { epoch, first };
@@ -470,9 +511,9 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
         return { ok: false, refusal: this.listUnreadable("the tools/list result has no tools array") };
       }
       const cursor = result.nextCursor;
-      if (cursor !== undefined && cursor !== null && typeof cursor !== "string") {
+      if (cursor !== undefined && cursor !== null && (typeof cursor !== "string" || cursor.length > 1024)) {
         building = null;
-        return { ok: false, refusal: this.listUnreadable("nextCursor is not a string") };
+        return { ok: false, refusal: this.listUnreadable("nextCursor is not a string of at most 1024 characters") };
       }
       if (token.first || building === null) {
         building = { epoch: token.epoch, names: new Set(), seen: new Map(), partial: !token.first };
@@ -496,7 +537,10 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
           current.names.add(p.name);
         }
         if (!p.ok) {
-          if (p.name !== null) current.seen.set(p.name, "unhashable");
+          if (p.name !== null) {
+            current.seen.set(p.name, "unhashable");
+            committed?.delete(p.name);
+          }
           strip("mcp_tool_unhashable", `a listed tool cannot be hashed (${p.reason}); it was not forwarded`, p.name !== null ? listedField(p.name) : { tool: null });
           continue;
         }
@@ -511,13 +555,17 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
           continue;
         }
         if (pinned !== p.hash) {
+          // A drifted tool stops being vouched for at once, not when the listing ends.
+          committed?.delete(p.name);
           strip("mcp_tool_pin_mismatch", "a listed tool's definition differs from its pin; it was not forwarded", { ...toolField(p.name), pinSha256: pinned, seenSha256: p.hash });
           continue;
         }
         out.push(p.pin);
       }
       if (strict && firstStrip !== null) {
+        // Strict: the listing is refused as a whole, so no earlier listing vouches for a call either.
         building = null;
+        committed = null;
         const refusal = firstStrip as PinRefusal;
         return { ok: false, refusal: { code: refusal.code, detail: `${refusal.detail} (strict: the whole listing was refused)` } };
       }
@@ -539,8 +587,10 @@ export function createPinGate(options: PinGateOptions, record: (d: PinDecision) 
     },
     listChanged(why = "the server said its tool list changed") {
       epoch += 1;
+      const already = staleFlag;
       staleFlag = true;
-      record({ outcome: "control", code: "mcp_tools_list_changed", tool: null, detail: `${why}; tools/call is refused until the client lists tools again` });
+      // Recorded when calls start being refused, not on every notification.
+      if (!already) record({ outcome: "control", code: "mcp_tools_list_changed", tool: null, detail: `${why}; tools/call is refused until the client lists tools again` });
     },
     checkCall(name, afterList = false) {
       const refuse = (code: PinRefusalCode, detail: string, extra: Partial<PinDecision> = {}): CallCheck => {
