@@ -93,9 +93,11 @@ export type BuyerFetchOptions = {
   /**
    * How long a merchant card that intel answered (2xx, a JSON object) is reused
    * for the same seller, in ms, counted from when it was requested on both the
-   * monotonic and the wall clock. Default 30000; 0 keeps none; at most 300000.
-   * At most 256 cards are kept per instance, oldest dropped first. Preflight
-   * answers are never kept, so every payment gets its own intel decision.
+   * monotonic and the wall clock. Default 0: no card is kept and every payment
+   * reads it, as 0.30.0 did. At most 300000. A kept card can delay a wash flag
+   * that appears on it by up to this long. At most 256 cards are kept per
+   * instance, oldest dropped first. Preflight answers are never kept, so every
+   * payment gets its own intel decision.
    * An identical intel request still in flight, sent less than intelTimeoutMs
    * earlier, is always shared, whatever this is set to (0.30.1).
    */
@@ -240,7 +242,7 @@ function firstBuyerOptIn(options: BuyerFetchOptions, hourly: bigint | undefined)
 const MAX_CARD_CACHE_MS = 300_000;
 
 function merchantCardCacheMs(value: unknown): number {
-  if (value === undefined) return 30_000;
+  if (value === undefined) return 0;
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_CARD_CACHE_MS) {
     throw new TypeError(`merchantCardCacheMs must be an integer from 0 to ${MAX_CARD_CACHE_MS}`);
   }
@@ -329,7 +331,8 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
   cfg.washMaxUsdc = null;
   // Opt-in only: no TWZRD_ATTRIBUTION_* variable reaches this seat.
   cfg.attribution = attribution;
-  // Shares identical in-flight intel requests and keeps merchant cards briefly.
+  // Shares identical in-flight intel requests and, when merchantCardCacheMs is
+  // set, keeps merchant cards briefly.
   // It decides nothing: an outage still refuses below.
   cfg.fetch = createIntelFetchCache(cfg.fetch,
     { intelBase: cfg.intelBase, cardTtlMs: cardCacheMs, maxJoinMs: cfg.intelTimeoutMs });

@@ -738,19 +738,19 @@ test("a seller-controlled payTo cannot add a line or a field to the refusal mess
   assert.equal(h.state.signs, 0);
 });
 
-test("a merchant card is read once per seller within merchantCardCacheMs; every payment gets its own preflight", async () => {
+test("a merchant card is read on every payment by default, and once per seller within merchantCardCacheMs when set; every payment gets its own preflight", async () => {
   const h = setup();
-  const pay = h.run();
+  const pay = createBuyerFetch({ ...h.config, merchantCardCacheMs: 30_000 });
   assert.equal((await pay(URL)).status, 200);
   assert.equal((await pay(URL)).status, 200);
   assert.equal(h.state.preflights, 2);
   assert.equal(h.state.cards, 1);
-  const off = setup();
-  const payOff = createBuyerFetch({ ...off.config, merchantCardCacheMs: 0 });
-  await payOff(URL);
-  await payOff(URL);
-  assert.equal(off.state.preflights, 2);
-  assert.equal(off.state.cards, 2);
+  const byDefault = setup();
+  const payDefault = byDefault.run();
+  await payDefault(URL);
+  await payDefault(URL);
+  assert.equal(byDefault.state.preflights, 2);
+  assert.equal(byDefault.state.cards, 2);
 });
 
 test("identical payments in flight share one preflight and one card, and each keeps its own decision", async () => {
@@ -828,11 +828,11 @@ test("a merchant card is read again once merchantCardCacheMs has passed, and on 
   await new Promise(resolve => setTimeout(resolve, 20));
   await assert.rejects(payShort(URL), washRefusal);
   assert.equal(short.state.signs, 1);
-  // The default keeps a card for 30 s, so a flag set inside that window is read when it ends.
+  // Set to 30 s, a kept card delays a flag set inside that window until it ends.
   // Every payment still sends its own preflight, which is where intel blocks a flagged seller.
   const keptOptions: NonNullable<Parameters<typeof setup>[0]> = {};
   const kept = setup(keptOptions);
-  const payKept = kept.run();
+  const payKept = createBuyerFetch({ ...kept.config, merchantCardCacheMs: 30_000 });
   assert.equal((await payKept(URL)).status, 200);
   keptOptions.merchantCard = flagged;
   assert.equal((await payKept(URL)).status, 200);

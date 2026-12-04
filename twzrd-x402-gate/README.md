@@ -1802,9 +1802,11 @@ reasons also refuse here.
 Each payment makes two free intel reads, the preflight and the merchant card.
 From 0.30.1 an identical read still in flight, sent less than `intelTimeoutMs`
 earlier, is shared, not sent twice, and
-a merchant card that answered 2xx with a JSON object is reused for the same
-seller for `merchantCardCacheMs` (default 30000 ms, `0` keeps none, at most
-300000; at most 256 cards per instance). A card's age runs from when it was
+a merchant card that answered 2xx with a JSON object can be reused for the same
+seller for `merchantCardCacheMs` (default 0, which keeps none and reads the card
+on every payment, as 0.30.0 did; at most 300000; at most 256 cards per
+instance). A kept card can delay a wash flag that appears on it by up to that
+long. A card's age runs from when it was
 requested, on both the monotonic and the wall clock, and it is read again once
 either clock says it is too old. Only the answer to the newest request for a
 card is kept: when an answer to an earlier request arrives after a newer one, no
