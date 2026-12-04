@@ -92,7 +92,8 @@ export type BuyerFetchOptions = {
   intelTimeoutMs?: number;
   /**
    * How long a merchant card that intel answered (2xx, a JSON object) is reused
-   * for the same seller, in ms. Default 30000; 0 keeps none; at most 300000.
+   * for the same seller, in ms, counted from when it was requested on both the
+   * monotonic and the wall clock. Default 30000; 0 keeps none; at most 300000.
    * At most 256 cards are kept per instance, oldest dropped first. Preflight
    * answers are never kept, so every payment gets its own intel decision.
    * An identical intel request still in flight, sent less than intelTimeoutMs

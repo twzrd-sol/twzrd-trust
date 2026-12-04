@@ -14,8 +14,8 @@ const APPROVALS = new Set([
 
 /**
  * Every reason createBuyerFetch can raise, read from the code that produces it: its own
- * refusals, the offer-shape codes payto.ts exports, and what twzrdApprovePayment, the wash
- * policy and the sentinels return. Dynamic codes come out as their prefix. A code added
+ * refusals, every code payto.ts exports, the network classifier's refusals, and what
+ * twzrdApprovePayment, the wash policy and the sentinels return. Dynamic codes come out as their prefix. A code added
  * later without a setting fails the test below.
  */
 function reachableCodes(): string[] {
@@ -25,7 +25,8 @@ function reachableCodes(): string[] {
     ...found(buyer, /refuse\(attempt, "([a-z_]+)"/g),
     ...found(buyer, /BuyerFetchBlockedError\("([a-z_]+)"/g),
     ...found(outerCatch, /"([a-z_]+)"/g),
-    ...found(source("payto.ts"), /export const [A-Z_]+ = "([a-z_]+_(?:refused|malformed|conflict))"/g),
+    ...found(source("payto.ts"), /^export const [A-Z_]+ = "([a-z_]+)";$/gm),
+    ...found(source("network.ts"), /"(network_[a-z_]+)"/g),
     ...found(source("policy.ts"), /(?:reason(?::| =) |refuse\(|observeBlock\()[`"]([a-z][a-z0-9_]*)/g),
     ...found(source("merchant-card.ts"), /[`"](twzrd_wash_[a-z_]+)/g),
     ...found(source("binding-plane.ts"), /return [`"](twzrd_[a-z_]+)/g),
@@ -37,7 +38,8 @@ test("every reason createBuyerFetch can raise names its setting or says why ther
   const codes = reachableCodes();
   // If a pattern stops matching, this fails before the loop below can pass on nothing.
   for (const code of ["unauthorized_recipient", "decision_log_unavailable", "request_failed", "batch_settlement_refused",
-    "gateway_timeout_refused", "max_validity_window_refused", "twzrd_fail_closed", "twzrd_card_unreachable_fail_closed",
+    "gateway_timeout_refused", "max_validity_window_refused", "svm_upto_refused", "network_not_scored", "network_missing",
+    "twzrd_fail_closed", "twzrd_card_unreachable_fail_closed",
     "twzrd_score_", "twzrd_unevaluated_subject_", "twzrd_wash_flagged", "twzrd_kill_switch", "twzrd_payment_paused"]) {
     assert.ok(codes.includes(code), `the scan no longer finds ${code}`);
   }

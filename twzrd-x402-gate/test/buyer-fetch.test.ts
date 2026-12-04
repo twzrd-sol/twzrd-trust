@@ -841,13 +841,17 @@ test("a merchant card is read again once merchantCardCacheMs has passed, and on 
 });
 
 test("one payment's intel deadline leaves the shared preflight to a payment that joined it later", async () => {
-  const h = setup({ preflightDelayMs: 1_000 });
-  const pay = createBuyerFetch({ ...h.config, intelTimeoutMs: 800 });
+  // About 500 ms of margin on every side: the first deadline (1.5 s) passes 500 ms before the
+  // answer (2 s); the second payment joins about 1 s into the 1.5 s join window; its own
+  // deadline comes about 500 ms after the answer.
+  const h = setup({ preflightDelayMs: 2_000 });
+  const pay = createBuyerFetch({ ...h.config, intelTimeoutMs: 1_500 });
   const first = pay(URL);
-  await new Promise(resolve => setTimeout(resolve, 400));
+  while (h.state.preflights === 0) await new Promise(resolve => setTimeout(resolve, 5));
+  await new Promise(resolve => setTimeout(resolve, 1_000));
   const second = pay(URL);
   await assert.rejects(first, (error: unknown) => error instanceof BuyerFetchBlockedError
-    && error.reason === "twzrd_fail_closed" && /timed out after 800ms/.test(error.message));
+    && error.reason === "twzrd_fail_closed" && /timed out after 1500ms/.test(error.message));
   assert.equal((await second).status, 200);
   assert.equal(h.state.preflights, 1);
   assert.equal(h.state.signs, 1);

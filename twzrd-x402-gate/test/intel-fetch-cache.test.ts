@@ -207,7 +207,7 @@ test("anything that is not a free intel read passes straight through, unshared",
   await Promise.all(pending);
 });
 
-test("a request sent maxJoinMs ago or earlier is not joined, and its late card never replaces a newer one", async () => {
+test("a request sent maxJoinMs ago or earlier is not joined; a slow card that disagrees with a newer one drops it", async () => {
   const g = gated();
   let t = 0;
   const f = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, maxJoinMs: 2_000, now: () => t });
@@ -221,14 +221,69 @@ test("a request sent maxJoinMs ago or earlier is not joined, and its late card n
   const fresh = f(card("A"), GET);
   await tick();
   assert.equal(g.calls.length, 2);
-  g.calls[1].release(Response.json({ wash_flagged: true }));
-  assert.deepEqual(await (await fresh).json(), { wash_flagged: true });
+  g.calls[1].release(Response.json({ wash_flagged: false }));
+  assert.deepEqual(await (await fresh).json(), { wash_flagged: false });
+  g.calls[0].release(Response.json({ wash_flagged: true }));
+  assert.deepEqual(await (await old).json(), { wash_flagged: true });
+  assert.deepEqual(await (await joined).json(), { wash_flagged: true });
+  // Intel said two things about one seller, so neither card is kept and the next read asks again.
+  const next = f(card("A"), GET);
+  await tick();
+  assert.equal(g.calls.length, 3);
+  g.calls[2].release(Response.json({ wash_flagged: true }));
+  assert.deepEqual(await (await next).json(), { wash_flagged: true });
+});
+
+test("a slow card that agrees with a newer one leaves the newer one, with its own window", async () => {
+  const g = gated();
+  let t = 0;
+  const f = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, maxJoinMs: 2_000, now: () => t });
+  const old = f(card("A"), GET);
+  await tick();
+  t = 2_000;
+  const fresh = f(card("A"), GET);
+  await tick();
+  g.calls[1].release(Response.json({ wash_flagged: false }));
+  await fresh;
   g.calls[0].release(Response.json({ wash_flagged: false }));
-  assert.deepEqual(await (await old).json(), { wash_flagged: false });
-  assert.deepEqual(await (await joined).json(), { wash_flagged: false });
-  // The newer request's card stays; the slow answer to the older one did not replace it.
-  assert.deepEqual(await (await f(card("A"), GET)).json(), { wash_flagged: true });
+  await old;
+  t = 31_999;
+  await f(card("A"), GET);
+  assert.equal(g.calls.length, 2, "the card sent at 2000 is still inside its 30 s");
+  t = 32_000;
+  const after = f(card("A"), GET);
+  await tick();
+  assert.equal(g.calls.length, 3);
+  g.calls[2].release(Response.json({ wash_flagged: false }));
+  await after;
+});
+
+test("a card or a join is stale once either clock says so; wall time also counts a suspended host", async () => {
+  const c = counting(() => Response.json({ wash_flagged: false }));
+  let mono = 0;
+  let wall = 1_000_000;
+  const f = createIntelFetchCache(c.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, now: () => mono, wallNow: () => wall });
+  await f(card("A"), GET);
+  wall += 29_999;
+  await f(card("A"), GET);
+  assert.equal(c.state.calls, 1);
+  wall += 1; // 30 s on the wall clock while the monotonic clock stood still
+  await f(card("A"), GET);
+  assert.equal(c.state.calls, 2);
+  wall -= 3_600_000; // the wall clock steps back an hour
+  await f(card("A"), GET);
+  assert.equal(c.state.calls, 3);
+  const g = gated();
+  let joinWall = 0;
+  const joins = createIntelFetchCache(g.fetchFn, { intelBase: BASE, cardTtlMs: 30_000, maxJoinMs: 2_000, now: () => 0, wallNow: () => joinWall });
+  const first = joins(PREFLIGHT, POST);
+  await tick();
+  joinWall = 2_000;
+  const second = joins(PREFLIGHT, POST);
+  await tick();
   assert.equal(g.calls.length, 2);
+  for (const call of g.calls) call.release(Response.json({ readiness_card: { decision: "allow" } }));
+  await Promise.all([first, second]);
 });
 
 test("a clock that steps back does not stretch a cached card past its TTL", async () => {
