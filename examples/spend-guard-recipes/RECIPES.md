@@ -12,6 +12,13 @@ is in [`verify/`](./verify); re-run it with the commands in [Verification](#veri
 | 2. mppx | twzrd-x402-gate@0.30.1, mppx@0.21.4, viem@2.58.4 |
 | 3. MCP proxy | @twzrd1111/mandate@0.2.0 (depends on twzrd-x402-gate@0.30.0), @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
 
+**Validity-window migration (recipes 1 and 3).** Gate 0.30.x refuses a non-Solana offer whose
+`maxTimeoutSeconds` is missing, malformed or above 300 seconds by default, before signing.
+Recipe 1 throws `BuyerFetchBlockedError` with `reason: "max_validity_window_refused"`;
+`maxValidityWindowSeconds` sets its cap. Recipe 3 reports the same code at layer 6.
+The loopback seller advertises 60 seconds. The `exact` EIP-3009 Circle Gateway batching
+exception keeps its separate eight-day rule.
+
 ---
 
 ## 1. @x402/fetch: replace `wrapFetchWithPayment` with `createBuyerFetch`
@@ -114,7 +121,7 @@ What to know:
   Stop with `POST /mandate/kill` or `touch <state-dir>/.kill`.
 - For a stdio-only client: `npx @twzrd1111/mandate@0.2.0 mcp-stdio --sidecar http://127.0.0.1:4029`.
 - **Upgrade note.** Mandate 0.1.0 through 0.1.2 are deprecated under [GHSA-pfmj-6x2j-92h6](https://github.com/twzrd-sol/twzrd-trust/security/advisories/GHSA-pfmj-6x2j-92h6). `@twzrd1111/mandate@0.2.0` includes the reply-id security fix and pins `twzrd-x402-gate@0.30.0`; no npm override is needed. MCP tool pinning is optional (`--mcp-tool-pins`).
-- **Validity-window migration.** Gate 0.30.x refuses a non-Solana offer whose `maxTimeoutSeconds` is missing, malformed or above 300 seconds by default, before signing. The loopback seller here advertises 60 seconds. The `exact` EIP-3009 Circle Gateway batching exception keeps its eight-day rule.
+- **Offer-selection limit in mandate 0.2.0.** Selection does not consider the validity window. A cheaper offer with an overlong window refuses the whole call before signing, even when another listed offer would be accepted.
 
 ---
 
