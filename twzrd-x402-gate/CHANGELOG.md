@@ -14,8 +14,9 @@ The preflight is never kept.
 - `createBuyerFetch` shares an identical free intel read already in flight (the preflight or
   the merchant card) instead of sending it again. With the new opt-in `merchantCardCacheMs`
   (default 0, none kept; at most 300000 and 256 cards per instance) it reuses a merchant card that
-  answered 2xx with a JSON object for the same seller for that long. Preflight answers are never
-  reused, so each payment still gets its own decision. Outages, 4xx, 429 and unreadable cards are
+  answered 2xx with a JSON object for the same seller for that long. Completed preflight answers are never
+  cached. Identical in-flight calls may share one answer and preflight ID; each payment still
+  gets its own local decision row. Outages, 4xx, 429 and unreadable cards are
   never kept, and an intel outage still refuses. Each caller keeps its own deadline: one caller's
   timeout does not cancel the shared read for the others. A read is shared only with payments that
   start less than `intelTimeoutMs` after it was sent. A card's age counts on both the monotonic and
