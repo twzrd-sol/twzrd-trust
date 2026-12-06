@@ -173,19 +173,20 @@ is published at `https://intel.twzrd.xyz/.well-known/twzrd-receipt-pubkey`.
 
 ## Versions
 
-Registry `latest` as read on 2026-12-03; killswitch container pin last rechecked on 2026-11-17. The tree column is what this checkout mirrors; a difference is a pending resync, not a second product.
+Gate, mandate, preflight and Outbid verifier pins checked on 2026-12-06; other registry entries last read on 2026-12-03. The killswitch container pin was last rechecked on 2026-11-17. The tree column is what this checkout mirrors; a difference is a pending resync, not a second product.
 
 | Package | Registry | This tree | Role |
 |---|---|---|---|
-| `twzrd-x402-gate` | npm **0.30.1** | 0.30.1 | Buyer-side gate SDK and CLIs; the one package with source here |
+| `twzrd-x402-gate` | npm **0.30.1** | 0.30.1 | Buyer-side gate SDK and CLIs |
 | `x402-solana` | npm 3.0.1 | peer | Compatible Solana client seat |
 | `twzrd-receipt-verifier` | npm and PyPI 1.4.6 | floor `^1.4.0` | Offline V5/V6/V7 receipt verifier (separate repository) |
 | `twzrd-mcp-server` / `twzrd-mcp` | npm 0.6.8 / PyPI 0.2.5 | 0.6.8 (`dist/` mirror; gate 0.29.0) | Local spend-capped MCP client; prefer the hosted MCP |
 | `@wzrd_sol/eliza-plugin` | npm 0.10.5 | 0.10.5 (`dist/` mirror; source in `eliza-plugin-source/`) | elizaOS actions |
 | `@wzrd_sol/plugin-trustgate` | npm 0.3.12 | 0.3.12 (`dist/` mirror) | elizaOS and facilitator settle hook |
-| `twzrd-preflight` | npm 0.6.0 | separate repository | OpenClaw wrapped-fetch adapter |
+| `twzrd-preflight` | npm 0.7.0 | separate repository | OpenClaw wrapped-fetch adapter |
 | `twzrd-agent-intel` | PyPI 0.5.14 | not in this repository | Server package behind the hosted checks |
 | `twzrd-log-verifier` | npm 0.5.4 | 0.5.4 | Offline transparency-log verifier: `npx -y twzrd-log-verifier selftest`. 0.5.4 refuses a proof path entry that is not a string; 0.5.3 and later refuse a leaf that is not a string; 0.5.2 and later require a receipt checked beside an inclusion proof to name its own leaf; 0.5.1 and later do not follow redirects from the log. Upgrade from 0.4.0 or earlier: 0.5.0 verifies the anchor transaction bytes and the authority's signature locally, where 0.4.0 trusts the RPC's parsed response; 0.3.0 also reports a failing different-size consistency path as proven equivocation |
+| `@twzrd1111/mandate` | npm **0.2.0** | 0.2.0 (`twzrd-mandate/`; gate 0.30.0) | Signed spend mandates and a local MCP/HTTP sidecar; optional MCP tool pinning |
 | `@twzrd1111/agent-killswitch` | npm **0.5.0**; `ghcr.io/twzrd-sol/agent-killswitch:0.2.1` | 0.5.0 | Local OpenAI-compatible proxy with token and dollar ceilings, a file kill switch and a JSONL spend ledger |
 
 ## Endpoints and prices
@@ -438,6 +439,8 @@ sha256:903d0d041e2d82fc0dd6f5252b4e904121e113e498d00b7385cad6061b4881af
 | `x402-solana` | **@3.0.1** | Compatible Solana client seat for the pre-payment gate |
 | `twzrd-receipt-verifier` | **@^1.4.0** | Standalone offline verifier for Ed25519 V7 receipts (V5 and V6 still verify) |
 | `twzrd-mcp-server` | **@0.6.8** | Local spend-capped auto-pay client (6 tools); prefer hosted MCP |
+| `@twzrd1111/mandate` | **@0.2.0** | Signed spend limits and a local MCP/HTTP sidecar ([spec](./twzrd-mandate/SPEC.md)) |
+| `outbid-receipt-verify` | **@0.2.1** | Offline Outbid delivery-receipt verifier ([spec](https://github.com/twzrd-sol/outbid-receipt/blob/main/SPEC.md)); separate from V7 trust receipts |
 | `@wzrd_sol/plugin-trustgate` | **@^0.3.12** | Eliza / facilitator adapter |
 
 - **Document index (what is current, what is history):** [docs/README.md](./docs/README.md)
@@ -445,6 +448,7 @@ sha256:903d0d041e2d82fc0dd6f5252b4e904121e113e498d00b7385cad6061b4881af
 - **Step-by-step Guide:** [QUICKSTART.md](./QUICKSTART.md)
 - **Concepts & Architecture:** [docs/taxonomy.md](./docs/taxonomy.md)
 - **Receipt Specification (V7, with the V6 lineage):** [docs/receipt-v6-spec.md](./docs/receipt-v6-spec.md)
+- **Delivery receipts (Outbid v1/v2):** [specification](https://github.com/twzrd-sol/outbid-receipt/blob/main/SPEC.md) and [public keyset](https://outbid.sh/.well-known/outbid-receipt-keys.json); use `outbid-receipt-verify@0.2.1`. These are separate from V7 trust receipts.
 - **Receipt Transparency Log:** [docs/transparency-log.md](./docs/transparency-log.md) (`twzrd-log-verifier` on npm, source in this repository)
 - **Receipt Verification & Ground Truth:** [REVIEW.md](./REVIEW.md)
 - **Supported path and ownership:** [docs/SUPPORT_MATRIX.md](./docs/SUPPORT_MATRIX.md) · [docs/ACCESS_AND_RECOVERY.md](./docs/ACCESS_AND_RECOVERY.md)
