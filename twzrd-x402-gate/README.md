@@ -1758,7 +1758,8 @@ or a secret flag) checked before these calls.
 ### `createBuyerFetch`
 
 Thrown as `BuyerFetchBlockedError`. `reason` is the exact code below, as written
-to the decision row. From 0.30.1 the message also names the seller and the
+to the decision row. Match on `error.reason` in code; `error.message` is diagnostic
+text whose format can change. From 0.30.1 the message also names the seller and the
 option that governs the refusal:
 `[twzrd-buyer-fetch] <reason>; seller: <payTo>; setting: <option>`, then
 `; intel: <codes>` (the readiness card's `reason_codes`) and `; detail: <text>`
@@ -1766,7 +1767,7 @@ option that governs the refusal:
 error's `seller` and `setting` properties carry the same values. `setting` reads
 `none (...)` when no option changes the outcome, as for an intel `block` or an
 intel outage (fail-closed is fixed here). The seller is printed as one line of
-printable ASCII with no spaces or `;`. Match on `reason`, not on the message.
+printable ASCII with no spaces or `;`.
 Refusals are flushed to the decision file before the error is thrown, except
 `use_buyer_fetch_for_payment` and `decision_log_unavailable`. Rows are in the
 order the checks run. The buyer approval above runs between
@@ -1799,7 +1800,9 @@ reasons also refuse here.
 | `payment_client_refused` | The x402 client failed after a 402 for another reason. |
 | `request_failed` | The request failed before any 402 (recorded as an `error` row, not a `block`). |
 
-Each payment makes two free intel reads, the preflight and the merchant card.
+A standard successful approval reads the free preflight and merchant card.
+First-buyer opt-in may repeat approval after an unevaluated result, adding
+free intel reads.
 From 0.30.1 an identical read still in flight, sent less than `intelTimeoutMs`
 earlier, is shared, not sent twice, and
 a merchant card that answered 2xx with a JSON object can be reused for the same
@@ -1810,7 +1813,7 @@ it by up to that long. A card's age runs from when it was
 requested, on both the monotonic and the wall clock, and it is read again once
 either clock says it is too old. Only the answer to the newest request for a
 card is kept: when an answer to an earlier request arrives after a newer one, no
-card is kept and the next payment reads it again. The preflight is never reused,
+card is kept and the next payment reads it again. Completed preflight answers are never cached,
 so every payment still gets its own decision, and an intel outage still refuses.
 
 With a card kept, the first-buyer re-read (`refuseUnevaluated: false`) gets the

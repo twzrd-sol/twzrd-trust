@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@twzrd1111/mandate": "0.1.2",
+    "@twzrd1111/mandate": "0.2.0",
     "@x402/core": "2.32.0",
     "@x402/evm": "2.32.0",
     "@x402/fetch": "2.32.0",

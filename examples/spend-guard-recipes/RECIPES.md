@@ -1,4 +1,4 @@
-# Spend-guard recipes for twzrd-x402-gate 0.29.0
+# Spend-guard recipes for twzrd-x402-gate 0.30.1
 
 Three copy-paste recipes that put a per-call spend cap in front of an agent's signer: one for
 `@x402/fetch`, one for `mppx`, one for an MCP client through the `@twzrd1111/mandate` sidecar.
@@ -8,9 +8,16 @@ is in [`verify/`](./verify); re-run it with the commands in [Verification](#veri
 
 | Recipe | Packages (exact, as installed and run) |
 |---|---|
-| 1. @x402/fetch | twzrd-x402-gate@0.29.0, @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
-| 2. mppx | twzrd-x402-gate@0.29.0, mppx@0.21.4, viem@2.58.4 |
-| 3. MCP proxy | @twzrd1111/mandate@0.1.2 (depends on twzrd-x402-gate@0.29.0), @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
+| 1. @x402/fetch | twzrd-x402-gate@0.30.1, @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
+| 2. mppx | twzrd-x402-gate@0.30.1, mppx@0.21.4, viem@2.58.4 |
+| 3. MCP proxy | @twzrd1111/mandate@0.2.0 (depends on twzrd-x402-gate@0.30.0), @x402/fetch@2.32.0, @x402/core@2.32.0, @x402/evm@2.32.0, viem@2.58.4 |
+
+**Validity-window migration (recipes 1 and 3).** Gate 0.30.x refuses a non-Solana offer whose
+`maxTimeoutSeconds` is missing, malformed or above 300 seconds by default, before signing.
+Recipe 1 throws `BuyerFetchBlockedError` with `reason: "max_validity_window_refused"`;
+`maxValidityWindowSeconds` sets its cap. Recipe 3 reports the same code at layer 6.
+The loopback seller advertises 60 seconds. The `exact` EIP-3009 Circle Gateway batching
+exception keeps its separate eight-day rule.
 
 ---
 
@@ -33,7 +40,7 @@ const res = await pay(url); // a quote over 0.01 USDC throws BuyerFetchBlockedEr
 ```
 
 ```bash
-npm install twzrd-x402-gate@0.29.0 @x402/fetch@2.32.0 @x402/core@2.32.0 @x402/evm@2.32.0 viem@2.58.4
+npm install twzrd-x402-gate@0.30.1 @x402/fetch@2.32.0 @x402/core@2.32.0 @x402/evm@2.32.0 viem@2.58.4
 ```
 
 What to know:
@@ -71,7 +78,7 @@ Then call `mppx.fetch(url)`. A charge above 0.01 USD throws `TwzrdMppBlockError`
 `reasonCodes: ["POLICY_MAX_AMOUNT", "twzrd_budget_exceeded"]`). mppx rethrows it, so `createCredential()` never runs and nothing signs.
 
 ```bash
-npm install twzrd-x402-gate@0.29.0 mppx@0.21.4 viem@2.58.4
+npm install twzrd-x402-gate@0.30.1 mppx@0.21.4 viem@2.58.4
 ```
 
 What to know:
@@ -90,8 +97,8 @@ What to know:
 ## 3. MCP proxy: the `@twzrd1111/mandate` sidecar
 
 ```bash
-npx @twzrd1111/mandate@0.1.2 init --daily 1.00 --per-call 0.01 --chains base --tools mcp:<your_tool>
-npx @twzrd1111/mandate@0.1.2 serve --agent-key ./agent.json --trust-issuer <issuer printed by init> --pay-module ./pay.mjs --mcp-upstream <your MCP server URL>
+npx @twzrd1111/mandate@0.2.0 init --daily 1.00 --per-call 0.01 --chains base --tools mcp:<your_tool>
+npx @twzrd1111/mandate@0.2.0 serve --agent-key ./agent.json --trust-issuer <issuer printed by init> --pay-module ./pay.mjs --mcp-upstream <your MCP server URL>
 claude mcp add --transport http twzrd-mandate http://127.0.0.1:4029/mcp
 ```
 
@@ -112,9 +119,9 @@ What to know:
 - `--tools` takes exact names with no wildcard (`mcp:<tool>`, `http:<host>`, `inference`). Default `--min-trust` is 75. Default chain is solana.
 - Layers before signing: mandate integrity, halt switches, tool allow-list, spend caps (4), trust screen (5: needs the TWZRD trust service, fails closed), challenge integrity (6).
   Stop with `POST /mandate/kill` or `touch <state-dir>/.kill`.
-- For a stdio-only client: `npx @twzrd1111/mandate@0.1.2 mcp-stdio --sidecar http://127.0.0.1:4029`.
-- **Dependency note.** `@twzrd1111/mandate@0.1.2` depends on `twzrd-x402-gate@0.29.0` directly, so no npm
-  override is needed. (0.1.1 pinned the deprecated 0.26.0 and needed `"overrides": { "twzrd-x402-gate": "0.29.0" }`.)
+- For a stdio-only client: `npx @twzrd1111/mandate@0.2.0 mcp-stdio --sidecar http://127.0.0.1:4029`.
+- **Upgrade note.** Mandate 0.1.0 through 0.1.2 are deprecated under [GHSA-pfmj-6x2j-92h6](https://github.com/twzrd-sol/twzrd-trust/security/advisories/GHSA-pfmj-6x2j-92h6). `@twzrd1111/mandate@0.2.0` includes the reply-id security fix and pins `twzrd-x402-gate@0.30.0`; no npm override is needed. MCP tool pinning is optional (`--mcp-tool-pins`).
+- **Offer-selection limit in mandate 0.2.0.** Selection does not consider the validity window. A cheaper offer with an overlong window refuses the whole call before signing, even when another listed offer would be accepted.
 
 ---
 
@@ -125,7 +132,7 @@ Shared pieces: `verify/stub.mjs` (an x402 v2 seller for Base USDC plus a TWZRD-s
 generated in memory with viem `generatePrivateKey()` and never written. Each recipe directory has its own
 `package.json` and lockfile; install with `npm ci --ignore-scripts` inside it. Root `npm run ci` does not run these.
 
-| Recipe | Command (from `verify/<dir>`) | Result (2026-11-30, Node 24) |
+| Recipe | Command (from `verify/<dir>`) | Result (2026-12-06, Node 24) |
 |---|---|---|
 | 1 | `node --import ../tripwire.mjs verify.mjs` | exit 0, `RESULT recipe1 over-cap refused before signer: PASS` |
 | 2 | `node --import ../tripwire.mjs verify.mjs` | exit 0, `RESULT recipe2 over-cap refused before credential/signer: PASS` |
