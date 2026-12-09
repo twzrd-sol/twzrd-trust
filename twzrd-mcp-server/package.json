@@ -16,6 +16,7 @@
     "dist/outbound.js",
     "dist/ssrf.js",
     "dist/wash-before-pay.js",
+    "dist/wallet-arg.js",
     "dist/leftover-wash-oracle.js",
     "examples/agent-drop-in.mjs",
     "README.md"
