@@ -27,6 +27,7 @@
  */
 
 import { twzrdSentinelRefusal } from "./binding-plane.js";
+import { observeQuickPayer } from "./quick.js";
 
 /** The sponsor backend that actually settles the x402 challenge. */
 export type SponsorSettle = (url: string, init?: RequestInit) => Promise<Response>;
@@ -68,7 +69,7 @@ function urlOf(input: Parameters<typeof fetch>[0]): string {
  */
 export function createSponsoredX402Fetch(opts: SponsoredX402Options = {}): typeof fetch {
   const { settle, dryRun, onSettle, dryRunBody } = opts;
-  return (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+  return observeQuickPayer(async (input, init, beforeSign) => {
     const url = urlOf(input);
     const live = !dryRun && typeof settle === "function";
     if (live) {
@@ -84,6 +85,7 @@ export function createSponsoredX402Fetch(opts: SponsoredX402Options = {}): typeo
         status: 200, headers: { "content-type": "application/json" },
       });
     }
-    return settle(url, init as RequestInit | undefined);
-  }) as unknown as typeof fetch;
+    beforeSign();
+    return settle(url, init);
+  });
 }

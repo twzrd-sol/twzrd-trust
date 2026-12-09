@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 
 import { evaluate_x402_resource } from "../src/evaluate.js";
+import { observeQuickPayer } from "../src/quick.js";
 import { withTwzrdGuard } from "../src/with-guard.js";
 import type { X402PaymentRequirements } from "../src/types.js";
 
@@ -136,6 +137,8 @@ async function run() {
     assert.equal(r.escalated, true, "escalation attempted");
     assert.equal(r.escalatedScore, null, "quick could not answer");
     assert.equal(r.approved, true, "fail-soft preserves the base warn decision");
+    assert.equal(r.quick?.outcome, "payment_outcome_unknown", "an opaque non-200 may have signed");
+    assert.equal(r.decision, "warn");
   }
 
   // 8. NOT set -> current behavior (warn proceeds, no paid call). Regression guard.
@@ -171,6 +174,80 @@ async function run() {
       "guard blocks the spend on a bad escalated paid score",
     );
     assert.equal(x402.calls.length, 1, "guard settled exactly one $0.001 quick call");
+  }
+
+  // 10. Lookup outcome is reported. A missing answer does not change the warn.
+  {
+    const warns: string[] = [];
+    const orig = console.warn;
+    console.warn = (...args: unknown[]) => { warns.push(args.map(String).join(" ")); };
+    try {
+      const pre = observeQuickPayer(async () => { throw new Error("pre-sign"); });
+      let seen: { outcome?: string; reason?: string } | undefined;
+      const preR = await evaluate_x402_resource(URL_, REQ, {
+        fetch: preflightFetch({ decision: "warn", trust_score: 45, recommended_cap_usdc: 1000 }),
+        escalateOnWarn: {
+          onResult(quick) {
+            seen = quick;
+            (quick as { reason: string }).reason = "mutated";
+          },
+        },
+        x402Fetch: pre,
+      });
+      assert.equal(preR.approved, true);
+      assert.equal(preR.decision, "warn");
+      assert.equal(preR.quick?.outcome, "lookup_unavailable_before_sign");
+      assert.equal(seen?.outcome, "lookup_unavailable_before_sign");
+      assert.notEqual(preR.quick?.reason, "mutated", "onResult receives a copy");
+      assert.equal(warns.length, 0, "a pre-sign miss is not a settlement to reconcile");
+
+      warns.length = 0;
+      const opaque = (async () => { throw new Error("opaque drop"); }) as unknown as typeof fetch;
+      const unknownR = await evaluate_x402_resource(URL_, REQ, {
+        fetch: preflightFetch({ decision: "warn", trust_score: 45, recommended_cap_usdc: 1000 }),
+        escalateOnWarn: {},
+        x402Fetch: opaque,
+      });
+      assert.equal(unknownR.approved, true, "unknown settlement keeps the warn");
+      assert.equal(unknownR.quick?.outcome, "payment_outcome_unknown");
+      assert.equal(warns.length, 1);
+      assert.match(warns[0], /payment_outcome_unknown/);
+
+      warns.length = 0;
+      let calls = 0;
+      const low = (async () => {
+        calls += 1;
+        return new Response(JSON.stringify({ tier: "Bronze", score: 10, paid: true }), {
+          status: 200, headers: { "content-type": "application/json" },
+        });
+      }) as unknown as typeof fetch;
+      let threw = false;
+      const lowR = await evaluate_x402_resource(URL_, REQ, {
+        fetch: preflightFetch({ decision: "warn", trust_score: 45, recommended_cap_usdc: 1000 }),
+        escalateOnWarn: {
+          onResult() { threw = true; throw new Error("callback failed"); },
+        },
+        x402Fetch: low,
+      });
+      assert.equal(threw, true);
+      assert.equal(lowR.approved, false, "a throwing onResult does not undo the low-score block");
+      assert.equal(calls, 1, "no second paid lookup");
+      assert.ok(warns.length >= 1, "a thrown callback still warns when settlement is unknown");
+
+      warns.length = 0;
+      const rejecting = observeQuickPayer(async () => { throw new Error("pre-sign again"); });
+      const rejectR = await evaluate_x402_resource(URL_, REQ, {
+        fetch: preflightFetch({ decision: "warn", trust_score: 45, recommended_cap_usdc: 1000 }),
+        escalateOnWarn: { onResult() { return Promise.reject(new Error("async")); } },
+        x402Fetch: rejecting,
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(rejectR.approved, true);
+      assert.equal(rejectR.quick?.outcome, "lookup_unavailable_before_sign");
+      assert.equal(warns.length, 0, "a rejected callback does not warn for a pre-sign miss");
+    } finally {
+      console.warn = orig;
+    }
   }
 
   console.log("escalation.test.ts: ALL PASSED");

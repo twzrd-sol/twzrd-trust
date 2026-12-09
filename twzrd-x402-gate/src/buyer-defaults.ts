@@ -17,6 +17,7 @@
  * `escalateOnWarn: false`.
  */
 
+import type { QuickLookupResult } from "./quick.js";
 import type { RequireReceiptPolicy } from "./receipt-policy.js";
 
 /** ROI break-even from productization (0.05 lookup vs ~2% bad rate). */
@@ -38,7 +39,29 @@ export type BuyerEscalateOnWarn =
   | {
       minSpendUsdc?: number;
       blockBelowScore?: number;
+      onResult?: (
+        quick: Readonly<QuickLookupResult>,
+      ) => void | Promise<void>;
     };
+
+export function reportQuickEscalation(
+  quick: QuickLookupResult,
+  policy: Exclude<BuyerEscalateOnWarn, false>,
+): void {
+  const warnIfUnknown = () => {
+    if (quick.outcome === "payment_outcome_unknown") {
+      console.warn(
+        "[twzrd] /quick payment_outcome_unknown: reconcile before retrying",
+      );
+    }
+  };
+  if (!policy.onResult) return warnIfUnknown();
+  try {
+    void Promise.resolve(policy.onResult({ ...quick })).catch(warnIfUnknown);
+  } catch {
+    warnIfUnknown();
+  }
+}
 
 export type BuyerPathAFlags = {
   x402Fetch?: typeof fetch;

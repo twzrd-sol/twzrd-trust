@@ -57,6 +57,22 @@ async function run() {
     assert.equal(r.available, true, "no-wallet integrator gets a quick result via the sponsor seam");
     assert.equal(r.tier, "Gold");
     assert.equal(r.score, 120);
+    assert.equal(r.outcome, "lookup_succeeded", "dry-run never reaches beforeSign");
+    assert.equal(r.settlementRef, null);
+  }
+
+  // 5. A live sponsor marks signing before settle. A thrown settle is post-sign uncertainty.
+  {
+    let settled = false;
+    const settle = (async () => {
+      settled = true;
+      throw new Error("sponsor rejected");
+    }) as unknown as (url: string, init?: RequestInit) => Promise<Response>;
+    const x402Fetch = createSponsoredX402Fetch({ settle });
+    const r = await quickCheck(SELLER, { x402Fetch });
+    assert.equal(settled, true, "settle ran, so beforeSign ran first");
+    assert.equal(r.outcome, "payment_outcome_unknown");
+    assert.equal(r.available, false);
   }
 
   console.log("sponsored.test.ts: ALL PASSED");
