@@ -1,6 +1,6 @@
 {
   "name": "twzrd-mcp-server",
-  "version": "0.6.8",
+  "version": "0.6.9",
   "mcpName": "xyz.twzrd/twzrd-mcp",
   "description": "Local, spend-capped Solana x402 client for TWZRD Agent Intelligence; prefer the hosted MCP.",
   "type": "module",
