@@ -15,11 +15,17 @@ jobs:
   release-pins:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    env:
+      NODE_OPTIONS: --require ${{ github.workspace }}/config/tls-groups.cjs
     steps:
       - uses: actions/checkout@v4
+        env:
+          NODE_OPTIONS: ""
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ""
         with:
-          node-version: 20
+          node-version: '>=24.5.0 <25.0.0'
       - run: node scripts/check-gate-release-drift.mjs
         # House traffic tag for the intel fetches, this repo only (scripts/house-caller.mjs).
         env:

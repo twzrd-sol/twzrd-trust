@@ -346,7 +346,7 @@ More: [docs/ECOSYSTEM.md](./docs/ECOSYSTEM.md).
 ## From this repo
 
 This checkout is a public monorepo, not `npm install twzrd-x402-gate`. CI is
-root `npm ci` then `npm run ci` (Node 20). Do **not** `npm ci` inside
+root `npm ci` then `npm run ci` (Node 24.5 or newer). Do **not** `npm ci` inside
 `twzrd-x402-gate/` — gate typecheck needs sibling `twzrd-log-verifier` deps
 from the root lockfile.
 

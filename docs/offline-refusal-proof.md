@@ -1,6 +1,6 @@
 # Reproduce a Solana seller-policy refusal offline
 
-From a clean checkout at the repository root, with Node 20, 22, or 24:
+From a clean checkout at the repository root, with Node 20 or newer (CI uses Node 24.5 or newer):
 
 ```bash
 npm ci
@@ -31,7 +31,7 @@ SPL transaction construction, and the signed HTTP retry.
 is checked against runtime-resolved package versions. A changed lockfile or
 unexpected package resolution fails rather than silently claiming that an
 untested version passed. Re-run the tests and review the transcript before
-updating the matrix. CI runs the proof separately on Node 20, 22, and 24.
+updating the matrix. CI runs the proof on Node 24.5 or newer.
 
 Each real client runs three cases:
 

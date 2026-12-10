@@ -38,8 +38,11 @@ jobs:
         working-directory: twzrd-log-verifier
     env:
       EXPECTED_VERSION: ${{ inputs.expected_version }}
+      NODE_OPTIONS: --require ${{ github.workspace }}/config/tls-groups.cjs
     steps:
       - uses: actions/checkout@v4
+        env:
+          NODE_OPTIONS: ""
 
       - name: Refuse unless dispatched from main
         # Second line of defence if the environment policy is ever loosened.
@@ -50,8 +53,10 @@ jobs:
           fi
 
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ""
         with:
-          node-version: 20
+          node-version: '>=24.5.0 <25.0.0'
           cache: npm
           registry-url: 'https://registry.npmjs.org'
 
@@ -111,7 +116,7 @@ jobs:
       - name: Publish with OIDC trusted publishing
         if: steps.auth.outputs.mode == 'oidc'
         run: |
-          # Trusted publishing needs npm 11.5.1+. Node 20 ships npm 10.
+          # Trusted publishing needs npm 11.5.1+. Install it on Node 24.5+ as well.
           npm install -g npm@11
           npm --version
           # setup-node writes _authToken=${NODE_AUTH_TOKEN}; an empty expansion

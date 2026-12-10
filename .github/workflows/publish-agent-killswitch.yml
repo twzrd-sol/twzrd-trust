@@ -56,10 +56,13 @@ jobs:
       PACKAGE: '@twzrd1111/agent-killswitch'
       EXPECTED_VERSION: ${{ inputs.expected_version }}
       EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+      NODE_OPTIONS: --require ${{ github.workspace }}/config/tls-groups.cjs
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+        env:
+          NODE_OPTIONS: ""
 
       - name: Refuse unless dispatched from main
         # Second line of defence if the environment policy is ever loosened.
@@ -70,8 +73,10 @@ jobs:
           fi
 
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ""
         with:
-          node-version: 24
+          node-version: '>=24.5.0 <25.0.0'
           cache: npm
           cache-dependency-path: agent-killswitch/package-lock.json
           registry-url: 'https://registry.npmjs.org'

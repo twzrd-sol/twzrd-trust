@@ -49,10 +49,13 @@ jobs:
       IMAGE: ghcr.io/twzrd-sol/agent-killswitch
       EXPECTED_VERSION: ${{ inputs.expected_version }}
       EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+      NODE_OPTIONS: --require ${{ github.workspace }}/config/tls-groups.cjs
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+        env:
+          NODE_OPTIONS: ""
 
       - name: Refuse unless version and commit match the request
         run: |
@@ -84,8 +87,10 @@ jobs:
       # on this runner: the tests ran in the conformance job, and the Docker
       # build does its own `npm ci` and tsc build inside the image.
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ""
         with:
-          node-version: 24
+          node-version: '>=24.5.0 <25.0.0'
 
       - name: Log in to GHCR
         env:

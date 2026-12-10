@@ -33,14 +33,20 @@ jobs:
   conformance:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      NODE_OPTIONS: --require ${{ github.workspace }}/config/tls-groups.cjs
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+        env:
+          NODE_OPTIONS: ""
 
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ""
         with:
-          node-version: 24
+          node-version: '>=24.5.0 <25.0.0'
 
       - name: Build the sibling gate (repo-root install, install scripts off)
         # Root CI builds the gate before the agent-killswitch tests. The 0.1.8
