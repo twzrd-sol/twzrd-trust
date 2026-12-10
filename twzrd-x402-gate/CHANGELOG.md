@@ -2,11 +2,11 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
-## 0.31.0 (2026-12-10)
+## Unreleased (planned 0.31.0: allow-to-refuse changes, so a minor)
 
-Minor release: both changes below turn an allow into a refusal. Security advisory: see the repository's GitHub Security Advisories.
+On main, not yet on npm. Install pins stay at 0.30.1 until 0.31.0 is published.
 
-Two replay holes in the buyer-side outcome ledger and the Demand Desk wallet's `replayGuard` are closed.
+Two approval checks in the buyer-side outcome ledger and the Demand Desk wallet's `replayGuard` are tightened.
 Both turn an allow into a refusal; nothing that refused before allows now.
 
 - `OutcomeLedger.begin` refuses a new intent while another intent of the same operation is still
