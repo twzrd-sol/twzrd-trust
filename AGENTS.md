@@ -40,7 +40,7 @@ path, its role, and the invariants — see [docs/REPO-MAP.md](./docs/REPO-MAP.md
 ### Install (read this before any command)
 
 CI (`.github/workflows/ci.yml`) is the bootstrap: **root** `npm ci`, then
-`npm run ci`. Node **24** in CI (OpenSSL 3.5; `config/tls-groups.cjs` offers
+`npm run ci`. Node **24.5 or newer** in CI (OpenSSL 3.5; `config/tls-groups.cjs` offers
 `X25519MLKEM768`, then X25519 and P-256). The root `engines` is `>=20` (the dev tree pins
 `jayson@5`, which needs it) while the published `twzrd-x402-gate` stays `>=18`. Node 22+ works.
 

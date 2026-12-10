@@ -7,7 +7,8 @@
 # It installs @twzrd1111/mandate from npm, so it builds once that package is
 # published. As written it runs loopback (no wallet, no network). For live,
 # mount a mandate and append: --live --mandate /state/mandate.json
-FROM node:24-alpine
+# 24.5 is the first Node 24 with OpenSSL 3.5. node:24 can still be 24.0–24.4.
+FROM node:24.24.0-alpine
 
 WORKDIR /app
 # Same groups as config/tls-groups.cjs. scripts/tls-groups.test.mjs checks the line.

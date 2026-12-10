@@ -90,7 +90,7 @@ jobs:
         env:
           NODE_OPTIONS: ""
         with:
-          node-version: 24
+          node-version: '>=24.5.0 <25.0.0'
 
       - name: Log in to GHCR
         env:

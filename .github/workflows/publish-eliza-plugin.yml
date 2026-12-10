@@ -21,7 +21,7 @@ on:
 
 jobs:
   # The published peer range is @elizaos/core ^1.0.0 || ^2.0.0 and core 2.x
-  # needs Node 24. Both jobs run Node 24. This job holds no credential
+  # needs Node 24. Both jobs run Node 24.5 or newer (OpenSSL 3.5). This job holds no credential
   # (no environment, no id-token, no secret) and the publish job waits for it.
   # Guarded by scripts/publish-workflows-ref-guard.test.mjs.
   core-v2-tests:
@@ -39,7 +39,7 @@ jobs:
         env:
           NODE_OPTIONS: ""
         with:
-          node-version: 24
+          node-version: '>=24.5.0 <25.0.0'
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -96,7 +96,7 @@ jobs:
         env:
           NODE_OPTIONS: ""
         with:
-          node-version: 24
+          node-version: '>=24.5.0 <25.0.0'
           cache: npm
           registry-url: 'https://registry.npmjs.org'
 

@@ -521,10 +521,10 @@ test('publish-eliza-plugin.yml: the publish job waits for the @elizaos/core 2.x 
   assert.equal(job['continue-on-error'], undefined, 'core-v2-tests has continue-on-error');
   assert.equal(publishingJobs(doc).some(j => j.name === 'core-v2-tests'), false, 'core-v2-tests must hold no publish credential');
   assert.equal(job.environment, undefined, 'core-v2-tests must not run in an environment');
-  // Exactly one: a second setup-node after the first would move the tests off Node 24.
+  // Exactly one: a second setup-node after the first would move the tests off Node 24.5+.
   const setups = job.steps.filter(step => /^actions\/setup-node@/.test(step.uses ?? ''));
   assert.equal(setups.length, 1, 'core-v2-tests must set up Node exactly once');
-  assert.equal(String(setups[0].with?.['node-version']), '24');
+  assert.equal(String(setups[0].with?.['node-version']), '>=24.5.0 <25.0.0');
   const tests = job.steps.filter(step => typeof step.run === 'string' && step.run.includes(ELIZA_TEST_COMMAND));
   assert.equal(tests.length, 1, 'core-v2-tests must run the plugin source tests once');
   // The whole script: `... || true` would pass a failing run.
@@ -539,7 +539,7 @@ test('publish-eliza-plugin.yml: the publish job waits for the @elizaos/core 2.x 
   }
   assertTlsGroupPin(job, 'core-v2-tests');
   const publishSetup = doc.jobs.publish.steps.find(step => /^actions\/setup-node@/.test(step.uses ?? ''));
-  assert.equal(String(publishSetup?.with?.['node-version']), '24', 'the publish steps run on Node 24');
+  assert.equal(String(publishSetup?.with?.['node-version']), '>=24.5.0 <25.0.0', 'the publish steps run on Node 24.5 or newer');
   assertTlsGroupPin(doc.jobs.publish, 'publish');
 });
 
@@ -567,18 +567,18 @@ test('ci.yml: the Node 24 leg of offline-proof runs the eliza plugin tests with 
   const job = doc.jobs['offline-proof'];
   assert.equal(job['continue-on-error'], undefined, 'offline-proof has continue-on-error');
   assert.equal(job.if, undefined, 'offline-proof has an `if:`, which can turn off the main-push Node 24 leg');
-  // The matrix is Node 24, and setup-node follows it.
-  assert.match(String(job.strategy?.matrix?.node).split('||').pop(), /fromJSON\('\[[^\]]*\b24\b[^\]]*\]'\)/, 'the main-push matrix has no Node 24 leg');
+  // The matrix leg is 24.5. setup-node installs >=24.5.0 <25 so 24.0–24.4 cannot match.
+  assert.match(String(job.strategy?.matrix?.node).split('||').pop(), /fromJSON\('\["24\.5"\]'\)/, 'the main-push matrix has no Node 24.5 leg');
   const setups = job.steps.filter(step => /^actions\/setup-node@/.test(step.uses ?? ''));
   assert.equal(setups.length, 1, 'offline-proof must set up Node exactly once');
-  assert.equal(setups[0].with?.['node-version'], '${{ matrix.node }}');
-  assert.match(String(job.strategy?.matrix?.node), /fromJSON\('\[24\]'\)/);
-  assert.doesNotMatch(String(job.strategy?.matrix?.node), /\b20\b|\b22\b/);
+  assert.equal(setups[0].with?.['node-version'], '>=24.5.0 <25.0.0');
+  assert.match(String(job.strategy?.matrix?.node), /fromJSON\('\["24\.5"\]'\)/);
+  assert.doesNotMatch(String(job.strategy?.matrix?.node), /fromJSON\('\[24\]'\)|\b20\b|\b22\b/);
   assertTlsGroupPin(job, 'offline-proof');
   const tests = job.steps.filter(step => typeof step.run === 'string' && step.run.includes(ELIZA_TEST_COMMAND));
   assert.equal(tests.length, 1, 'offline-proof must run the plugin source tests once');
   assert.equal(tests[0].run.trim(), ELIZA_TEST_COMMAND);
-  assert.equal(tests[0].if, 'matrix.node == 24');
+  assert.equal(tests[0].if, "matrix.node == '24.5'");
   assert.equal(String(tests[0].env?.ELIZA_REQUIRE_CORE_V2), '1');
   assert.equal(tests[0]['continue-on-error'], undefined);
   const record = job.steps.findIndex(step => typeof step.run === 'string' && step.run.includes('run-offline-refusal-proof.mjs'));
