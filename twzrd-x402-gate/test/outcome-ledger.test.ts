@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { test } from "node:test";
 import { tempDir } from "./helpers/tmpdir.js";
@@ -328,7 +329,7 @@ test("operation: once the prior attempt is terminal a new intent may open", () =
   }
 });
 
-test("operation: an exact replay keeps its own reason; a refused begin writes no lapse row", () => {
+test("operation: an exact replay keeps its own reason; a refused begin writes no lapse row for other intents", () => {
   const l = createMemoryOutcomeLedger();
   l.begin({ intentHash: H(1), decisionId: "d1", approval: approval({ operationId: "job-7" }), now: T0 });
   assert.throws(() => l.begin({ intentHash: H(1), decisionId: "d9", approval: approval({ operationId: "job-7" }), now: T0 + 1 }),
@@ -341,6 +342,26 @@ test("operation: an exact replay keeps its own reason; a refused begin writes no
   m.markSigning(H(3), T0 + 120_002);
   assert.throws(() => m.begin({ intentHash: H(4), decisionId: "c", approval: approval({ operationId: "op", expiresAt: new Date(T0 + 900_000).toISOString() }), now: T0 + 120_003 }),
     (e: unknown) => e instanceof OutcomeLedgerBlockedError && e.reason === "unresolved_operation" && e.record?.intentHash === H(3));
+});
+
+test("operation: a lapsed approval of this intent next to an unknown attempt of its operation still refuses", () => {
+  // A file written before the ledger enforced the operation rule can hold both.
+  const dir = tempDir("outcome-op-legacy-");
+  const p = join(dir, "outcomes.jsonl");
+  const a = createFileOutcomeLedger(p);
+  a.begin({ intentHash: H(2), decisionId: "b", approval: approval({ operationId: "op" }), now: T0 });
+  a.markSigning(H(2), T0 + 1);
+  a.markUnknown(H(2), { cause: "lost", now: T0 + 2 });
+  // Append an approved row for H(1) of the same operation, as the 0.30.1 ledger allowed.
+  const lines = readFileSync(p, "utf8").trim().split("\n");
+  const prev = createHash("sha256").update(lines[lines.length - 1]!).digest("hex");
+  const row = { schema: OUTCOME_LEDGER_SCHEMA, at: T0 + 3, intent_hash: H(1), decision_id: "a", state: "approved", approval: approval({ operationId: "op" }), prev };
+  writeFileSync(p, lines.join("\n") + "\n" + JSON.stringify(row) + "\n");
+  const b = createFileOutcomeLedger(p);
+  assert.throws(() => b.begin({ intentHash: H(1), decisionId: "a2", approval: approval({ operationId: "op", expiresAt: new Date(T0 + 500_000).toISOString() }), now: T0 + 120_000 }),
+    (e: unknown) => e instanceof OutcomeLedgerBlockedError && e.reason === "unresolved_operation" && e.record?.intentHash === H(2));
+  assert.equal(b.get(H(1))!.state, "expired", "its own lapse is a true row");
+  assert.equal(b.get(H(2))!.state, "unknown");
 });
 
 test("operation: the rule survives a reopen of the file", () => {

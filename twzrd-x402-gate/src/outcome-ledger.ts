@@ -413,8 +413,10 @@ function createLedger(records: Map<string, AttemptRecord>, usedDecisions: Set<st
       const verdict = canAttempt(intentHash, decisionId, now);
       if (!verdict.ok) throw new OutcomeLedgerBlockedError(verdict.reason, verdict.record);
       // One unresolved attempt per operation, whatever the terms. Checked after
-      // canAttempt so an exact replay keeps its own reason; lapses are recorded
-      // only once nothing else refuses.
+      // canAttempt so an exact replay keeps its own reason. Lapses of OTHER
+      // intents are recorded only once nothing refuses; this intent's own lapse
+      // (above) may already be on file when the operation rule then refuses,
+      // which is a true row and leaves nothing signable.
       const op = operationKeyOf(approval);
       const lapsed: string[] = [];
       for (const r of records.values()) {

@@ -251,6 +251,25 @@ test("approval: approvalOf must match the record's amount, payee and decision id
   assert.deepEqual(signCalls, ["tx1"]);
 });
 
+test("approval: approvalOf guards signAndSendTransaction and refuses a null or malformed claim", async () => {
+  for (const claim of [null, { amountAtomic: 10000 }, {}] as unknown[]) {
+    const ledger = createMemoryOutcomeLedger();
+    ledger.begin({ intentHash: HASH, decisionId: "d1", approval });
+    const { wallet, ctx, signCalls } = rig(ledger, () => claim as { amountAtomic: string });
+    await notApproved(wallet.signAndSendTransaction(TX, ctx), "approved", signCalls, 0, "claim_mismatch:amountAtomic");
+    assert.equal(ledger.get(HASH)!.state, "approved");
+  }
+});
+
+test("approval: a matching approvalOf signs a batch item and marks it signing", async () => {
+  const ledger = createMemoryOutcomeLedger();
+  ledger.begin({ intentHash: HASH, decisionId: "d1", approval });
+  const { wallet, ctx, signCalls } = rig(ledger, () => ({ amountAtomic: "10000", payTo: RECIPIENT }));
+  await wallet.signAllTransactions([{ transaction: TX, context: ctx }]);
+  assert.deepEqual(signCalls, ["tx1"]);
+  assert.equal(ledger.get(HASH)!.state, "signing");
+});
+
 test("replay: the same intent twice in one batch signs neither", async () => {
   const ledger = createMemoryOutcomeLedger();
   ledger.begin({ intentHash: HASH, decisionId: "d1", approval });
