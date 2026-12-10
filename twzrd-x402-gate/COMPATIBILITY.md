@@ -12,6 +12,8 @@
 
 The refusal codes and new exports are listed in `CHANGELOG.md`.
 
+0.31.0 (unreleased) is a minor release with two allow-to-refuse changes: `OutcomeLedger.begin` refuses a second unresolved attempt for one operation (`unresolved_operation`), and `createDemandDeskWallet` with `replayGuard` refuses an intent whose ledger record is missing, `refused`, `expired` or `not_settled` (`DemandDeskNotApprovedError`, `vault_spend_not_approved`). Without `replayGuard`, and for the x402 binding, which already applied the operation rule, nothing changes. See `CHANGELOG.md`.
+
 0.23.0 (2026-11-17) is a minor release with one allow-to-refuse change: a policy that sets `dailyCeilingUsd`, `monthlyCeilingUsd` or `newCounterpartyCap` and passes no spend `ledger` is refused with `SPEND_CAP_NEEDS_LEDGER` (new export) and a reason naming the cap, where 0.22.1 and earlier skipped the cap and allowed. The x402 client hook, the MPP hook and `createTwzrdPolicyFetch` refuse the same way before any payment is built. Per-payment caps need no ledger and are unchanged. Pass a ledger (`createMemorySpendLedger()` or a file-backed one) to keep a cumulative cap.
 
 0.22.1 (2026-11-16) is a patch over 0.22.0 with no allow or refuse change: a directory listing whose URL is a route template (`/quote/:ticker`, `/item/{id}`, `/docs/[slug]`, raw or percent-encoded) is never picked or probed (`isRouteTemplateUrl` and `isCallableListing` are new exports), `normalizeDirectoryRow` reads `/v1/intel/resources` rows as served (`DirectoryListing.callable` is new and optional), `listX402Directory` reads the overlay's `services` array, and `onWarnUpsell` never receives a route template.

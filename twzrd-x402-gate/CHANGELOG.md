@@ -2,6 +2,39 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## Unreleased (planned 0.31.0: allow-to-refuse changes, so a minor)
+
+Two replay holes in the buyer-side outcome ledger and the Demand Desk wallet's `replayGuard` are closed.
+Both turn an allow into a refusal; nothing that refused before allows now.
+
+- `OutcomeLedger.begin` refuses a new intent while another intent of the same operation is still
+  `approved`, `signing` or `unknown` (`OutcomeLedgerBlockedError`, new reason `unresolved_operation`,
+  `record` = the blocking attempt). The operation is `approval.operationId`, else the stored request
+  (method, origin+path, query hash, body hash), as `ApprovalBinding.operationId` has documented since
+  0.28. Until now only the x402 binding applied this rule; a caller using the ledger directly could open
+  a changed-price retry while the first payment was unknown. An `approved` attempt of that operation
+  whose expiry has passed is recorded `expired` (`approval_expired`) and does not block; `signing` and
+  `unknown` never lapse on time. `canAttempt` cannot see the operation (it has no approval) and is
+  unchanged: `begin` is the authority. `operationKeyOf` now lives in the ledger module and is still
+  exported from the package root.
+  Migration: code that opens several concurrent attempts for one request on purpose must give each its
+  own `operationId`.
+- `createDemandDeskWallet` with `replayGuard` signs only an intent whose ledger record is `approved`.
+  A missing record, or a `refused`, `expired` or `not_settled` one, now throws
+  `DemandDeskNotApprovedError` (`code: "vault_spend_not_approved"`, `state` = the record's state or
+  `"absent"`) before any signer call, where 0.30.1 signed without touching the ledger. A new spend on a
+  closed intent needs a fresh `ledger.begin` under a new decision id. `vault_spend_replay` for
+  `signing`, `unknown`, `completed` and `paid_incomplete` is unchanged. Without `replayGuard`
+  nothing changes.
+- New optional `replayGuard.approvalOf(tx, context)`: decode `{ amountAtomic, payTo?, decisionId? }` from
+  the transaction itself; each field given must equal the approval on record, else
+  `DemandDeskNotApprovedError` with `detail: "claim_mismatch:<field>"` and the record stays `approved`.
+- New exports: `DemandDeskNotApprovedError`, `DEMAND_DESK_NOT_APPROVED_REASON`.
+
+Still open, documented and unchanged: a ledger file has one writer per path, no lock and no `fsync`;
+use `sharedFileOutcomeLedger` and one process per file. A completed operation retried under a new
+intent is not refused by the ledger (only unresolved attempts are visible per operation).
+
 ## 0.30.1 (2026-12-04)
 
 Patch release on 0.30.0 for `createBuyerFetch` only: fewer duplicate free intel reads, refusal

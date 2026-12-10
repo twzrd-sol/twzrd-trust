@@ -171,7 +171,8 @@ export type CanAttemptResult =
       reason:
         | "unresolved_attempt"
         | "approval_already_used"
-        | "approval_reused_after_terminal";
+        | "approval_reused_after_terminal"
+        | "unresolved_operation";
       record: AttemptRecord | null;
     };
 
@@ -181,7 +182,15 @@ export type OutcomeLedger = {
    * `approved` record whose expiry has passed does not block: no signer ran.
    */
   canAttempt(intentHash: string, decisionId: string, now?: number): CanAttemptResult;
-  /** Record an approval. Throws OutcomeLedgerBlockedError when canAttempt is false. */
+  /**
+   * Record an approval. Throws OutcomeLedgerBlockedError when canAttempt is
+   * false, or (reason `unresolved_operation`) when another intent of the same
+   * operation (`operationKeyOf`) is still unresolved: a changed-price retry
+   * cannot open while the first payment is approved, signing or unknown. An
+   * `approved` record of that operation whose expiry has passed is recorded
+   * `expired` first and does not block. canAttempt does not see the
+   * operation (it has no approval to read); begin is the authority.
+   */
   begin(input: { intentHash: string; decisionId: string; approval: ApprovalBinding; now?: number }): AttemptRecord;
   /** approved -> refused. Never after signing. */
   refuse(intentHash: string, input: { reasonCodes: string[]; now?: number }): AttemptRecord;
@@ -249,6 +258,18 @@ export class OutcomeLedgerTransitionError extends Error {
 }
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+
+/**
+ * The operation an approval belongs to: the buyer's explicit id, else a hash
+ * of the stored request (method, origin+path, query hash, body hash). Terms
+ * are deliberately excluded. One operation holds at most one unresolved
+ * attempt at a time (enforced by begin).
+ */
+export function operationKeyOf(approval: ApprovalBinding): string {
+  if (approval.operationId) return approval.operationId;
+  const r = approval.request;
+  return sha256(["x402-operation", r.method, r.url, r.queryHash ?? "", r.bodyHash].join("\n"));
+}
 const GENESIS = "genesis";
 
 /** One row per transition. `prev` chains to the previous line's sha256. */
@@ -391,6 +412,17 @@ function createLedger(records: Map<string, AttemptRecord>, usedDecisions: Set<st
       }
       const verdict = canAttempt(intentHash, decisionId, now);
       if (!verdict.ok) throw new OutcomeLedgerBlockedError(verdict.reason, verdict.record);
+      // One unresolved attempt per operation, whatever the terms. Checked after
+      // canAttempt so an exact replay keeps its own reason; lapses are recorded
+      // only once nothing else refuses.
+      const op = operationKeyOf(approval);
+      const lapsed: string[] = [];
+      for (const r of records.values()) {
+        if (r.intentHash === intentHash || !UNRESOLVED_STATES.has(r.state) || operationKeyOf(r.approval) !== op) continue;
+        if (approvedLapsed(r, now)) { lapsed.push(r.intentHash); continue; }
+        throw new OutcomeLedgerBlockedError("unresolved_operation", r);
+      }
+      for (const h of lapsed) transition(h, "expired", { reason_codes: ["approval_expired"] }, now);
       return commit({ at: now, intent_hash: intentHash, decision_id: decisionId, state: "approved", approval });
     },
     refuse(intentHash, { reasonCodes, now = Date.now() }) {
