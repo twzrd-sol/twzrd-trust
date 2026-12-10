@@ -21,8 +21,11 @@ import {
   type SolanaInstructionForAuthorization,
   type UnsignedDemandDeskAuthorization,
 } from "../src/demand-desk-authorization.js";
-import { createDemandDeskWallet, demandDeskMessageHash, DemandDeskReplayError, DEMAND_DESK_REPLAY_REASON } from "../src/demand-desk-wallet.js";
-import { createMemoryOutcomeLedger, type ApprovalBinding, type OutcomeLedger } from "../src/outcome-ledger.js";
+import {
+  createDemandDeskWallet, demandDeskMessageHash, DemandDeskReplayError, DEMAND_DESK_REPLAY_REASON,
+  DemandDeskNotApprovedError, DEMAND_DESK_NOT_APPROVED_REASON, type DemandDeskReplayGuard,
+} from "../src/demand-desk-wallet.js";
+import { createMemoryOutcomeLedger, OutcomeLedgerExpiredError, type ApprovalBinding, type OutcomeLedger } from "../src/outcome-ledger.js";
 
 const NOW = Date.parse("2026-10-25T02:00:00.000Z");
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -124,7 +127,7 @@ const approval: ApprovalBinding = {
   validation: { ruleVersion: "v1" },
 };
 
-function rig(ledger: OutcomeLedger) {
+function rig(ledger: OutcomeLedger, approvalOf?: DemandDeskReplayGuard<Tx>["approvalOf"]) {
   const signCalls: string[] = [];
   const wallet = createDemandDeskWallet<Tx>({
     messageBytes: (tx) => tx.bytes,
@@ -132,7 +135,7 @@ function rig(ledger: OutcomeLedger) {
     signTransaction: async (tx) => { signCalls.push(tx.id); return tx; },
     sendTransaction: async () => "sig",
     isActive: () => true,
-    replayGuard: { ledger, intentHash: () => HASH },
+    replayGuard: { ledger, intentHash: () => HASH, ...(approvalOf ? { approvalOf } : {}) },
   });
   const ctx = { authorization: issue(), messageHash: demandDeskMessageHash(TX.bytes) };
   return { wallet, ctx, signCalls };
@@ -184,7 +187,21 @@ for (const ok of [true, false]) {
   });
 }
 
-test("replay: refused, expired and not_settled allow a new spend", async () => {
+async function notApproved(p: Promise<unknown>, state: string, signCalls: string[], before: number, detail?: string) {
+  await assert.rejects(p, (e: unknown) => e instanceof DemandDeskNotApprovedError && e.code === DEMAND_DESK_NOT_APPROVED_REASON && e.state === state && e.detail === detail);
+  assert.equal(signCalls.length, before, "signer must not be called");
+}
+
+test("approval: no ledger record refuses every entry point before signing (0.31.0)", async () => {
+  const ledger = createMemoryOutcomeLedger();
+  const { wallet, ctx, signCalls } = rig(ledger);
+  await notApproved(wallet.signTransaction(TX, ctx), "absent", signCalls, 0);
+  await notApproved(wallet.signAndSendTransaction(TX, ctx), "absent", signCalls, 0);
+  await notApproved(wallet.signAllTransactions([{ transaction: TX, context: ctx }]), "absent", signCalls, 0);
+  assert.equal(ledger.get(HASH), null, "nothing written");
+});
+
+test("approval: refused, expired and not_settled refuse until a fresh approval is begun", async () => {
   const cases: [string, (l: OutcomeLedger) => void][] = [
     ["refused", (l) => { l.begin({ intentHash: HASH, decisionId: "d1", approval }); l.refuse(HASH, { reasonCodes: ["x"] }); }],
     ["expired", (l) => { l.begin({ intentHash: HASH, decisionId: "d1", approval: { ...approval, expiresAt: new Date(Date.now() - 1000).toISOString() } }); l.lapse(HASH); }],
@@ -195,9 +212,62 @@ test("replay: refused, expired and not_settled allow a new spend", async () => {
     setup(ledger);
     assert.equal(ledger.get(HASH)!.state, state);
     const { wallet, ctx, signCalls } = rig(ledger);
+    await notApproved(wallet.signTransaction(TX, ctx), state, signCalls, 0);
+    assert.equal(ledger.get(HASH)!.state, state, "record unchanged");
+    ledger.begin({ intentHash: HASH, decisionId: "d2", approval });
     await wallet.signTransaction(TX, ctx);
     assert.deepEqual(signCalls, ["tx1"], state);
+    assert.equal(ledger.get(HASH)!.state, "signing");
   }
+});
+
+test("approval: an approval that expires before the signer call is recorded expired and not signed", async () => {
+  const ledger = createMemoryOutcomeLedger();
+  ledger.begin({ intentHash: HASH, decisionId: "d1", approval: { ...approval, expiresAt: new Date(Date.now() - 1).toISOString() } });
+  const { wallet, ctx, signCalls } = rig(ledger);
+  await assert.rejects(wallet.signTransaction(TX, ctx), OutcomeLedgerExpiredError);
+  assert.equal(signCalls.length, 0);
+  assert.equal(ledger.get(HASH)!.state, "expired");
+});
+
+test("approval: approvalOf must match the record's amount, payee and decision id", async () => {
+  const cases: [string, { amountAtomic: string; payTo?: string; decisionId?: string }][] = [
+    ["amountAtomic", { amountAtomic: "10001" }],
+    ["payTo", { amountAtomic: "10000", payTo: key() }],
+    ["decisionId", { amountAtomic: "10000", payTo: RECIPIENT, decisionId: "other" }],
+  ];
+  for (const [field, claim] of cases) {
+    const ledger = createMemoryOutcomeLedger();
+    ledger.begin({ intentHash: HASH, decisionId: "d1", approval });
+    const { wallet, ctx, signCalls } = rig(ledger, () => claim);
+    await notApproved(wallet.signTransaction(TX, ctx), "approved", signCalls, 0, `claim_mismatch:${field}`);
+    await notApproved(wallet.signAllTransactions([{ transaction: TX, context: ctx }]), "approved", signCalls, 0, `claim_mismatch:${field}`);
+    assert.equal(ledger.get(HASH)!.state, "approved", field);
+  }
+  const ledger = createMemoryOutcomeLedger();
+  ledger.begin({ intentHash: HASH, decisionId: "d1", approval });
+  const { wallet, ctx, signCalls } = rig(ledger, () => ({ amountAtomic: "10000", payTo: RECIPIENT, decisionId: "d1" }));
+  await wallet.signTransaction(TX, ctx);
+  assert.deepEqual(signCalls, ["tx1"]);
+});
+
+test("approval: approvalOf guards signAndSendTransaction and refuses a null or malformed claim", async () => {
+  for (const claim of [null, { amountAtomic: 10000 }, {}] as unknown[]) {
+    const ledger = createMemoryOutcomeLedger();
+    ledger.begin({ intentHash: HASH, decisionId: "d1", approval });
+    const { wallet, ctx, signCalls } = rig(ledger, () => claim as { amountAtomic: string });
+    await notApproved(wallet.signAndSendTransaction(TX, ctx), "approved", signCalls, 0, "claim_mismatch:amountAtomic");
+    assert.equal(ledger.get(HASH)!.state, "approved");
+  }
+});
+
+test("approval: a matching approvalOf signs a batch item and marks it signing", async () => {
+  const ledger = createMemoryOutcomeLedger();
+  ledger.begin({ intentHash: HASH, decisionId: "d1", approval });
+  const { wallet, ctx, signCalls } = rig(ledger, () => ({ amountAtomic: "10000", payTo: RECIPIENT }));
+  await wallet.signAllTransactions([{ transaction: TX, context: ctx }]);
+  assert.deepEqual(signCalls, ["tx1"]);
+  assert.equal(ledger.get(HASH)!.state, "signing");
 });
 
 test("replay: the same intent twice in one batch signs neither", async () => {
@@ -389,7 +459,7 @@ test("batch: a mandate revoked while the first item is signed stops the rest", a
 test("batch: an intent hash that changes between verification and signing is refused", async () => {
   const ledger = createMemoryOutcomeLedger();
   const hashes = new Map<string, string>([["tx1", "11".repeat(32)], ["tx2", "22".repeat(32)]]);
-  for (const h of [...hashes.values(), "33".repeat(32)]) ledger.begin({ intentHash: h, decisionId: `d-${h.slice(0, 2)}`, approval });
+  for (const h of [...hashes.values(), "33".repeat(32)]) ledger.begin({ intentHash: h, decisionId: `d-${h.slice(0, 2)}`, approval: { ...approval, operationId: `op-${h.slice(0, 2)}` } });
   const signed: string[] = [];
   const wallet = createDemandDeskWallet<Tx>({
     messageBytes: (tx) => tx.bytes, expectation: () => expectation(), isActive: () => true,

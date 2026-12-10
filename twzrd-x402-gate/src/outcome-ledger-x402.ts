@@ -62,6 +62,7 @@ import { intentHash, type PaymentIntent } from "./intent.js";
 import {
   OutcomeLedgerBlockedError,
   OutcomeLedgerExpiredError,
+  operationKeyOf,
   type ApprovalBinding,
   type AttemptRecord,
   type OutcomeLedger,
@@ -253,16 +254,8 @@ export function x402AttemptIntentHash(terms: RequirementTerms, request: BoundReq
   return intentHash(intent);
 }
 
-/**
- * The operation an approval belongs to: the buyer's explicit id, else a hash
- * of the stored request (method, origin+path, query hash, body hash). Terms
- * are deliberately excluded.
- */
-export function operationKeyOf(approval: ApprovalBinding): string {
-  if (approval.operationId) return approval.operationId;
-  const r = approval.request;
-  return sha256hex(["x402-operation", r.method, r.url, r.queryHash ?? "", r.bodyHash].join("\n"));
-}
+/** Re-exported from outcome-ledger.ts, where begin() now enforces it. */
+export { operationKeyOf };
 
 export function defaultX402Validation(response: Response): ValidationFact {
   const ok = response.status >= 200 && response.status < 300;

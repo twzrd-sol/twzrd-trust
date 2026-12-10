@@ -5,6 +5,7 @@
 export { CLIENT_VERSION } from "./version.js";
 export {
   createDemandDeskWallet, demandDeskMessageHash, DEMAND_DESK_REPLAY_REASON, DEMAND_DESK_REPLAY_STATES, DemandDeskReplayError,
+  DEMAND_DESK_NOT_APPROVED_REASON, DemandDeskNotApprovedError,
   DemandDeskHaltedError,
   type DemandDeskWalletContext, type DemandDeskWalletAdapter, type DemandDeskReplayGuard, type DemandDeskHaltCode,
 } from "./demand-desk-wallet.js";
