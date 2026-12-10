@@ -2,7 +2,9 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
-## Unreleased (planned 0.31.0: allow-to-refuse changes, so a minor)
+## 0.31.0 (2026-12-10)
+
+Minor release: both changes below turn an allow into a refusal. Security advisory: see the repository's GitHub Security Advisories.
 
 Two replay holes in the buyer-side outcome ledger and the Demand Desk wallet's `replayGuard` are closed.
 Both turn an allow into a refusal; nothing that refused before allows now.
@@ -11,7 +13,7 @@ Both turn an allow into a refusal; nothing that refused before allows now.
   `approved`, `signing` or `unknown` (`OutcomeLedgerBlockedError`, new reason `unresolved_operation`,
   `record` = the blocking attempt). The operation is `approval.operationId`, else the stored request
   (method, origin+path, query hash, body hash), as `ApprovalBinding.operationId` has documented since
-  0.28. Until now only the x402 binding applied this rule; a caller using the ledger directly could open
+  the ledger shipped (0.16.0). Until now only the x402 binding applied this rule; a caller using the ledger directly could open
   a changed-price retry while the first payment was unknown. An `approved` attempt of that operation
   whose expiry has passed is recorded `expired` (`approval_expired`) and does not block; `signing` and
   `unknown` never lapse on time. `canAttempt` cannot see the operation (it has no approval) and is
