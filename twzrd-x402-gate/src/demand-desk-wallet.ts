@@ -12,6 +12,13 @@ export type DemandDeskWalletContext = { authorization: unknown; messageHash: str
 export type DemandDeskReplayGuard<T> = {
   ledger: Pick<OutcomeLedger, "get" | "markSigning">;
   intentHash(tx: T, context: DemandDeskWalletContext): string;
+  /**
+   * Optional. What the transaction itself pays, decoded from the transaction
+   * (never caller metadata). Each field given must equal the approval on
+   * record (`amountAtomic`, `payTo`) or its `decisionId`; otherwise the
+   * spend is refused with `DemandDeskNotApprovedError` (`claim_mismatch`).
+   */
+  approvalOf?(tx: T, context: DemandDeskWalletContext): { amountAtomic: string; payTo?: string; decisionId?: string };
 };
 
 export type DemandDeskWalletAdapter<T> = {
@@ -32,6 +39,28 @@ export type DemandDeskWalletAdapter<T> = {
   sentinel?: SentinelPathOptions;
 };
 
+/** Refusal code for a vault spend the outcome ledger does not hold as `approved` (0.31.0). */
+export const DEMAND_DESK_NOT_APPROVED_REASON = "vault_spend_not_approved" as const;
+
+/**
+ * Thrown, with `replayGuard` set, when the ledger has no record for the intent
+ * (`state: "absent"`), a record that never moved money and was closed
+ * (`refused`, `expired`, `not_settled`), or an approval the transaction does
+ * not match (`state: "approved"`, `detail: "claim_mismatch:<field>"`). A new
+ * spend on a closed intent needs a fresh `ledger.begin` under a new decision id.
+ */
+export class DemandDeskNotApprovedError extends Error {
+  override name = "DemandDeskNotApprovedError";
+  readonly code = DEMAND_DESK_NOT_APPROVED_REASON;
+  constructor(
+    public readonly intentHash: string,
+    public readonly state: AttemptState | "absent",
+    public readonly detail?: string,
+  ) {
+    super(DEMAND_DESK_NOT_APPROVED_REASON);
+  }
+}
+
 /** Refusal reason code for a replayed vault spend. */
 export const DEMAND_DESK_REPLAY_REASON = "vault_spend_replay" as const;
 
@@ -40,8 +69,9 @@ export const DEMAND_DESK_REPLAY_REASON = "vault_spend_replay" as const;
  * `signing` / `unknown`: the signer ran or may have run and settlement is not
  * known, so a second spend could double-pay. `completed` / `paid_incomplete`:
  * settlement is confirmed, so a second spend is a double payment.
- * `refused`, `expired`, `not_settled` never moved money and allow a new spend.
- * `approved` is the normal pre-sign state: the facade moves it to `signing`
+ * `refused`, `expired`, `not_settled` never moved money; from 0.31.0 they
+ * refuse with DemandDeskNotApprovedError until a new approval is begun.
+ * `approved` is the only state that signs: the facade moves it to `signing`
  * itself, synchronously, immediately before invoking the signer.
  */
 export const DEMAND_DESK_REPLAY_STATES: ReadonlySet<AttemptState> = new Set<AttemptState>([
@@ -96,7 +126,8 @@ export function demandDeskMessageHash(bytes: Uint8Array): string {
  * before its own signer call.
  * Without `replayGuard` the facade is stateless and one-use enforcement belongs
  * to the Desk. With it, the outcome ledger is consulted (and `approved` moved
- * to `signing`) in the same synchronous step as the signer call.
+ * to `signing`) in the same synchronous step as the signer call, and only an
+ * `approved` record signs: a missing or closed record is refused.
  *
  * The facade is a signer in its own right, so it reads `.kill` / `.pause`
  * itself rather than relying on a gate upstream having done so: in `verify`
@@ -127,6 +158,19 @@ export function createDemandDeskWallet<T>(adapter: DemandDeskWalletAdapter<T>) {
     if (typeof hash !== "string" || !hash) throw new Error("replay_guard_intent_hash_missing");
     const record = guard.ledger.get(hash);
     if (record && DEMAND_DESK_REPLAY_STATES.has(record.state)) throw new DemandDeskReplayError(hash, record.state);
+    if (!record) throw new DemandDeskNotApprovedError(hash, "absent");
+    if (record.state !== "approved") throw new DemandDeskNotApprovedError(hash, record.state);
+    if (guard.approvalOf) {
+      const claim = guard.approvalOf(tx, context);
+      const field = !claim || typeof claim.amountAtomic !== "string" || claim.amountAtomic !== record.approval.amountAtomic
+        ? "amountAtomic"
+        : claim.payTo !== undefined && claim.payTo !== record.approval.payTo
+          ? "payTo"
+          : claim.decisionId !== undefined && claim.decisionId !== record.decisionId
+            ? "decisionId"
+            : null;
+      if (field) throw new DemandDeskNotApprovedError(hash, "approved", `claim_mismatch:${field}`);
+    }
     return hash;
   }
   function markSigning(hash: string | null): void {
@@ -135,7 +179,10 @@ export function createDemandDeskWallet<T>(adapter: DemandDeskWalletAdapter<T>) {
     // Re-read right before signing; markSigning throws on expiry or a state change.
     const record = ledger.get(hash);
     if (record && DEMAND_DESK_REPLAY_STATES.has(record.state)) throw new DemandDeskReplayError(hash, record.state);
-    if (record?.state === "approved") ledger.markSigning(hash);
+    if (!record) throw new DemandDeskNotApprovedError(hash, "absent");
+    if (record.state !== "approved") throw new DemandDeskNotApprovedError(hash, record.state);
+    // Throws (and records `expired`) when the approval has expired: the signer is not invoked.
+    ledger.markSigning(hash);
   }
   function signChecked(tx: T, hash: string | null): Promise<T> {
     // Before markSigning: a spend refused by the halt stays `approved`.

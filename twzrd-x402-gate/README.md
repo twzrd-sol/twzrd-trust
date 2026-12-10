@@ -90,7 +90,7 @@ sentinels: an install with evaluation off still refuses while one is in force.
 `createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
 
 ```bash
-npm install twzrd-x402-gate@0.30.1 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
 npx twzrd-buyer-demo
 ```
 
@@ -360,6 +360,8 @@ async function quickOnWarn(card, payTo, payingFetch) {
 
 `createDemandDeskWallet` refuses a second vault spend on the same intent hash only when you pass `replayGuard`. If you leave it out, nothing changes. The guard reads the buyer-side outcome ledger before signing. If the intent is in `signing`, `unknown`, `completed` or `paid_incomplete`, it throws `DemandDeskReplayError` (`code: "vault_spend_replay"`). An `approved` record is moved to `signing` right before the signer call.
 
+From 0.31.0 only an `approved` record signs. No record, or a `refused`, `expired` or `not_settled` one, throws `DemandDeskNotApprovedError` (`code: "vault_spend_not_approved"`, `state` is the record's state or `"absent"`) and the signer is not called: call `ledger.begin` (a new decision id for a closed intent) before you sign. Pass `approvalOf` to check the transaction against the approval too: it returns `{ amountAtomic, payTo?, decisionId? }` decoded from the transaction, and any field that differs from the record is refused with `detail: "claim_mismatch:<field>"`. The ledger's `begin` also allows one unresolved attempt per operation (`approval.operationId`, else the request): a second intent for it throws `OutcomeLedgerBlockedError` with reason `unresolved_operation` until the first is resolved.
+
 From 0.20.0 the wallet also reads `.kill` and `.pause` itself, with or without `replayGuard`: in every `verify` (each item of a batch, and the signed transaction before it is sent) and again in the same synchronous step as each signer call. While `.kill` is present or `.pause` is in force it throws `DemandDeskHaltedError` (`code`: `twzrd_kill_switch`, `twzrd_payment_paused` or `twzrd_pause_corrupt`) and the signer is not called. The ledger record stays `approved`, so the same authorized spend signs once the halt is lifted. The files are found through the `sentinel: { stateDir, killFilePath, pauseFilePath }` option, else `TWZRD_STATE_DIR` / `KILLSWITCH_KILL_FILE` / `KILLSWITCH_PAUSE_FILE`, else `./data`. No setting turns the read off. Building the wallet reads nothing and never throws on a halt: a wallet built during a halt signs after the halt is lifted, with no restart.
 
 ```ts
@@ -372,6 +374,8 @@ const wallet = createDemandDeskWallet({
     ledger,
     // must return the same key you passed to ledger.begin({ intentHash, ... })
     intentHash: (tx, context) => intentHashFor(tx, context),
+    // optional (0.31.0): what the transaction pays, decoded from the transaction itself
+    approvalOf: (tx) => ({ amountAtomic: amountOf(tx), payTo: recipientOf(tx) }),
   },
 });
 ```
@@ -446,7 +450,7 @@ refuse. Protects the **payer** from a risky **merchant** (`payTo`). Chain-neutra
 ### Default-on AutoGate (5 lines)
 
 ```bash
-npm install twzrd-x402-gate@0.30.1 @x402/core @x402/fetch @x402/svm
+npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch @x402/svm
 ```
 
 ```typescript
@@ -485,7 +489,7 @@ transfer on-chain. Wash/sybil edges are primarily discounted in TWZRD scoring, n
 revenue refusal.
 
 ```bash
-npm install twzrd-x402-gate@0.30.1
+npm install twzrd-x402-gate@0.31.0
 ```
 
 ```typescript
@@ -530,7 +534,7 @@ Fixture-backed SVM extract tests live in `test/seller-hook.test.ts` +
 Install the published gate and run against wash fixtures:
 
 ```bash
-npm install twzrd-x402-gate@0.30.1
+npm install twzrd-x402-gate@0.31.0
 # from package root after install, or from a checkout:
 npm run wash-dogfood
 ```
@@ -552,7 +556,7 @@ Gate dogfood: `approved=false` `reason=twzrd_decision_block`, **USDC spent = 0**
 
 **Accurate paste line:**
 
-> Preflight returned decision=block on wash seller 7G73PL… / HuSiSpc… (preflight_id 378468 / 378469, wash_flagged=true). Gate approved=false reason=twzrd_decision_block. No USDC spent. No tx broadcast. Repro: `npm i twzrd-x402-gate@0.30.1 && npm run wash-dogfood` or gist above.
+> Preflight returned decision=block on wash seller 7G73PL… / HuSiSpc… (preflight_id 378468 / 378469, wash_flagged=true). Gate approved=false reason=twzrd_decision_block. No USDC spent. No tx broadcast. Repro: `npm i twzrd-x402-gate@0.31.0 && npm run wash-dogfood` or gist above.
 
 This is a **reproducible demonstration** that the free gate blocks known wash sellers with stamped `preflight_id`s and zero spend. It is **not** proof that external agents already default to this path at scale.
 
