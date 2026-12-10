@@ -22,13 +22,18 @@ jobs:
     env:
       BRANCH: automation/intel-mirror-sync
       GH_TOKEN: ${{ github.token }}
+      NODE_OPTIONS: --require ${{ github.workspace }}/config/tls-groups.cjs
       # House traffic tag for the live intel fetches, this repo only (scripts/house-caller.mjs).
       TWZRD_INTERNAL_CALLER: ${{ github.repository == 'twzrd-sol/twzrd-trust' && 'twzrd:internal:mirror-sync' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        env:
+          NODE_OPTIONS: ""
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        env:
+          NODE_OPTIONS: ""
         with:
-          node-version: 20
+          node-version: 24
       - name: Compare mirror with live intel (fails closed on fetch errors)
         id: check
         run: |

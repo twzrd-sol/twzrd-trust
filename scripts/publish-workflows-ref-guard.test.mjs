@@ -47,6 +47,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const workflowsDir = new URL('.github/workflows/', root);
@@ -488,10 +489,26 @@ test('no run script in any workflow has an expression pasted into it', () => {
 });
 
 const ELIZA_TEST_COMMAND = 'npm test --workspace=@wzrd_sol/eliza-plugin-source';
+const TLS_NODE_OPTIONS = '--require ${{ github.workspace }}/config/tls-groups.cjs';
 
-// @elizaos/core 2.x needs Node 24 and the eliza publish job runs Node 20, where the
-// plugin's 2.x cases skip. A separate job runs them on Node 24 with the flag that
-// turns a skip into a failure, and the publish job waits for it.
+// Job-level NODE_OPTIONS is the group pin only. Action steps clear it: the
+// runner's Node is not Node 24, and a require of an unknown group fails TLS.
+function assertTlsGroupPin(job, label) {
+  assert.equal(job.env?.NODE_OPTIONS, TLS_NODE_OPTIONS, `${label} job NODE_OPTIONS is not the TLS group pin`);
+  assert.doesNotMatch(String(job.env.NODE_OPTIONS), /--test-/, `${label} NODE_OPTIONS carries a test filter`);
+  for (const step of job.steps ?? []) {
+    if (step.uses) {
+      assert.equal(step.env?.NODE_OPTIONS, '', `${label} action ${step.uses} must clear NODE_OPTIONS`);
+    } else if (step.env && Object.prototype.hasOwnProperty.call(step.env, 'NODE_OPTIONS')) {
+      assert.equal(step.env.NODE_OPTIONS, TLS_NODE_OPTIONS, `${label} run step overrides NODE_OPTIONS`);
+    }
+  }
+}
+
+// @elizaos/core 2.x needs Node 24. A separate job runs those cases with the flag
+// that turns a skip into a failure, and the publish job waits for it. Both jobs
+// are Node 24. NODE_OPTIONS on a job may only be the TLS group pin; action steps
+// clear it so the runner's Node does not load that file.
 test('publish-eliza-plugin.yml: the publish job waits for the @elizaos/core 2.x tests on Node 24', () => {
   const doc = loadWorkflow('publish-eliza-plugin.yml');
   const needs = [doc.jobs.publish.needs].flat();
@@ -520,10 +537,10 @@ test('publish-eliza-plugin.yml: the publish job waits for the @elizaos/core 2.x 
     assert.equal(step.with?.ref, undefined, 'core-v2-tests checks out another ref');
     assert.equal(step.with?.repository, undefined, 'core-v2-tests checks out another repository');
   }
-  // NODE_OPTIONS can carry --test-skip-pattern or --test-name-pattern into the test run.
-  assert.doesNotMatch(JSON.stringify([doc.env ?? {}, job]), /NODE_OPTIONS/, 'NODE_OPTIONS is set for core-v2-tests');
+  assertTlsGroupPin(job, 'core-v2-tests');
   const publishSetup = doc.jobs.publish.steps.find(step => /^actions\/setup-node@/.test(step.uses ?? ''));
-  assert.equal(String(publishSetup?.with?.['node-version']), '20', 'the publish steps stay on Node 20');
+  assert.equal(String(publishSetup?.with?.['node-version']), '24', 'the publish steps run on Node 24');
+  assertTlsGroupPin(doc.jobs.publish, 'publish');
 });
 
 test('the eliza plugin test script runs the @elizaos/core 2.x cases', () => {
@@ -550,12 +567,14 @@ test('ci.yml: the Node 24 leg of offline-proof runs the eliza plugin tests with 
   const job = doc.jobs['offline-proof'];
   assert.equal(job['continue-on-error'], undefined, 'offline-proof has continue-on-error');
   assert.equal(job.if, undefined, 'offline-proof has an `if:`, which can turn off the main-push Node 24 leg');
-  // Main pushes run the matrix after `||`; it must still hold 24, and setup-node must follow it.
+  // The matrix is Node 24, and setup-node follows it.
   assert.match(String(job.strategy?.matrix?.node).split('||').pop(), /fromJSON\('\[[^\]]*\b24\b[^\]]*\]'\)/, 'the main-push matrix has no Node 24 leg');
   const setups = job.steps.filter(step => /^actions\/setup-node@/.test(step.uses ?? ''));
   assert.equal(setups.length, 1, 'offline-proof must set up Node exactly once');
   assert.equal(setups[0].with?.['node-version'], '${{ matrix.node }}');
-  assert.doesNotMatch(JSON.stringify([doc.env ?? {}, job]), /NODE_OPTIONS/, 'NODE_OPTIONS is set for offline-proof');
+  assert.match(String(job.strategy?.matrix?.node), /fromJSON\('\[24\]'\)/);
+  assert.doesNotMatch(String(job.strategy?.matrix?.node), /\b20\b|\b22\b/);
+  assertTlsGroupPin(job, 'offline-proof');
   const tests = job.steps.filter(step => typeof step.run === 'string' && step.run.includes(ELIZA_TEST_COMMAND));
   assert.equal(tests.length, 1, 'offline-proof must run the plugin source tests once');
   assert.equal(tests[0].run.trim(), ELIZA_TEST_COMMAND);
@@ -587,7 +606,7 @@ function runVersionSteps(file, input) {
     const render = env => Object.fromEntries(
       Object.entries(env ?? {})
         .filter(([, value]) => !String(value).includes('secrets.'))
-        .map(([key, value]) => [key, String(value).replace(VERSION_INPUT, input)]),
+        .map(([key, value]) => [key, String(value).replace(VERSION_INPUT, input).replaceAll('${{ github.workspace }}', fileURLToPath(root))]),
     );
     const steps = job.steps.filter(step => typeof step.run === 'string'
       && (VERSION_INPUT.test(step.run) || step.run.includes('EXPECTED_VERSION'))

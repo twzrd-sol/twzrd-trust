@@ -2,6 +2,13 @@
 
 FROM node:24-slim AS builder
 WORKDIR /app
+# Same groups as config/tls-groups.cjs. scripts/tls-groups.test.mjs checks the line.
+COPY <<'EOF' /etc/twzrd/tls-groups.cjs
+"use strict";
+const tls = require("node:tls");
+tls.DEFAULT_ECDH_CURVE = "X25519MLKEM768:X25519:P-256";
+EOF
+ENV NODE_OPTIONS="--require /etc/twzrd/tls-groups.cjs"
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json config.example.yaml ./
@@ -12,6 +19,8 @@ FROM node:24-slim
 WORKDIR /app
 ENV NODE_ENV=production
 ENV KILLSWITCH_HOST=0.0.0.0
+ENV NODE_OPTIONS="--require /etc/twzrd/tls-groups.cjs"
+COPY --from=builder /etc/twzrd/tls-groups.cjs /etc/twzrd/tls-groups.cjs
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist

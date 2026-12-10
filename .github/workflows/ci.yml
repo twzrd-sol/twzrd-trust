@@ -12,21 +12,26 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # PRs get a single-node smoke: the full gate is local-ci/gate (root
-  # `npm run ci` on the box), which merge-gated requires. Main pushes keep
-  # the full matrix plus the full suite as the post-merge backstop.
-  # Job names are stable: CoS tables track offline-proof/verify by name.
+  # One Node 24 runtime (OpenSSL 3.5). PRs smoke; main also runs the full
+  # suite. Job names stay stable: CoS tables track offline-proof/verify by name.
+  # NODE_OPTIONS is cleared on action steps so the runner's Node does not load
+  # the group pin (it has no ML-KEM). Run steps inherit it.
   offline-proof:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      NODE_OPTIONS: --require ${{ github.workspace }}/config/tls-groups.cjs
     strategy:
       fail-fast: false
       matrix:
-        # PRs: node 20 only. Main: full 20/22/24 matrix.
-        node: ${{ github.event_name == 'pull_request' && fromJSON('[20]') || fromJSON('[20, 22, 24]') }}
+        node: ${{ fromJSON('[24]') }}
     steps:
       - uses: actions/checkout@v4
+        env:
+          NODE_OPTIONS: ""
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ""
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -38,10 +43,9 @@ jobs:
       - run: node --test scripts/guard-vectors-trustgate.test.mjs
       - name: Record offline proof (loopback traffic only)
         run: node twzrd-x402-gate/scripts/run-offline-refusal-proof.mjs > offline-refusal-proof.json
-      # @elizaos/core 2.x needs Node 24, so this is the one job that can run the
-      # plugin's 2.x cases (verify is on Node 20 and skips them). Main pushes
-      # only: the pull request matrix is Node 20. The flag turns a skip into a failure.
-      # After the proof is recorded, so a plugin failure does not cost the proof artifact.
+      # @elizaos/core 2.x needs Node 24. The matrix is Node 24, and the flag
+      # turns a skip into a failure. After the proof is recorded, so a plugin
+      # failure does not cost the proof artifact.
       # Guarded by scripts/publish-workflows-ref-guard.test.mjs.
       - name: Eliza plugin tests on @elizaos/core 1.x and 2.x
         if: matrix.node == 24
@@ -50,6 +54,8 @@ jobs:
         run: npm test --workspace=@wzrd_sol/eliza-plugin-source
       - uses: actions/upload-artifact@v4
         if: always()
+        env:
+          NODE_OPTIONS: ""
         with:
           name: offline-refusal-proof-node-${{ matrix.node }}
           path: offline-refusal-proof.json
@@ -57,11 +63,17 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --require ${{ github.workspace }}/config/tls-groups.cjs
     steps:
       - uses: actions/checkout@v4
+        env:
+          NODE_OPTIONS: ""
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ""
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
