@@ -22,6 +22,7 @@ import type { SpendLedger } from "./policy-runtime.js";
 import { DEFAULT_SPEND_LEDGER_FILE, sharedFileSpendLedger } from "./spend-ledger-file.js";
 import type { X402ClientLike } from "./x402-client-hook.js";
 import { base64ToUtf8Strict } from "./strict-base64.js";
+import { preferHybridTlsGroups } from "./tls-groups.js";
 
 type ExpectedAmountInput = { resource: string; payTo: string; network?: string; signal?: AbortSignal };
 
@@ -281,6 +282,7 @@ function recipientKey(value: string): string {
  * appended, linked by decision_id; a missing header leaves no such row.
  */
 export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
+  preferHybridTlsGroups();
   if (!options?.client || typeof options.client.onBeforePaymentCreation !== "function") {
     throw new TypeError("createBuyerFetch requires a configured x402 client");
   }

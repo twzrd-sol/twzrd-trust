@@ -13,6 +13,7 @@ import {
   resolveMaxValidityWindowSeconds,
 } from "./payto.js";
 import { wrapFetchRememberInvoice } from "./resource-bind.js";
+import { preferHybridTlsGroups } from "./tls-groups.js";
 import {
   evaluateWashOnlyBeforePayment,
   mapWashRequirements,
@@ -181,6 +182,7 @@ function fallbackConfig(opts: CreateTwzrdPayingFetchInput): FallbackConfig | und
 }
 
 export function createTwzrdPayingFetch(opts: CreateTwzrdPayingFetchInput): typeof fetch {
+  preferHybridTlsGroups();
   const fallback = fallbackConfig(opts);
   // The same resolver resolveConfig uses, so a bad value throws here, not mid-payment.
   const maxValidity = resolveMaxValidityWindowSeconds(opts.maxValidityWindowSeconds);

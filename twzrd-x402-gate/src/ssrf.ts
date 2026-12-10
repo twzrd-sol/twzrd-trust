@@ -9,6 +9,7 @@ import { BlockList, isIP, type LookupFunction } from "node:net";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { HYBRID_TLS_GROUPS, preferHybridTlsGroups } from "./tls-groups.js";
 
 export type ResolvedAddress = { address: string; family: number };
 export type HostResolver = (
@@ -147,6 +148,7 @@ const PINNED_MAX_BODY_BYTES = 1024 * 1024;
  * body over 1 MiB is an error. `init.headers` and `init.signal` are honoured.
  */
 export function createPinnedFetch(addresses: readonly ResolvedAddress[]): typeof fetch {
+  preferHybridTlsGroups();
   const lookup = pinnedLookup(addresses);
   return ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
     new Promise<Response>((resolve, reject) => {
@@ -174,7 +176,14 @@ export function createPinnedFetch(addresses: readonly ResolvedAddress[]): typeof
       });
       const req = request(
         url,
-        { method, headers, lookup, agent: false, ...(init?.signal ? { signal: init.signal } : {}) },
+        {
+          method,
+          headers,
+          lookup,
+          agent: false,
+          ...(url.protocol === "https:" ? { ecdhCurve: HYBRID_TLS_GROUPS } : {}),
+          ...(init?.signal ? { signal: init.signal } : {}),
+        },
         (res) => {
           const chunks: Buffer[] = [];
           let size = 0;

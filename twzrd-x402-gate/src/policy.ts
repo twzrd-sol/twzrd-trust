@@ -23,6 +23,7 @@ import {
   writePauseSentinel,
 } from "./binding-plane.js";
 import { withDeadline } from "./deadline.js";
+import { preferHybridTlsGroups } from "./tls-groups.js";
 import { QUICK_PRICE_USDC } from "./quick.js";
 import { isRouteTemplateUrl } from "./route-template.js";
 import type {
@@ -280,6 +281,7 @@ export async function twzrdPreflight(
   input: TwzrdPreflightInput,
   config?: ResolvedTwzrdGateConfig,
 ): Promise<TwzrdReadinessCard> {
+  preferHybridTlsGroups();
   const cfg = config ?? resolveConfig();
   // Seat identity is ALWAYS stamped on preflight (fork-1 metric: gate installs
   // that hit intel) — and, since the caller_id gap fix, on the paid /trust and
