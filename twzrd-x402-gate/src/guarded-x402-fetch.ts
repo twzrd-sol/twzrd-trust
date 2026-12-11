@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { preferHybridTlsGroups } from "./tls-groups.js";
 import { twzrdSentinelRefusal } from "./binding-plane.js";
 import { createHash, createPublicKey, randomUUID, verify as edVerify } from "node:crypto";
 import { isTwzrdAutoGateDisabled } from "./auto-gate.js";
@@ -325,6 +326,7 @@ export function decideHeldVaultSpend(copy: HeldVaultSpendCopy): HeldVaultSpendVe
  * consumes budget.
  */
 export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof fetch {
+  preferHybridTlsGroups();
   if (!options || !options.client || typeof options.client.onBeforePaymentCreation !== "function") {
     throw new TypeError("[twzrd-x402-gate] createGuardedX402Fetch requires a configured x402 client");
   }

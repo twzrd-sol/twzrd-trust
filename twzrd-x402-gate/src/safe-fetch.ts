@@ -25,6 +25,7 @@
 import { spawn } from "node:child_process";
 
 import { resolveConfig } from "./config.js";
+import { preferHybridTlsGroups } from "./tls-groups.js";
 import {
   captureDeliveryObservation,
   type DeliveryCaptureResult,
@@ -257,6 +258,7 @@ export async function runAgentcashFetch(args: {
  * Core safe-fetch pipeline (library + CLI).
  */
 export async function safeFetch(opts: SafeFetchOptions): Promise<SafeFetchResult> {
+  preferHybridTlsGroups();
   const eventOrder: string[] = [];
   const fetchFn = opts.fetch ?? globalThis.fetch;
   const method = (opts.method ?? "GET").toUpperCase();
