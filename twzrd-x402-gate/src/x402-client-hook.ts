@@ -11,7 +11,7 @@
  */
 
 import { wrapX402ClientEchoAttempt } from "./attempt-echo.js";
-import { resolveBuyerPathADefaults } from "./buyer-defaults.js";
+import { reportQuickEscalation, resolveBuyerPathADefaults, type BuyerEscalateOnWarn } from "./buyer-defaults.js";
 import { resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
 import { maxValidityWindowRefusal, priceUsdcFromAmountMicro, requirementAsset, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
 import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
@@ -187,10 +187,7 @@ export type InstallX402ClientHookOptions = TwzrdGateConfig & {
    * Autonomous $0.001 re-decide on a proceeding warn. Default on when
    * `x402Fetch` is wired and this flag is unset. Set false to opt out.
    */
-  escalateOnWarn?: false | {
-    minSpendUsdc?: number;
-    blockBelowScore?: number;
-  };
+  escalateOnWarn?: BuyerEscalateOnWarn;
   /**
    * Called after a successful Path A purchase from the beforePayment seat.
    */
@@ -648,6 +645,7 @@ async function evaluateHoldingSpend(
       killFilePath: cfg.killFilePath,
       pauseFilePath: cfg.pauseFilePath,
     });
+    reportQuickEscalation(quick, esc);
     if (quick.available && quick.score !== null && quick.score < floor) {
       const reason = `[twzrd] twzrd_escalated_warn_block (paid quick score ${quick.score} < ${floor})`;
       try {

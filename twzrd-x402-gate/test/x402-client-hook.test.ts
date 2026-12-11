@@ -11,6 +11,7 @@ import {
   type BeforePaymentCreationResult,
   type X402ClientLike,
 } from "../src/x402-client-hook.js";
+import { observeQuickPayer } from "../src/quick.js";
 import { CLIENT_VERSION } from "../src/version.js";
 
 function mockClient() {
@@ -381,6 +382,66 @@ async function run() {
       extensions: { twzrd_attempt: { schema: "twzrd.attempt.v1", attempt_key: "join-k" } },
     })) as unknown as { extensions: { twzrd_attempt: { attempt_key: string } } };
     assert.equal(payload.extensions.twzrd_attempt.attempt_key, "join-k");
+  }
+
+  // Warn escalation reports the quick outcome and does not pay twice.
+  {
+    const card = () => new Response(JSON.stringify({
+      readiness_card: {
+        decision: "warn", can_spend: true, trust_score: 50,
+        recommended_cap_usdc: 1000, seller_wallet: SELLER,
+      },
+    }), { status: 200, headers: { "content-type": "application/json" } });
+    const selected = {
+      payTo: SELLER,
+      network: SOL,
+      amount: "50000",
+      asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      resource: "https://merchant.example/paid",
+    };
+
+    {
+      const { client, fire } = mockClient();
+      let calls = 0;
+      let outcome = "";
+      installTwzrdX402ClientHook(client, {
+        gateOnCanSpend: false,
+        refuseWashFlagged: false,
+        fetch: (async () => card()) as typeof fetch,
+        escalateOnWarn: { onResult(quick) { outcome = quick.outcome; } },
+        x402Fetch: (async () => {
+          calls += 1;
+          return new Response(JSON.stringify({ tier: "Bronze", score: 10, paid: true }), {
+            status: 200, headers: { "content-type": "application/json" },
+          });
+        }) as typeof fetch,
+      });
+      const result = await fire({ selectedRequirements: selected });
+      assert.equal(outcome, "payment_outcome_unknown");
+      assert.ok(result && "abort" in result && result.abort === true, "low paid score still aborts");
+      assert.match(String((result as { reason: string }).reason), /twzrd_escalated_warn_block/);
+      assert.equal(calls, 1, "no second paid lookup");
+    }
+
+    {
+      const { client, fire } = mockClient();
+      let calls = 0;
+      let outcome = "";
+      installTwzrdX402ClientHook(client, {
+        gateOnCanSpend: false,
+        refuseWashFlagged: false,
+        fetch: (async () => card()) as typeof fetch,
+        escalateOnWarn: { onResult(quick) { outcome = quick.outcome; } },
+        x402Fetch: observeQuickPayer(async () => {
+          calls += 1;
+          throw new Error("pre-sign");
+        }),
+      });
+      const result = await fire({ selectedRequirements: selected });
+      assert.equal(outcome, "lookup_unavailable_before_sign");
+      assert.ok(result === undefined || result === null || !("abort" in result && (result as { abort?: boolean }).abort));
+      assert.equal(calls, 1);
+    }
   }
 
   console.log("x402-client-hook.test.ts: ALL PASSED");

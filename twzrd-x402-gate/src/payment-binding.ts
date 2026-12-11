@@ -20,6 +20,35 @@
 import { resolveRequirementFields } from "./payto.js";
 import { base64ToUtf8Strict } from "./strict-base64.js";
 
+/** `success` and `transaction` from a base64-JSON PAYMENT-RESPONSE; null when absent or unreadable. */
+export function paymentResponseOf(response: Response): {
+  success: boolean;
+  transaction?: unknown;
+  reference?: unknown;
+  network?: unknown;
+} | null {
+  const header =
+    response.headers.get("PAYMENT-RESPONSE") ||
+    response.headers.get("X-PAYMENT-RESPONSE");
+  if (!header) return null;
+  try {
+    const value: unknown = JSON.parse(base64ToUtf8Strict(header));
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      return null;
+    }
+    const settle = value as Record<string, unknown>;
+    if (typeof settle.success !== "boolean") return null;
+    return {
+      success: settle.success,
+      transaction: settle.transaction,
+      reference: settle.reference,
+      network: settle.network,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** The outgoing payment names something other than the approved requirement. */
 export const PAYMENT_DIFFERS_FROM_APPROVAL = "payment_differs_from_approval";
 /** The outgoing payment header is not base64 JSON, so it cannot be compared. */

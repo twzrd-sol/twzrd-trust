@@ -438,7 +438,10 @@ export {
 } from "./clearance.js";
 export {
   quickCheck,
+  observeQuickPayer,
   QUICK_PRICE_USDC,
+  type QuickLookupOutcome,
+  type QuickLookupResult,
   type QuickCheckResult,
   type QuickCheckOptions,
   type TwzrdTier,

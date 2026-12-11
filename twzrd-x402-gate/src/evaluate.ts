@@ -1,7 +1,7 @@
 import { resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
 import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
 import { payToFromRequirements, priceUsdcFromAmountMicro, requirementAsset } from "./payto.js";
-import { quickCheck, type TwzrdTier } from "./quick.js";
+import { quickCheck, type QuickLookupResult, type TwzrdTier } from "./quick.js";
 import { CLIENT_VERSION } from "./version.js";
 import {
   resolveRequireReceiptPolicy,
@@ -21,7 +21,7 @@ import type {
   TwzrdReadinessCard,
   X402PaymentRequirements,
 } from "./types.js";
-import type { BuyerEscalateOnWarn } from "./buyer-defaults.js";
+import { reportQuickEscalation, type BuyerEscalateOnWarn } from "./buyer-defaults.js";
 
 export type EvaluateX402Options = TwzrdGateConfig & {
   /**
@@ -118,6 +118,8 @@ export type EvaluateX402Result = {
   logInclusionDenied?: boolean;
   /** true when a `warn` triggered an autonomous paid quick-tier re-decision (escalateOnWarn) */
   escalated?: boolean;
+  /** The paid /quick lookup from this escalation, including its outcome. */
+  quick?: QuickLookupResult;
   /** the paid quick-tier score that drove the escalated decision; null when the quick tier could not answer */
   escalatedScore?: number | null;
   /** the paid quick-tier label (Bronze/Silver/Gold/Platinum) from the escalation */
@@ -299,6 +301,8 @@ async function evaluateResource(
       killFilePath: config.killFilePath,
       pauseFilePath: config.pauseFilePath,
     });
+    base.quick = quick;
+    reportQuickEscalation(quick, esc);
     if (quick.available && quick.score !== null) {
       const escApproved = quick.score >= floor;
       return {
