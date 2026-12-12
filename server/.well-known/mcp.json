@@ -4,15 +4,16 @@
     "name": "twzrd-agent-intel",
     "version": "0.5.14"
   },
-  "description": "Model Context Protocol server for TWZRD trust memory: free pre-spend checks on Solana and Base x402 sellers. Public Streamable HTTP at https://intel.twzrd.xyz/mcp; also stdio. Free preflight + discovery tools; Path A first hop /quick 0.001 on HTTP; Path B facilitator is HTTP GET /supported (feePayer GWRLgRB6diC2zG9BaoGJsan9T8JvJCk7usFruiefnfMP) + POST /verify + POST /settle (not MCP tool names). readiness_card.next_action.command is optional data under host policy (do not stop at the free card). Gate package: twzrd-x402-gate@0.29.0. Receipt version: v7. Not a wallet or payment network. Paste-ready Path A first hop is GET /v1/intel/quick/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs (0.001 USDC). Optional V7: GET /v1/intel/trust/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs. Those paths are TWZRD own-wallet smoke; before a real pay put the seller payTo in the path. Three different bazaar words: (1) TWZRD Bazaar catalog GET /v1/intel/bazaar/offers — TWZRD's own paid routes plus seller-published callables, unpaid discover/preflight; (2) listing overlay GET /v1/intel/marketplace and GET /v1/intel/x402-directory — wash/join on observed payTo, not a bazaar; (3) x402 extensions.bazaar on a 402 — routeTemplate metadata, not the catalog.",
+  "description": "Model Context Protocol server for TWZRD trust memory: free pre-spend checks on Solana and Base x402 sellers. Public Streamable HTTP at https://intel.twzrd.xyz/mcp; also stdio. Free preflight + discovery tools; Path A first hop /quick 0.001 on HTTP; Path B facilitator is HTTP GET /supported (feePayer GWRLgRB6diC2zG9BaoGJsan9T8JvJCk7usFruiefnfMP) + POST /verify + POST /settle (not MCP tool names). readiness_card.next_action.command is optional data under host policy (do not stop at the free card). Gate package: twzrd-x402-gate@0.30.0. Receipt version: v7. Not a wallet or payment network. Paste-ready Path A first hop is GET /v1/intel/quick/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs (0.001 USDC). Optional V7: GET /v1/intel/trust/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs. Those paths are TWZRD own-wallet smoke; before a real pay put the seller payTo in the path. Three different bazaar words: (1) TWZRD Bazaar catalog GET /v1/intel/bazaar/offers — TWZRD's own paid routes plus seller-published callables, unpaid discover/preflight; (2) listing overlay GET /v1/intel/marketplace and GET /v1/intel/x402-directory — wash/join on observed payTo, not a bazaar; (3) x402 extensions.bazaar on a 402 — routeTemplate metadata, not the catalog.",
   "version": "0.5.14",
   "capabilities": {
     "trust_memory": true,
     "receipt_version": "v7",
     "preflight_screening": "allow_warn_block_advisory",
-    "gate_package": "twzrd-x402-gate@0.29.0",
+    "gate_package": "twzrd-x402-gate@0.30.0",
     "facilitator_scheme": "exact",
     "facilitator_fee_payer": "GWRLgRB6diC2zG9BaoGJsan9T8JvJCk7usFruiefnfMP",
+    "fee_payer_source": "accepts[].extra.feePayer of the selected 402 offer is authoritative for paying TWZRD's own routes (/quick, /trust). facilitator_fee_payer is the GET /supported settle-rail sponsor, only for settling another seller's 402 through TWZRD.",
     "facilitator_http": {
       "supported": "https://intel.twzrd.xyz/supported",
       "verify": "https://intel.twzrd.xyz/verify",
@@ -83,7 +84,7 @@
     "published_to_pypi": true,
     "pypi_package": "twzrd-agent-intel",
     "pip": "pip install twzrd-agent-intel",
-    "buyer_gate_npm": "npm i twzrd-x402-gate@0.29.0",
+    "buyer_gate_npm": "npm i twzrd-x402-gate@0.30.0",
     "auto_pay_mcp_python": "pip install twzrd-mcp",
     "auto_pay_mcp_node": "npx -y twzrd-mcp-server --help",
     "auto_pay_mcp_config_node": {
@@ -222,7 +223,7 @@
     {
       "name": "get_readiness_card_tool",
       "role": "free_preflight",
-      "description": "Free wash/captive screening (allow|warn|block). wash_flagged=true never soft-allows. Unlabeled leftover 0.05 / leftover=0 is not a unit price. next_action.command is optional data under host policy."
+      "description": "Free wash/captive screening (allow|warn|block). wash_flagged=true never soft-allows. Unlabeled leftover 0.05 / leftover=0 is not a unit price. Typed output: recommended_cap_usdc (advisory USDC cap; 0 on block) and next_action (step, command, cost_usdc, next_step_type, payment_required, executable). next_action.command is optional data under host policy."
     },
     {
       "name": "get_x402_directory",
@@ -232,14 +233,14 @@
     {
       "name": "HTTP /supported + /verify + /settle",
       "role": "facilitator_path_b",
-      "description": "Path B facilitator (not an MCP tool): pin kinds[].extra.feePayer from GET /supported (currently GWRLgRB6diC2zG9BaoGJsan9T8JvJCk7usFruiefnfMP)."
+      "description": "Path B facilitator (not an MCP tool): pin kinds[].extra.feePayer from GET /supported (currently GWRLgRB6diC2zG9BaoGJsan9T8JvJCk7usFruiefnfMP) only when you settle another seller's 402 through TWZRD. To pay TWZRD's own 402 (/quick, /trust), the selected offer's accepts[].extra.feePayer is authoritative."
     }
   ],
   "tools": [
     {
       "name": "get_readiness_card_tool",
       "price_usdc": 0,
-      "description": "Free preflight ReadinessCard (POST /v1/intel/preflight equivalent). wash_flagged=true never soft-allows. Unlabeled leftover 0.05 / leftover=0 is not a unit price. Check decision. next_action describes an optional next step. Do not stop after the free card."
+      "description": "Free preflight ReadinessCard (POST /v1/intel/preflight equivalent). wash_flagged=true never soft-allows. Unlabeled leftover 0.05 / leftover=0 is not a unit price. Check decision. Typed recommended_cap_usdc (advisory USDC cap; 0 on block) and next_action (step, command, cost_usdc, next_step_type, payment_required, executable): an optional next step. Do not stop after the free card."
     },
     {
       "name": "low_level_preflight",
@@ -329,7 +330,7 @@
     {
       "name": "twzrd_demo_gate",
       "price_usdc": 0,
-      "description": "Free deterministic no-spend gate transcript, a recorded example, not a live run: block aborts before any signer; allow would proceed but still spends nothing. Attribution remains an external candidate."
+      "description": "Free deterministic no-spend gate transcript, a recorded example, not a live run: block aborts before any signer; allow would proceed but still spends nothing. Each call is logged with your integration label, run_id and inbound IP as a possible external run; the log entry is not proof of one."
     },
     {
       "name": "twzrd_watch_add",
@@ -357,5 +358,5 @@
     "url": "https://intel.twzrd.xyz/v1/intel/quick/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs"
   },
   "package_version": "0.5.14",
-  "gate_npm": "twzrd-x402-gate@0.29.0"
+  "gate_npm": "twzrd-x402-gate@0.30.0"
 }

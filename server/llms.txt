@@ -13,12 +13,12 @@ HTTP paths below use https://intel.twzrd.xyz. Replace wallet/pubkey with the sel
   Send resource_url or seller_wallet; add price_usdc only for a known unit price, not an upto cap. Read `readiness_card.decision` and `readiness_card.recommended_cap_usdc`. unknown_subject: use the selected 402 payTo and re-check. Honor block; allow still needs your policy.
 - **Free merchant card:** `GET /v1/intel/merchant_card/{wallet}`
   Seller risk, wash flag and freshness. wash_flagged=true stops payment; `wash_flagged=null` means unevaluated, not clean. The separate /v1/intel/merchant costs 0.05 USDC.
-- **Buyer enforcement (core product):** `npm i twzrd-x402-gate@0.29.0 @x402/core @x402/fetch @x402/svm`
+- **Buyer enforcement (core product):** `npm i twzrd-x402-gate@0.30.0 @x402/core @x402/fetch @x402/svm`
   `createBuyerFetch({ client, maxPricePerCall: "1.00", allowedRecipients: [sellerPayTo] })` requires a configured x402Client, a USDC decimal-string cap and an explicit recipient array. Optional: hourlyBudgetCap.
   Runs at onBeforePaymentCreation. Refuses over-cap/off-allowlist quotes, exhausted configured budgets, preflight blocks/errors, and flagged/unknown/unreachable wash checks. An uncapped warn refuses; permitted warn attempts stay within the returned cap and are logged in local JSONL before signing.
   Adapter: `installTwzrdAutoGate(client)`; defaults differ. See /skill.md.
 - **Paid risk lookup, 0.001 USDC:** `GET /v1/intel/quick/{pubkey}`
-  Risk lookup without a signed receipt.
+  Risk lookup without a signed receipt. Solana sponsor: the offer's `extra.feePayer`.
 - **Optional signed V7 proof, 0.05 USDC:** `GET /v1/intel/trust/{pubkey}`
   Ed25519 reputation receipt binds subject, score, timestamp and settlement anchor. The selected 402 accepts entry determines network, asset, amount and payTo.
 - **Offline verification:** install `twzrd-receipt-verifier@^1.4.6`, then run:
