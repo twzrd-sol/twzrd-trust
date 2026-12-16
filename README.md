@@ -25,14 +25,33 @@
 
 ## Start here: run the buyer gate without spending
 
-Use `twzrd-x402-gate` for a new buyer integration. The demo works in a fresh Node.js project and needs no wallet, account, or API key. The install downloads packages; the demo itself runs offline.
+This repository is the canonical public home for the TWZRD buyer gate and its integration docs. Start with `twzrd-x402-gate`; framework-specific reference adapters link back to this path.
+
+The demo works in a fresh Node.js project and needs no wallet, account, or API key. The install downloads packages; the demo itself runs offline.
 
 ```bash
 npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
+This is the tested install pin. See the [gate changelog](./twzrd-x402-gate/CHANGELOG.md) before changing it.
+
 The fixture returns `price_cap_exceeded`: zero signer calls, zero paid requests, and zero USDC spent. This tests refusal before signing, not recovery after a lost response. When you are ready to connect an existing signer, [wrap your x402 client](#with-code-createbuyerfetch) with `createBuyerFetch`.
+
+## Start here, by what you came to do
+
+| You want to | Do this |
+|---|---|
+| See a refusal with nothing installed | Run the [hosted no-spend check](#hosted-no-spend-check) below: one `curl`, no wallet, no key. |
+| Try the buyer gate locally, then integrate it | [Run the zero-spend buyer demo](#start-here-run-the-buyer-gate-without-spending), then [wrap your x402 client](#with-code-createbuyerfetch). |
+| Enforce a signed spend mandate | Use [`@twzrd1111/mandate`](./twzrd-mandate/README.md) for the signed mandate and local sidecar. |
+| Add a framework adapter | See the [gate's integration table](./twzrd-x402-gate/README.md#which-entry-point). The [OpenClaw plugin](https://github.com/twzrd-sol/twzrd-preflight) is a reference adapter. |
+| Verify a signed record | [Verify a TWZRD receipt offline](#verify-a-receipt-offline). For seller-signed HTTP delivery receipts, see [Outbid-Receipt](https://github.com/twzrd-sol/outbid-receipt). |
+| Check one seller before paying, without code | [Without code](#without-code-one-free-preflight) above. |
+| Call the checks from an MCP client | Add `https://intel.twzrd.xyz/mcp`; the tool list is live (`tools/list`). Agent contract: [llms.txt](https://intel.twzrd.xyz/llms.txt). |
+| Review the cryptography and the claims | [REVIEW.md](./REVIEW.md) (bind-v1, with mainnet ground truth), [docs/security-assurance.md](./docs/security-assurance.md), [docs/receipt-v6-spec.md](./docs/receipt-v6-spec.md), [docs/transparency-log.md](./docs/transparency-log.md), [SECURITY.md](./SECURITY.md). |
+| Know which document is current | [docs/README.md](./docs/README.md): every document in this repository, labeled canonical, historical or internal, with the versions verified on the date shown. |
+| Build or publish from this checkout | [AGENTS.md](./AGENTS.md): what is source and what is a published-artifact mirror, the one supported install, and the fork relationship with the upstream monorepo. |
 
 ## Overview
 
@@ -163,20 +182,6 @@ the receipt signing key (`twzrd-receipt-ed25519-v2`) out of band; the same key
 is published at `https://intel.twzrd.xyz/.well-known/twzrd-receipt-pubkey`.
 `--max-age` enforces your own staleness limit from the signed
 `timestamp_unix`. Verifiers older than 1.4.0 reject V7.
-
-## Start here, by what you came to do
-
-| You want to | Do this |
-|---|---|
-| See a refusal with nothing installed | Run the [hosted no-spend check](#hosted-no-spend-check) below: one `curl`, no wallet, no key. |
-| Try the buyer gate locally, then integrate it | [Run the zero-spend buyer demo](#start-here-run-the-buyer-gate-without-spending), then [wrap your x402 client](#with-code-createbuyerfetch). |
-| Add a framework adapter | See the [gate's integration table](./twzrd-x402-gate/README.md#which-entry-point). The [OpenClaw plugin](https://github.com/twzrd-sol/twzrd-preflight) is a reference adapter. |
-| Verify a signed record | [Verify a TWZRD receipt offline](#verify-a-receipt-offline). For seller-signed HTTP delivery receipts, see [Outbid-Receipt](https://github.com/twzrd-sol/outbid-receipt). |
-| Check one seller before paying, without code | [Without code](#without-code-one-free-preflight) above. |
-| Call the checks from an MCP client | Add `https://intel.twzrd.xyz/mcp`; the tool list is live (`tools/list`). Agent contract: [llms.txt](https://intel.twzrd.xyz/llms.txt). |
-| Review the cryptography and the claims | [REVIEW.md](./REVIEW.md) (bind-v1, with mainnet ground truth), [docs/security-assurance.md](./docs/security-assurance.md), [docs/receipt-v6-spec.md](./docs/receipt-v6-spec.md), [docs/transparency-log.md](./docs/transparency-log.md), [SECURITY.md](./SECURITY.md). |
-| Know which document is current | [docs/README.md](./docs/README.md): every document in this repository, labeled canonical, historical or internal, with the versions verified on the date shown. |
-| Build or publish from this checkout | [AGENTS.md](./AGENTS.md): what is source and what is a published-artifact mirror, the one supported install, and the fork relationship with the upstream monorepo. |
 
 ## Versions
 
