@@ -10,9 +10,6 @@
 
 <p>
 <a href="https://www.npmjs.com/package/twzrd-x402-gate"><img src="https://img.shields.io/npm/v/twzrd-x402-gate?label=twzrd-x402-gate&color=00FF88&labelColor=080A0D&style=flat-square" alt="twzrd-x402-gate on npm" /></a>
-<a href="https://www.npmjs.com/package/@twzrd1111/agent-killswitch"><img src="https://img.shields.io/npm/v/%40twzrd1111%2Fagent-killswitch?label=agent-killswitch&color=00FF88&labelColor=080A0D&style=flat-square" alt="agent-killswitch on npm" /></a>
-<a href="https://www.npmjs.com/package/twzrd-preflight"><img src="https://img.shields.io/npm/v/twzrd-preflight?label=twzrd-preflight&color=00FF88&labelColor=080A0D&style=flat-square" alt="twzrd-preflight on npm" /></a>
-<a href="https://www.npmjs.com/package/twzrd-receipt-verifier"><img src="https://img.shields.io/npm/v/twzrd-receipt-verifier?label=twzrd-receipt-verifier&color=00FF88&labelColor=080A0D&style=flat-square" alt="twzrd-receipt-verifier on npm" /></a>
 <a href="https://intel.twzrd.xyz/llms.txt"><img src="https://img.shields.io/badge/docs-llms.txt-F3EBDD?style=flat-square&labelColor=060B19" alt="llms.txt" /></a>
 </p>
 
@@ -25,6 +22,36 @@
 </p>
 
 </div>
+
+## Start here: run the buyer gate without spending
+
+This repository is the canonical public home for the TWZRD buyer gate and its integration docs. Start with `twzrd-x402-gate`; framework-specific reference adapters link back to this path.
+
+The demo works in a fresh Node.js project and needs no wallet, account, or API key. The install downloads packages; the demo itself runs offline.
+
+```bash
+npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
+npx --no-install twzrd-buyer-demo
+```
+
+This is the tested install pin. See the [gate changelog](./twzrd-x402-gate/CHANGELOG.md) before changing it.
+
+The fixture returns `price_cap_exceeded`: zero signer calls, zero paid requests, and zero USDC spent. This tests refusal before signing, not recovery after a lost response. When you are ready to connect an existing signer, [wrap your x402 client](#with-code-createbuyerfetch) with `createBuyerFetch`.
+
+## Start here, by what you came to do
+
+| You want to | Do this |
+|---|---|
+| See a refusal with nothing installed | Run the [hosted no-spend check](#hosted-no-spend-check) below: one `curl`, no wallet, no key. |
+| Try the buyer gate locally, then integrate it | [Run the zero-spend buyer demo](#start-here-run-the-buyer-gate-without-spending), then [wrap your x402 client](#with-code-createbuyerfetch). |
+| Enforce a signed spend mandate | Use [`@twzrd1111/mandate`](./twzrd-mandate/README.md) for the signed mandate and local sidecar. |
+| Add a framework adapter | See the [gate's integration table](./twzrd-x402-gate/README.md#which-entry-point). The [OpenClaw plugin](https://github.com/twzrd-sol/twzrd-preflight) is a reference adapter. |
+| Verify a signed record | [Verify a TWZRD receipt offline](#verify-a-receipt-offline). For seller-signed HTTP delivery receipts, see [Outbid-Receipt](https://github.com/twzrd-sol/outbid-receipt). |
+| Check one seller before paying, without code | [Without code](#without-code-one-free-preflight) above. |
+| Call the checks from an MCP client | Add `https://intel.twzrd.xyz/mcp`; the tool list is live (`tools/list`). Agent contract: [llms.txt](https://intel.twzrd.xyz/llms.txt). |
+| Review the cryptography and the claims | [REVIEW.md](./REVIEW.md) (bind-v1, with mainnet ground truth), [docs/security-assurance.md](./docs/security-assurance.md), [docs/receipt-v6-spec.md](./docs/receipt-v6-spec.md), [docs/transparency-log.md](./docs/transparency-log.md), [SECURITY.md](./SECURITY.md). |
+| Know which document is current | [docs/README.md](./docs/README.md): every document in this repository, labeled canonical, historical or internal, with the versions verified on the date shown. |
+| Build or publish from this checkout | [AGENTS.md](./AGENTS.md): what is source and what is a published-artifact mirror, the one supported install, and the fork relationship with the upstream monorepo. |
 
 ## Overview
 
@@ -83,12 +110,9 @@ on the pay path.
 
 ### With code: `createBuyerFetch`
 
-Guard an agent's paying fetch: a caller-supplied USDC cap, an explicit recipient
-allowlist, mandatory free preflight, and a local decision record before signing.
-
-```bash
-npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
-```
+After the [install above](#start-here-run-the-buyer-gate-without-spending), wrap your
+configured x402 client with a per-call cap and explicit recipient allowlist.
+The wrapper runs free seller preflight and records its decision before signing.
 
 ```js
 import { createBuyerFetch } from "twzrd-x402-gate";
@@ -159,21 +183,9 @@ is published at `https://intel.twzrd.xyz/.well-known/twzrd-receipt-pubkey`.
 `--max-age` enforces your own staleness limit from the signed
 `timestamp_unix`. Verifiers older than 1.4.0 reject V7.
 
-## Start here, by what you came to do
-
-| You want to | Do this |
-|---|---|
-| See a refusal with nothing installed | Run the [hosted no-spend check](#hosted-no-spend-check) below: one `curl`, no wallet, no key. |
-| Put the gate on a paying agent | [With code](#with-code-createbuyerfetch) above, then [`twzrd-x402-gate/QUICKSTART.md`](./twzrd-x402-gate/QUICKSTART.md). |
-| Check one seller before paying, without code | [Without code](#without-code-one-free-preflight) above. |
-| Call the checks from an MCP client | Add `https://intel.twzrd.xyz/mcp`; the tool list is live (`tools/list`). Agent contract: [llms.txt](https://intel.twzrd.xyz/llms.txt). |
-| Review the cryptography and the claims | [REVIEW.md](./REVIEW.md) (bind-v1, with mainnet ground truth), [docs/security-assurance.md](./docs/security-assurance.md), [docs/receipt-v6-spec.md](./docs/receipt-v6-spec.md), [docs/transparency-log.md](./docs/transparency-log.md), [SECURITY.md](./SECURITY.md). |
-| Know which document is current | [docs/README.md](./docs/README.md): every document in this repository, labeled canonical, historical or internal, with the versions verified on the date shown. |
-| Build or publish from this checkout | [AGENTS.md](./AGENTS.md): what is source and what is a published-artifact mirror, the one supported install, and the fork relationship with the upstream monorepo. |
-
 ## Versions
 
-Registry `latest` as read on 2026-12-03; killswitch container pin last rechecked on 2026-11-17. The tree column is what this checkout mirrors; a difference is a pending resync, not a second product.
+Registry pins below are a snapshot from 2026-12-03, except the gate and OpenClaw reference package, rechecked on 2026-12-16. The killswitch container pin was last rechecked on 2026-11-17. The tree column describes this checkout, which can differ from a published package.
 
 | Package | Registry | This tree | Role |
 |---|---|---|---|
@@ -183,7 +195,7 @@ Registry `latest` as read on 2026-12-03; killswitch container pin last rechecked
 | `twzrd-mcp-server` / `twzrd-mcp` | npm 0.6.8 / PyPI 0.2.5 | 0.6.8 (`dist/` mirror; gate 0.29.0) | Local spend-capped MCP client; prefer the hosted MCP |
 | `@wzrd_sol/eliza-plugin` | npm 0.10.5 | 0.10.5 (`dist/` mirror; source in `eliza-plugin-source/`) | elizaOS actions |
 | `@wzrd_sol/plugin-trustgate` | npm 0.3.12 | 0.3.12 (`dist/` mirror) | elizaOS and facilitator settle hook |
-| `twzrd-preflight` | npm 0.6.0 | separate repository | OpenClaw wrapped-fetch adapter |
+| `twzrd-preflight` | npm 0.7.0 | separate repository | OpenClaw wrapped-fetch reference adapter |
 | `twzrd-agent-intel` | PyPI 0.5.14 | not in this repository | Server package behind the hosted checks |
 | `twzrd-log-verifier` | npm 0.5.4 | 0.5.4 | Offline transparency-log verifier: `npx -y twzrd-log-verifier selftest`. 0.5.4 refuses a proof path entry that is not a string; 0.5.3 and later refuse a leaf that is not a string; 0.5.2 and later require a receipt checked beside an inclusion proof to name its own leaf; 0.5.1 and later do not follow redirects from the log. Upgrade from 0.4.0 or earlier: 0.5.0 verifies the anchor transaction bytes and the authority's signature locally, where 0.4.0 trusts the RPC's parsed response; 0.3.0 also reports a failing different-size consistency path as proven equivocation |
 | `@twzrd1111/agent-killswitch` | npm **0.5.0**; `ghcr.io/twzrd-sol/agent-killswitch:0.2.1` | 0.5.0 | Local OpenAI-compatible proxy with token and dollar ceilings, a file kill switch and a JSONL spend ledger |
