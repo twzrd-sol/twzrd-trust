@@ -4,6 +4,37 @@ Wrap your agent's paying fetch. Refuse before its wallet signs when a quote is
 over your cap, its recipient is not allowed, or the free preflight blocks or
 cannot answer. Keep the reason in a local JSONL file.
 
+## Start here: a blocked payment, no wallet
+
+`createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
+
+```bash
+npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
+npx --no-install twzrd-buyer-demo
+```
+
+The install pin matches the [canonical quickstart](../README.md#start-here-run-the-buyer-gate-without-spending). See the [gate changelog](./CHANGELOG.md) for release changes.
+
+Or from a clone of this repository:
+
+```bash
+npm ci
+npm run build
+npm run buyer-demo --workspace=twzrd-x402-gate
+```
+
+The demo runs a real `@x402/fetch` client against a synthetic 402, refuses the
+over-cap quote, and writes `.twzrd/demo-decisions.jsonl` under the directory it
+runs in. No keys, network access, or funds are used. Expected fields:
+
+```json
+{"mode":"offline_fixture","decision":"block","reason":"price_cap_exceeded","signer_invocations":0,"paid_requests":0,"usdc_spent":0}
+```
+
+To test an unpublished build outside this workspace, pack from `twzrd-x402-gate/`
+with `npm pack --ignore-scripts` and install the tarball in place of the registry
+version.
+
 ## Which entry point?
 
 | You are… | Use |
@@ -84,35 +115,6 @@ sentinels: an install with evaluation off still refuses while one is in force.
 | `withTwzrdGuard` | fail-closed | yes | on, unless that env opt-out | observe |
 | `wrapFetchWithTwzrdGate()` | fail-closed when you pass no config, or pass `resolveConfig()` | yes, unless the config you pass already set `failOpen` | same as the config you pass; `resolveConfig()` is on unless that env opt-out | observe, unless the config you pass says `strict` |
 | `twzrd.safeFetch` | none, unless you pass `preflight`. A throw from that callback propagates | not read | not applied | no observe/strict mode. Optional `allowNetworks` can refuse `network_not_allowed` |
-
-## Start here: a blocked payment, no wallet
-
-`createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
-
-```bash
-npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
-npx twzrd-buyer-demo
-```
-
-Or from a clone of this repository:
-
-```bash
-npm ci
-npm run build
-npm run buyer-demo --workspace=twzrd-x402-gate
-```
-
-The demo runs a real `@x402/fetch` client against a synthetic 402, refuses the
-over-cap quote, and writes `.twzrd/demo-decisions.jsonl` under the directory it
-runs in. No keys, network access, or funds are used. Expected fields:
-
-```json
-{"mode":"offline_fixture","decision":"block","reason":"price_cap_exceeded","signer_invocations":0,"paid_requests":0,"usdc_spent":0}
-```
-
-To test an unpublished build outside this workspace, pack from `twzrd-x402-gate/`
-with `npm pack --ignore-scripts` and install the tarball in place of the registry
-version.
 
 ## Put it on your paying call
 
@@ -357,6 +359,13 @@ async function quickOnWarn(card, payTo, payingFetch) {
 <!-- paste-in-preflight:end -->
 
 ## Demand Desk replay guard (opt-in, 0.16.1)
+
+The guard was introduced in 0.16.1 and remains opt-in in 0.31.0. The
+[0.31.0 changelog](./CHANGELOG.md) describes the stricter approval and unresolved-operation checks.
+For x402 attempt tracking, see [the outcome ledger](#outcome-ledger-outcomeledger),
+an opt-in path on `createGuardedX402Fetch`. The `createBuyerFetch` quickstart
+above exercises a pre-sign refusal. It does not test end-to-end Base recovery
+after a lost paid response; that recovery path is not a supported claim here.
 
 `createDemandDeskWallet` refuses a second vault spend on the same intent hash only when you pass `replayGuard`. If you leave it out, nothing changes. The guard reads the buyer-side outcome ledger before signing. If the intent is in `signing`, `unknown`, `completed` or `paid_incomplete`, it throws `DemandDeskReplayError` (`code: "vault_spend_replay"`). An `approved` record is moved to `signing` right before the signer call.
 
