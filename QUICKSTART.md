@@ -7,7 +7,7 @@ reason locally, and shows where to put the wrapper around a configured signer.
 
 ```bash
 npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
-npx twzrd-buyer-demo
+npx --no-install twzrd-buyer-demo
 ```
 
 Or from a clone of this repository:
