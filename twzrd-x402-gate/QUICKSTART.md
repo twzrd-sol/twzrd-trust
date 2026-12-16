@@ -1,7 +1,7 @@
 # Quickstart: refuse before signing
 
-`createBuyerFetch` and `twzrd-buyer-demo` ship in `twzrd-x402-gate@0.31.0`. Both
-run without spending.
+`createBuyerFetch` and `twzrd-buyer-demo` ship in `twzrd-x402-gate@0.31.0`. The offline demo
+runs without spending. A configured paying client can spend within its policy.
 
 ## 1. Run one blocked payment
 
@@ -9,7 +9,7 @@ In an ESM project:
 
 ```bash
 npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
-npx twzrd-buyer-demo
+npx --no-install twzrd-buyer-demo
 ```
 
 Or from a clone of this repository:

@@ -2,7 +2,7 @@
 
 > **Free tools • No API Key • No Wallet Required • Zero Config**
 
-Vet any counterparty wallet **before** you sign or send USDC over x402. Blocks happen before your private key is ever reached (**`signerInvocations: 0`** on block) — protecting your agent against malicious sellers, wash trading, and unvetted contracts.
+Get a free advisory preflight for scored Solana and Base x402 sellers. On the supported guarded pay path, a refusal prevents the payer signer from being called (`signerInvocations: 0`).
 
 Advisory preflight is free ($0). The paid `quickCheck` is **$0.001** (seller wash risk, tier and score; no receipt), and, separately, the gate can issue a `twzrd.payment_decision.v1` from its decision, signed with your own signer. Optional Path A V7 receipts are $0.05 and are not the primary SKU. Pin: `twzrd-x402-gate@0.31.0`.
 
