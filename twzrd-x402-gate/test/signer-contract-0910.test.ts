@@ -48,8 +48,8 @@ function intelFetch(
 
 async function run() {
   const pkg = require("../package.json") as { version: string; description: string };
-  assert.equal(pkg.version, "0.31.0");
-  console.log(`version 0.31.0`);
+  assert.equal(pkg.version, "0.32.0");
+  console.log(`version 0.32.0`);
 
   const shipped = ["README.md", "QUICKSTART.md", "src/doctor.ts"];
   for (const rel of shipped) {
@@ -73,10 +73,10 @@ async function run() {
   assert.match(pkg.description, /Base mainnet \(eip155:8453\)/);
   assert.ok(pkg.description.length <= 200, "description stays one short line");
 
-  const readme = readFileSync(join(pkgRoot, "README.md"), "utf8");
-  // Detailed behavior notes live in the README, not package.json description.
+  const readme = readFileSync(join(pkgRoot, "docs/package-reference.md"), "utf8");
+  // Detailed behavior notes live in the package reference, not package.json description.
   const payPath = readme.split("### Pay-path behavior (0.12.4)")[1]?.split(/\n#{2,3} /)[0] ?? "";
-  assert.ok(payPath.length > 0, "README has the pay-path behavior section");
+  assert.ok(payPath.length > 0, "package reference has the pay-path behavior section");
   assert.match(payPath, /The pay path is not uniformly fail-closed in any release: `createTwzrdSettleGuard` is fail-open by default/);
   assert.match(payPath, /`TWZRD_FAIL_OPEN=true` lets a buyer preflight outage sign/);
   assert.match(

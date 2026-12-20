@@ -22,7 +22,7 @@ type Snippet = {
 };
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const readme = readFileSync(join(root, "README.md"), "utf8");
+const readme = readFileSync(join(root, "docs/package-reference.md"), "utf8");
 const blocks = [...readme.matchAll(/<!-- paste-in-preflight:start -->\s*```js\n([\s\S]*?)```\s*<!-- paste-in-preflight:end -->/g)]
   .map(m => m[1]);
 
@@ -213,7 +213,8 @@ test("paste-in sends the documented request shape", async () => {
   assert.equal(pf?.method, "POST");
   assert.deepEqual(JSON.parse(pf?.body ?? "{}"), { seller_wallet: "A b/c", price_usdc: 0.25, resource_url: URL });
   assert.equal(mc?.url, "https://intel.twzrd.xyz/v1/intel/merchant_card/A%20b%2Fc?full=true");
-  assert.equal(pf?.caller, "paste-in-preflight/1");
+  assert.equal(pf?.caller, null, "paste-in sends no identifying x-twzrd-caller");
+  assert.equal(mc?.caller, null);
 });
 
 test("paste-in refuses an unknown price without calling intel", async () => {

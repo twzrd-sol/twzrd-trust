@@ -4,7 +4,7 @@
 
 Get a free advisory preflight for scored Solana and Base x402 sellers. On the supported guarded pay path, a refusal prevents the payer signer from being called (`signerInvocations: 0`).
 
-Advisory preflight is free ($0). The paid `quickCheck` is **$0.001** (seller wash risk, tier and score; no receipt), and, separately, the gate can issue a `twzrd.payment_decision.v1` from its decision, signed with your own signer. Optional Path A V7 receipts are $0.05 and are not the primary SKU. Pin: `twzrd-x402-gate@0.31.0`.
+Advisory preflight is free ($0). The paid `quickCheck` is **$0.001** (seller wash risk, tier and score; no receipt), and, separately, the gate can issue a `twzrd.payment_decision.v1` from its decision, signed with your own signer. Optional Path A V7 receipts are $0.05 and are not the primary SKU. Pin: `twzrd-x402-gate@0.32.0`.
 
 ---
 
@@ -81,7 +81,7 @@ Add to your Cursor / Claude / Windsurf MCP config:
 
 ### Option B: Node SDK / Local Package
 ```bash
-npm install twzrd-x402-gate@0.31.0 x402-solana@3.0.1
+npm install twzrd-x402-gate@0.32.0 x402-solana@3.0.1
 ```
 
 ---

@@ -13,10 +13,10 @@
 import { wrapX402ClientEchoAttempt } from "./attempt-echo.js";
 import { resolveBuyerPathADefaults } from "./buyer-defaults.js";
 import { resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
+import { intelReceiptHeaders } from "./intel-headers.js";
 import { maxValidityWindowRefusal, priceUsdcFromAmountMicro, requirementAsset, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
 import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
 import { quickCheck } from "./quick.js";
-import { CLIENT_VERSION } from "./version.js";
 import type { TwzrdApprovalResult, TwzrdGateConfig } from "./types.js";
 import { x402RequirementsToIntent } from "./intent-adapters.js";
 import { evaluateIntent, type Mandate, type SpendLedger, type SpendPolicy } from "./policy-runtime.js";
@@ -696,14 +696,11 @@ async function evaluateHoldingSpend(
       const haltedBeforeReceipt = haltedBySentinel();
       if (haltedBeforeReceipt) return haltedBeforeReceipt;
       try {
-        // Seat identity (fork-1 caller_id metric — same pair twzrdPreflight always
-        // stamps). This paid receipt fetch previously sent no identity headers at
-        // all, so every Path A challenge event landed with caller_id=NULL.
-        const clientTag = `twzrd-x402-gate/${CLIENT_VERSION}`;
+        // Same identifying/attribution pair as twzrdPreflight. This paid receipt
+        // fetch previously sent no identity headers at all, so every Path A
+        // challenge event landed with caller_id=NULL.
         const headers: Record<string, string> = {
-          accept: "application/json",
-          "X-TWZRD-Client": clientTag,
-          "X-Twzrd-Caller": cfg.attribution ? `${cfg.attribution.integration}@${CLIENT_VERSION}` : clientTag,
+          ...intelReceiptHeaders(cfg),
         };
         if (typeof approval.preflightId === "number") {
           headers["x-twzrd-preflight-id"] = String(approval.preflightId);

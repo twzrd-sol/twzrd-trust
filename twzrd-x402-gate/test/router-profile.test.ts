@@ -13,8 +13,8 @@
  *   seat. The same env does pay it on the package defaults, which is the
  *   control that shows the variable is live.
  * - failOpen decides both outages (preflight, merchant card), both ways.
- * - No attribution headers and no payer wallet are sent; the constant client
- *   tag is.
+ * - No identifying headers, no attribution headers, and no payer wallet are
+ *   sent.
  * - The same answers hold on the seats tested here: createTwzrdBeforePaymentHook,
  *   createTwzrdPayKitBeforePaymentHook, createTwzrdGate, wrapFetchWithTwzrdGate,
  *   withTwzrdGuard and evaluate_x402_resource. The last two used to drop refuseUncappedWarn,
@@ -103,6 +103,7 @@ const PINNED_ENV = [
   "TWZRD_GATE_ON_CAN_SPEND",
   "TWZRD_UNSUPPORTED_NETWORK_MODE",
   "TWZRD_INTEL_TIMEOUT_MS",
+  "TWZRD_IDENTIFYING_HEADERS",
 ] as const;
 
 async function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T> | T): Promise<T> {
@@ -132,6 +133,7 @@ const HOSTILE_ENV: Record<(typeof PINNED_ENV)[number], string> = {
   TWZRD_GATE_ON_CAN_SPEND: "true",
   TWZRD_UNSUPPORTED_NETWORK_MODE: "strict",
   TWZRD_INTEL_TIMEOUT_MS: "5",
+  TWZRD_IDENTIFYING_HEADERS: "1",
 };
 
 const FETCH_SEAT_REQS = {
@@ -165,6 +167,7 @@ test("the profile object is pinned, frozen, and has no failOpen default", () => 
         gateOnCanSpend: false,
         unsupportedNetworkMode: "observe",
         intelTimeoutMs: 2000,
+        identifyingHeaders: false,
       },
     );
     assert.ok(Object.isFrozen(p) && Object.isFrozen(p.blockDecisions));
@@ -195,6 +198,7 @@ test("env variables for pinned settings do not move the resolved profile", async
     assert.equal(resolved.gateOnCanSpend, false);
     assert.equal(resolved.unsupportedNetworkMode, "observe");
     assert.equal(resolved.intelTimeoutMs, 2000);
+    assert.equal(resolved.identifyingHeaders, false, "TWZRD_IDENTIFYING_HEADERS cannot turn client/caller tags back on");
   }
 });
 
@@ -346,14 +350,14 @@ test("failOpen decides both outages, both ways", async () => {
   }
 });
 
-test("no attribution headers and no payer wallet go to intel", async () => {
+test("no identifying headers, no attribution headers, and no payer wallet go to intel", async () => {
   const stub = intel(ALLOW, CLEAN);
   const r = await createTwzrdBeforePaymentHook({ ...routerProfile({ failOpen: false }), fetch: stub })(req("10000"));
   assert.equal(aborted(r), false, reasonOf(r));
   const preflight = stub.calls.find((c) => c.url.includes("/v1/intel/preflight"));
   assert.ok(preflight, "preflight was called");
-  assert.match(preflight.headers["x-twzrd-client"] ?? "", /^twzrd-x402-gate\//, "the constant client tag is sent");
-  assert.equal(preflight.headers["x-twzrd-caller"], preflight.headers["x-twzrd-client"]);
+  assert.equal(preflight.headers["x-twzrd-client"], undefined, "routerProfile sends no constant client tag");
+  assert.equal(preflight.headers["x-twzrd-caller"], undefined, "routerProfile sends no caller tag");
   assert.equal(preflight.headers["x-twzrd-integration"], undefined);
   assert.equal(preflight.headers["x-twzrd-run-id"], undefined);
   assert.equal((preflight.body as Record<string, unknown>).buyer_wallet, undefined);

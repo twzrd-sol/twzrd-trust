@@ -35,6 +35,12 @@ export type ResolvedTwzrdGateConfig = {
   unsupportedNetworkMode: "observe" | "strict";
   fetch: typeof fetch;
   onWarnUpsell?: (ctx: TwzrdUpsellContext) => void | Promise<void>;
+  /**
+   * Stamp X-TWZRD-Client / X-Twzrd-Caller on preflight and paid receipt fetches.
+   * Default false. Opt in with identifyingHeaders: true or TWZRD_IDENTIFYING_HEADERS.
+   * routerProfile pins false so a host env cannot turn the tags back on.
+   */
+  identifyingHeaders: boolean;
   /** Opt-in preflight run attribution (see TwzrdGateConfig.attribution). */
   attribution?: { integration: string; runId: string };
   stateDir?: string;
@@ -217,10 +223,16 @@ export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateCon
     throw new Error("[twzrd-x402-gate] fetch is not available; pass config.fetch");
   }
 
-  // Run attribution (integration + runId). When set, also narrows X-Twzrd-Caller.
-  // Seat identity (X-Twzrd-Caller / X-TWZRD-Client) is always stamped on
-  // twzrdPreflight AND the paid trust/quick receipt fetches, even without this
-  // pair — see policy.ts fork-1 seat metric.
+  // Identifying client/caller tags. Default off (data minimization, not
+  // anonymity). Opt in: identifyingHeaders: true or TWZRD_IDENTIFYING_HEADERS
+  // true/1/yes/on. routerProfile pins false so the host env cannot turn them on.
+  const identifyingHeaders = strictFlag(
+    overrides?.identifyingHeaders,
+    process.env.TWZRD_IDENTIFYING_HEADERS,
+  );
+
+  // Run attribution (integration + runId). Opt-in; when set, also narrows
+  // X-Twzrd-Caller. X-TWZRD-Client is stamped only when identifyingHeaders is on.
   let attribution: { integration: string; runId: string } | undefined;
   const attrIntegration =
     overrides?.attribution?.integration ?? process.env.TWZRD_ATTRIBUTION_INTEGRATION;
@@ -261,6 +273,7 @@ export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateCon
     unsupportedNetworkMode,
     fetch: fetchFn,
     onWarnUpsell: overrides?.onWarnUpsell,
+    identifyingHeaders,
     attribution,
     ...(stateDir !== undefined ? { stateDir } : {}),
     ...(killFilePath !== undefined ? { killFilePath } : {}),

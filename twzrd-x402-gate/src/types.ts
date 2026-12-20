@@ -130,13 +130,13 @@ export type TwzrdGateConfig = {
   preflightMinScore?: number;
   /** decision values that deny payment. Default: ["block"] */
   blockDecisions?: Iterable<string>;
-  /** On preflight HTTP/network failure, approve payment (fail-open). Default: false (fail-closed); opt in with TWZRD_FAIL_OPEN=true. */
+  /** On preflight HTTP/network failure, approve payment (fail-open). Default: false (fail-closed); opt in with TWZRD_FAIL_OPEN=true. Also the intel-down switch for merchant-card 5xx/429/timeout/bad JSON. HTTP 401/403 is not an outage and failOpen does not open it. */
   failOpen?: boolean;
   /**
    * Deny when the card reports can_spend=false. Default: false (decision-only; opt in with TWZRD_GATE_ON_CAN_SPEND=true).
    * Free-tier preflight returns can_spend=false for most sellers (including
    * well-known ones), so set false to follow the "gate only on decision=block"
-   * policy documented for ClawRouter/BlockRun in the twzrd-clawrouter skill.
+   * policy used by an in-process payment proxy.
    */
   gateOnCanSpend?: boolean;
   /**
@@ -169,7 +169,9 @@ export type TwzrdGateConfig = {
    * when wash_flagged=true. Default: true (trustless step 3 open default).
    * A reachable card without full wash coverage is decided by refuseWashUnknown. An
    * unreachable card (5xx/429/network/bad JSON) on the scored path honours
-   * failOpen (default fail-closed). 4xx is a service answer, not an outage.
+   * failOpen (default fail-closed). HTTP 401/403 is an auth/lookup failure and
+   * always refuses (`twzrd_card_lookup_failed`); failOpen does not apply.
+   * HTTP 404 is a service answer (unseen), not an outage.
    * Opt out of wash refuse with refuseWashFlagged:false or TWZRD_REFUSE_WASH_FLAGGED=0.
    */
   refuseWashFlagged?: boolean;
@@ -179,7 +181,9 @@ export type TwzrdGateConfig = {
    * wash_stale. Reason twzrd_wash_unknown. Default true from 0.13.0 (CHANGELOG): opt
    * out with refuseWashUnknown:false or TWZRD_REFUSE_WASH_UNKNOWN=0|false. Applies on
    * the reputation-scored path only, and only when refuseWashFlagged is on. An
-   * unreachable card is an outage and stays with failOpen.
+   * unreachable card is an outage and stays with failOpen. HTTP 401/403 is
+   * lookupFailed, not this path. HTTP 404 opted out of this refusal still
+   * refuses an over-cap or uncapped amount (`twzrd_card_unseen_*`, 0.32.0).
    */
   refuseWashUnknown?: boolean;
   /**
@@ -225,9 +229,20 @@ export type TwzrdGateConfig = {
    */
   onWarnUpsell?: (ctx: TwzrdUpsellContext) => void | Promise<void>;
   /**
-   * Optional run attribution (integration + runId). Seat identity (fork-1
-   * metric) is ALWAYS stamped on preflight AND on the paid /v1/intel/trust and
-   * /v1/intel/quick receipt fetches:
+   * Stamp `X-TWZRD-Client` and `X-Twzrd-Caller: twzrd-x402-gate/<version>` on
+   * the free preflight and on paid /trust and /quick fetches. Default false:
+   * no identifying headers are sent. Opt in with `true` or
+   * `TWZRD_IDENTIFYING_HEADERS=true|1|yes|on`. `routerProfile` pins false so a
+   * host env cannot turn the tags back on. This is data minimization, not
+   * anonymity: Intel can still record client IP and request metadata.
+   * Attribution below is a separate opt-in.
+   */
+  identifyingHeaders?: boolean;
+  /**
+   * Optional run attribution (integration + runId). Off unless this pair is
+   * set (or both `TWZRD_ATTRIBUTION_INTEGRATION` and `TWZRD_ATTRIBUTION_RUN_ID`).
+   * When identifyingHeaders is also on, preflight and paid /trust and /quick
+   * fetches stamp:
    *   X-TWZRD-Client: twzrd-x402-gate/<version>
    *   X-Twzrd-Caller: twzrd-x402-gate/<version>
    * When this pair is set, preflight ALSO gets:
@@ -235,7 +250,8 @@ export type TwzrdGateConfig = {
    * (paid receipt fetches do not — that pair stays preflight-only) and every
    * stamped call narrows X-Twzrd-Caller to:
    *   X-Twzrd-Caller: <integration>@<version>
-   * runId is caller-supplied and spoofable — pair with server-side observation.
+   * even if identifyingHeaders is false (Client stays omitted). runId is
+   * caller-supplied and spoofable — pair with server-side observation.
    */
   attribution?: {
     /** Stable integration label, e.g. "payai-x402-solana-pr38". */

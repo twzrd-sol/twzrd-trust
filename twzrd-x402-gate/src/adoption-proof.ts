@@ -7,6 +7,7 @@
  *   2) onDecision emits a verdict
  *   3) block path aborts and never invokes a wallet/signer stub
  *   4) attribution (integration + runId + client) is stamped on preflight only
+ *      (this harness opts into identifyingHeaders: true)
  *
  * This harness is correlation / integration evidence. It is NOT EXTERNAL_RUN
  * by itself (see docs/strategy/gate-adoption-operator-proof.md).
@@ -255,6 +256,7 @@ export async function runGateAdoptionProof(
       gateOnCanSpend: true,
       refuseWashFlagged: false,
       fetch,
+      identifyingHeaders: true,
       attribution: { integration, runId },
       onDecision: (d) => {
         decisionDetail = {
@@ -314,6 +316,7 @@ export async function runGateAdoptionProof(
       refuseWashFlagged: false,
       preflightMinScore: 40,
       fetch,
+      identifyingHeaders: true,
       attribution: { integration, runId },
       onDecision: (d) => {
         decisionDetail = {

@@ -11,9 +11,8 @@ import { withDeadline } from "./deadline.js";
  * precisely what `failOpen` exists to decide. Collapsing them made the
  * configured `failOpen` unreachable on this path — the error was caught here
  * and turned into an allow before the caller's fail-closed branch could ever
- * see it (BlockRunAI/ClawRouter v0.12.278 removal notes, 2026-09-07:
- * "converts a fast lookup failure into allow internally, and ignores the
- * failOpen we pass").
+ * see it (downstream removal notes, 2026-09-07: "converts a fast lookup
+ * failure into allow internally, and ignores the failOpen we pass").
  *
  * `fetchMerchantCardResult` reports which of the two happened.
  * `fetchMerchantCard` still returns null for a reachable card with no wash
@@ -52,16 +51,18 @@ export type TwzrdMerchantCard = {
 };
 
 /**
- * `reachable: true` means intel answered — a JSON object, or a 4xx that is the
- * service saying "nothing for this wallet". `card` may still carry no
+ * `reachable: true` means intel answered — a JSON object, or a 404/400 that is
+ * the service saying "nothing for this wallet". `card` may still carry no
  * wash_flagged, which is a real unknown: never an outage, and refused as
  * twzrd_wash_unknown while refuseWashUnknown is on (the default from 0.13.0).
  * `reachable: false` means the lookup itself did not complete: 5xx, 429, a
  * body that is not a JSON object, or a thrown fetch (network, abort, timeout).
+ * HTTP 401/403 is also unreachable, with `lookupFailed: true`: an auth or
+ * lookup failure, never an unseen card. failOpen does not apply to it.
  */
 export type MerchantCardLookup =
   | { reachable: true; card: TwzrdMerchantCard | null }
-  | { reachable: false; card: null; error: string };
+  | { reachable: false; card: null; error: string; lookupFailed?: boolean };
 
 /** Intel lookup did not complete (5xx/429/bad JSON/throw/timeout). */
 export class MerchantCardUnreachableError extends Error {
@@ -99,13 +100,17 @@ export async function fetchMerchantCardResult(
     });
     if (!resp.ok) {
       // Only a SERVICE failure is an outage. 5xx/429 mean intel could not
-      // answer; failOpen decides those. A 4xx means it DID answer and has
-      // nothing for us (or we asked badly) -- live intel returns 200 +
+      // answer; failOpen decides those. HTTP 401/403 is an auth/lookup
+      // failure: never "unseen", and failOpen does not pay through it.
+      // A 404 (and other 4xx such as 400 for a malformed address) means it
+      // DID answer and has nothing for this wallet. Live intel returns 200 +
       // wash_flagged:null + decision:"insufficient_evidence" for a wallet with
-      // no observed demand, and 400 for a malformed address, so a 4xx is never
-      // "the gate is down". Treating it as one would refuse every unscored
-      // recipient under the default, which is the over-refusal that got the
-      // gate removed downstream, not the outage failOpen exists for.
+      // no observed demand, so a 404 is the unseen path, not "the gate is
+      // down". Treating every 4xx as an outage would refuse every unscored
+      // recipient under the default; 401/403 are the exception.
+      if (resp.status === 401 || resp.status === 403) {
+        return { reachable: false, card: null, error: `http_${resp.status}`, lookupFailed: true };
+      }
       if (resp.status >= 500 || resp.status === 429) {
         return { reachable: false, card: null, error: `http_${resp.status}` };
       }

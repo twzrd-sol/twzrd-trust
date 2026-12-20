@@ -113,6 +113,12 @@ export type BuyerFetchOptions = {
    */
   attribution?: { integration: string; runId: string };
   /**
+   * Opt-in identifying tags on the free preflight (`X-TWZRD-Client` /
+   * `X-Twzrd-Caller: twzrd-x402-gate/<version>`). Default false. This seat
+   * does not read `TWZRD_IDENTIFYING_HEADERS`.
+   */
+  identifyingHeaders?: boolean;
+  /**
    * Opt-in local fulfillment record for each paid call, as on
    * `createGuardedX402Fetch`. Never sent anywhere; never changes a decision.
    */
@@ -329,6 +335,7 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     refuseWashFlagged: true,
     refuseWashUnknown: true,
     unsupportedNetworkMode: "strict",
+    identifyingHeaders: options.identifyingHeaders === true,
   });
   cfg.washMaxUsdc = null;
   // Opt-in only: no TWZRD_ATTRIBUTION_* variable reaches this seat.

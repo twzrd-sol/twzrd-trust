@@ -43,6 +43,7 @@ const named = [
   join(pkgRoot, "COMPATIBILITY.md"),
   join(pkgRoot, "README.md"),
   join(pkgRoot, "QUICKSTART.md"),
+  ...walk(join(pkgRoot, "docs")),
   ...walk(join(repoRoot, "docs")),
 ];
 
@@ -117,8 +118,10 @@ assert.equal(isStaleCurrentPin("`latest` dist-tag: **0.12.4**."), true);
 const buyer = readFileSync(join(repoRoot, "docs/BUYER-FETCH.md"), "utf8");
 assert.match(buyer, /since 0\.12\.4/);
 const gateReadme = readFileSync(join(pkgRoot, "README.md"), "utf8");
-assert.match(gateReadme, /Added in 0\.12\.4/);
+const gateReference = readFileSync(join(pkgRoot, "docs/package-reference.md"), "utf8");
 assert.match(gateReadme, /since 0\.12\.4/);
+assert.match(gateReference, /Added in 0\.12\.4/);
+assert.match(gateReference, /since 0\.12\.4/);
 assert.match(compat, /0\.12\.4 added an opt-in `expectedAmount`/);
 const rootReadme = readFileSync(join(repoRoot, "README.md"), "utf8");
 assert.match(rootReadme, /needs `twzrd-x402-gate@0\.12\.4`/);
@@ -180,6 +183,7 @@ assert.match(
   new RegExp("The install pin is now " + versionPattern + "\\b"),
 );
 assert.match(gateReadme, /twzrd-log-verifier \(0\.5\.0\+\)/);
+assert.match(gateReference, /twzrd-log-verifier \(0\.5\.0\+\)/);
 
 const owned = [
   join(repoRoot, "README.md"),
@@ -188,6 +192,7 @@ const owned = [
   join(pkgRoot, "COMPATIBILITY.md"),
   join(pkgRoot, "README.md"),
   join(pkgRoot, "QUICKSTART.md"),
+  ...walk(join(pkgRoot, "docs")),
   ...walk(join(repoRoot, "docs")).filter(
     (f) => !/[\\/]docs[\\/](archive[\\/])?(proofs|proposals)[\\/]/.test(f),
   ),

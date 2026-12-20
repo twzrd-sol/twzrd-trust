@@ -134,8 +134,10 @@ export type WashDefaultOptions = {
   intelBase?: string;
   /** Injectable fetch (tests). Default globalThis.fetch */
   fetch?: typeof fetch;
-  /** Same pair as installTwzrdAutoGate — stamps X-Twzrd-Caller on merchant_card. */
+  /** Opt-in run attribution. Identifying client/caller tags follow identifyingHeaders. */
   attribution?: { integration: string; runId: string };
+  /** Stamp X-TWZRD-Client / X-Twzrd-Caller on intel hops that use resolveConfig. Default false. */
+  identifyingHeaders?: boolean;
   /** merchant_card timeout ms. Default 2000 (the gate's intel deadline). On timeout → abort unless failOpen. */
   timeoutMs?: number;
   /**
@@ -424,6 +426,11 @@ export async function evaluateWashOnlyBeforePayment(
 
   if (!lookup.reachable) {
     const error = timedOut ? "timeout" : lookup.error;
+    if (lookup.lookupFailed) {
+      const reason = `twzrd_card_lookup_failed (${error})`;
+      emit({ approved: false, reason, washFlagged: null });
+      return { abort: true, reason };
+    }
     const reason = `twzrd_card_unreachable_fail_closed (${error})`;
     if (resolveFailOpen(options)) {
       // Fail-open covers an unreachable card. It does not cover the halt.

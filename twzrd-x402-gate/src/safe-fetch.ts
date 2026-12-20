@@ -75,6 +75,8 @@ export type SafeFetchOptions = {
   unscoredMaxUsdc?: number | null;
   preflightMinScore?: number;
   intelBase?: string;
+  /** Stamp X-TWZRD-Client / X-Twzrd-Caller on intel hops. Default false. */
+  identifyingHeaders?: boolean;
   /** If true, stop after preflight; never invoke AgentCash */
   dryRun?: boolean;
   /** Skip AgentCash; only raw+preflight (alias dryRun for clarity in some UIs) */
@@ -425,6 +427,7 @@ export async function safeFetch(opts: SafeFetchOptions): Promise<SafeFetchResult
     unscoredMaxUsdc: opts.unscoredMaxUsdc,
     preflightMinScore: opts.preflightMinScore,
     maxValidityWindowSeconds: opts.maxValidityWindowSeconds,
+    identifyingHeaders: opts.identifyingHeaders,
     fetch: fetchFn,
   });
 

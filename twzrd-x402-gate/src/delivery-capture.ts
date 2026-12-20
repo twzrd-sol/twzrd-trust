@@ -29,7 +29,7 @@
  */
 
 import type { ResolvedTwzrdGateConfig } from "./config.js";
-import { CLIENT_VERSION } from "./version.js";
+import { intelPreflightHeaders } from "./intel-headers.js";
 
 export const DELIVERY_OBSERVATION_PATH = "/v1/intel/delivery-observation";
 export const CAPTURE_TIMEOUT_MS = 1500;
@@ -190,16 +190,7 @@ export async function captureDeliveryObservation(
   }
 
   try {
-    const headers: Record<string, string> = {
-      "content-type": "application/json",
-      "X-Twzrd-Caller": cfg.attribution
-        ? `${cfg.attribution.integration}@${CLIENT_VERSION}`
-        : `twzrd-x402-gate/${CLIENT_VERSION}`,
-    };
-    if (cfg.attribution) {
-      headers["X-Twzrd-Integration"] = cfg.attribution.integration;
-      headers["X-Twzrd-Run-Id"] = cfg.attribution.runId;
-    }
+    const headers = intelPreflightHeaders(cfg);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), CAPTURE_TIMEOUT_MS);
     try {

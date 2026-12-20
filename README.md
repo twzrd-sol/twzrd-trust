@@ -30,7 +30,7 @@ This repository is the canonical public home for the TWZRD buyer gate and its in
 The demo works in a fresh Node.js project and needs no wallet, account, or API key. The install downloads packages; the demo itself runs offline.
 
 ```bash
-npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
@@ -81,7 +81,7 @@ The commerce walkthrough lives in [docs/COMMERCE-KIT.md](./docs/COMMERCE-KIT.md)
 ## What ships
 
 - **Hosted checks and the gate.** `https://intel.twzrd.xyz/mcp` and the REST routes below, `twzrd-x402-gate` on npm, the offline `twzrd-receipt-verifier`, and the receipt transparency log (one on-chain anchor per advanced tree head, hourly). A no-spend recorded run is at `/v1/intel/demo-gate`.
-- **Networks.** Free checks score x402 sellers on Solana mainnet and Base mainnet (`eip155:8453`), and the gate runs the scored preflight on both. The paid `/quick` and `/trust` endpoints accept the buyer's payment on either chain and score a Solana seller wallet, so signed V7 receipts cover Solana sellers. Other EVM chains are recognized and not scored. The examples below use the Solana seat. The gate's [network table](./twzrd-x402-gate/README.md#networks-solana-mainnet-and-base-mainnet-scored) covers Base.
+- **Networks.** Free checks score x402 sellers on Solana mainnet and Base mainnet (`eip155:8453`), and the gate runs the scored preflight on both. The paid `/quick` and `/trust` endpoints accept the buyer's payment on either chain and score a Solana seller wallet, so signed V7 receipts cover Solana sellers. Other EVM chains are recognized and not scored. The examples below use the Solana seat. The gate's [network table](./twzrd-x402-gate/docs/package-reference.md#networks-solana-mainnet-and-base-mainnet-scored) covers Base.
 - **Listing evidence (read-only).** A separate endpoint serves TWZRD's signed product-listing evidence; see [Listing evidence](#listing-evidence-read-only-endpoint).
 - **Out of scope.** Identity of a person, company, or agent. Checkout, purchase completion, or delivery. Permission to spend. See [What TWZRD does not claim](#how-the-pieces-fit).
 
@@ -135,7 +135,7 @@ wallet first. The optional `expectedAmount` quote binding needs `twzrd-x402-gate
 ### PayAI `x402-solana`
 
 ```bash
-npm install twzrd-x402-gate@0.31.0 x402-solana@3.0.1
+npm install twzrd-x402-gate@0.32.0 x402-solana@3.0.1
 ```
 
 ```ts
@@ -189,7 +189,7 @@ Registry pins below are a snapshot from 2026-12-03, except the gate and OpenClaw
 
 | Package | Registry | This tree | Role |
 |---|---|---|---|
-| `twzrd-x402-gate` | npm **0.31.0** | 0.31.0 | Buyer-side gate SDK and CLIs; the one package with source here |
+| `twzrd-x402-gate` | npm **0.32.0** | 0.32.0 | Buyer-side gate SDK and CLIs; the one package with source here |
 | `x402-solana` | npm 3.0.1 | peer | Compatible Solana client seat |
 | `twzrd-receipt-verifier` | npm and PyPI 1.4.6 | floor `^1.4.0` | Offline V5/V6/V7 receipt verifier (separate repository) |
 | `twzrd-mcp-server` / `twzrd-mcp` | npm 0.6.8 / PyPI 0.2.5 | 0.6.8 (`dist/` mirror; gate 0.29.0) | Local spend-capped MCP client; prefer the hosted MCP |
@@ -446,7 +446,7 @@ sha256:903d0d041e2d82fc0dd6f5252b4e904121e113e498d00b7385cad6061b4881af
 
 | Package | Pin | Description |
 |---|---|---|
-| `twzrd-x402-gate` | **@0.31.0** | Buyer-side gate SDK (`createBuyerFetch`) + pre-sign seat hooks |
+| `twzrd-x402-gate` | **@0.32.0** | Buyer-side gate SDK (`createBuyerFetch`) + pre-sign seat hooks |
 | `x402-solana` | **@3.0.1** | Compatible Solana client seat for the pre-payment gate |
 | `twzrd-receipt-verifier` | **@^1.4.0** | Standalone offline verifier for Ed25519 V7 receipts (V5 and V6 still verify) |
 | `twzrd-mcp-server` | **@0.6.8** | Local spend-capped auto-pay client (6 tools); prefer hosted MCP |
@@ -470,7 +470,7 @@ sha256:903d0d041e2d82fc0dd6f5252b4e904121e113e498d00b7385cad6061b4881af
 
 ## Contributing and change control
 
-Issues and pull requests on this repository. A sample that does not run exactly as shown is a bug. The release policy for `twzrd-x402-gate` is the manual `publish` workflow with an `expected_version` check and npm provenance; the published 0.31.0 carries a provenance attestation from this repository (`npm view twzrd-x402-gate@0.31.0 dist.attestations`). Earlier releases did not all follow that path; [AGENTS.md](./AGENTS.md) records the fork history. A change to what the gate allows or refuses ships in a minor release with a `CHANGELOG.md` entry ([policy](./twzrd-x402-gate/CHANGELOG.md#versioning-policy-from-0110)). Artifact directories are resynced from the published tarball, never hand-edited ([AGENTS.md](./AGENTS.md)). Tests pin the documentation: the current install pin, the pay-path contract, the refusal-code tables and the generated ecosystem block are all asserted by `npm test`, so a doc that drifts from the code fails CI.
+Issues and pull requests on this repository. A sample that does not run exactly as shown is a bug. The release policy for `twzrd-x402-gate` is the manual `publish` workflow with an `expected_version` check and npm provenance; the published 0.32.0 carries a provenance attestation from this repository (`npm view twzrd-x402-gate@0.32.0 dist.attestations`). Earlier releases did not all follow that path; [AGENTS.md](./AGENTS.md) records the fork history. A change to what the gate allows or refuses ships in a minor release with a `CHANGELOG.md` entry ([policy](./twzrd-x402-gate/CHANGELOG.md#versioning-policy-from-0110)). Artifact directories are resynced from the published tarball, never hand-edited ([AGENTS.md](./AGENTS.md)). Tests pin the documentation: the current install pin, the pay-path contract, the refusal-code tables and the generated ecosystem block are all asserted by `npm test`, so a doc that drifts from the code fails CI.
 
 ## License
 

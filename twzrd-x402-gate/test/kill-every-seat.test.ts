@@ -858,6 +858,7 @@ function approveConfig(fetchImpl: typeof fetch, extra: Partial<ResolvedTwzrdGate
     refuseWashUnknown: false,
     washMaxUsdc: null,
     unsupportedNetworkMode: "observe" as const,
+    identifyingHeaders: true,
     ...extra,
   } as ResolvedTwzrdGateConfig;
 }

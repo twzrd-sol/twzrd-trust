@@ -537,7 +537,7 @@ paid request, and return `{ response }`.
 **The seller check.** The gate runs no seller check unless you pass `preflight`.
 The gate's README has a tested paste-in, `beforeYouPay`, which asks TWZRD's free
 preflight and merchant card and throws to refuse. See
-[Refuse before you sign without this package](../../twzrd-x402-gate/README.md#refuse-before-you-sign-without-this-package).
+[Refuse before you sign without this package](../../twzrd-x402-gate/docs/package-reference.md#refuse-before-you-sign-without-this-package).
 Inside `buy(url)`, wrap it so that a refusal, a timeout and an outage all block:
 
 ```js

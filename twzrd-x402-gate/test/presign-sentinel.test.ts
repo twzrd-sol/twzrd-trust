@@ -152,6 +152,7 @@ function gateConfig(dir: string, fetchImpl: typeof fetch, extra: Partial<Resolve
     refuseWashUnknown: false,
     washMaxUsdc: null,
     unsupportedNetworkMode: "observe" as const,
+    identifyingHeaders: true,
     stateDir: dir,
     ...extra,
   } as ResolvedTwzrdGateConfig;

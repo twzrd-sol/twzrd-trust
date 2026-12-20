@@ -783,7 +783,8 @@ test("attribution is opt-in: set, the preflight carries it; omitted, nothing is 
     const headers = plain.state.preflightHeaders[0];
     assert.equal(headers.get("x-twzrd-integration"), null);
     assert.equal(headers.get("x-twzrd-run-id"), null);
-    assert.equal(headers.get("x-twzrd-caller"), `twzrd-x402-gate/${CLIENT_VERSION}`);
+    assert.equal(headers.get("x-twzrd-caller"), null, "createBuyerFetch sends no Caller unless attribution is set");
+    assert.equal(headers.get("x-twzrd-client"), null);
   } finally {
     if (saved[0] === undefined) delete process.env.TWZRD_ATTRIBUTION_INTEGRATION;
     else process.env.TWZRD_ATTRIBUTION_INTEGRATION = saved[0];

@@ -90,6 +90,7 @@ async function run() {
     },
     resolveConfig({
       fetch: fetchSpy,
+      identifyingHeaders: true,
       attribution: { integration: "version-identity-test", runId: "run-1" },
     }),
   );

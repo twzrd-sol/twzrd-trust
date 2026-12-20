@@ -11,7 +11,6 @@ import {
   type BeforePaymentCreationResult,
   type X402ClientLike,
 } from "../src/x402-client-hook.js";
-import { CLIENT_VERSION } from "../src/version.js";
 
 function mockClient() {
   let hook:
@@ -313,16 +312,8 @@ async function run() {
     });
 
     assert.ok(receiptHeaders, "Path A receipt fetch fired");
-    assert.equal(
-      receiptHeaders!.get("x-twzrd-client"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "paid receipt fetch must stamp X-TWZRD-Client (previously unstamped)",
-    );
-    assert.equal(
-      receiptHeaders!.get("x-twzrd-caller"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "paid receipt fetch must stamp X-Twzrd-Caller (previously unstamped)",
-    );
+    assert.equal(receiptHeaders!.get("x-twzrd-client"), null, "paid receipt fetch sends no Client by default");
+    assert.equal(receiptHeaders!.get("x-twzrd-caller"), null, "paid receipt fetch sends no Caller by default");
   }
 
   // 6. W-2026-0902 #2: requireReceipt.hard on an unscored network (Base) must
