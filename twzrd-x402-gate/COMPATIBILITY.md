@@ -1,6 +1,6 @@
 # Compatibility notes — twzrd-x402-gate (current release first; the 0.9.3 → 0.9.4 default change follows)
 
-0.32.0 is the released identity of this package. It is a minor release with allow-to-refuse changes: identifying and attribution headers (`X-TWZRD-Client`, `X-Twzrd-Caller`, `X-TWZRD-Integration`, `X-TWZRD-Run-Id`) are off by default on every seat (opt in with `identifyingHeaders: true` and/or `attribution`; `routerProfile` pins identifying headers off); merchant-card HTTP 401/403 is `twzrd_card_lookup_failed` and is never treated as an unseen allow (`failOpen` does not open it); a card HTTP 404 with no cap, an unknown price, or a price over the preflight cap refuses on seats that opt out of `refuseWashUnknown` (`twzrd_card_unseen_*`). Package defaults still refuse a 404 as `twzrd_wash_unknown`. This is data minimization, not anonymity. `^0.31.0` ranges never install it; pin 0.32.0. See `CHANGELOG.md`.
+0.33.0 is the released identity of this package. It adds route-template preflight subjects: under `routerPrivacy: "template"` (the `routerProfile` default) the preflight subject is the origin plus the best-matching seller-declared route template from `routeTemplates`, so path-specific evidence survives without disclosing concrete IDs or query strings; `"origin"` keeps the 0.32.0 origin-only behavior (boolean `true` reads as `"origin"`) and `"off"` sends the full URL. Declarations are validated at configuration time and invalid ones throw; template matching keeps segment boundaries verbatim. The before-payment hook, `evaluate_x402_resource`, and `withTwzrdGuard` construct the same subject and reach the same authorization on every input. `^0.32.0` ranges never install it; pin 0.33.0. See `CHANGELOG.md`.
 
 0.31.0 was a minor release with two allow-to-refuse changes, both security fixes: `OutcomeLedger.begin` refuses a second unresolved attempt for one operation (`unresolved_operation`), and `createDemandDeskWallet` with `replayGuard` signs only an intent whose ledger record is `approved` (`DemandDeskNotApprovedError`, `vault_spend_not_approved`). Without `replayGuard`, and for the x402 binding, nothing changes. `^0.30.0` ranges never install it; pin 0.31.0. See `CHANGELOG.md`.
 
@@ -120,12 +120,12 @@ anonymity: Intel can still record client IP and request metadata.
 
 ## Registry state
 
-- `latest` dist-tag: **0.32.0** (after publish). `paying-client-fail-closed` is moved by hand after a publish (it pointed at 0.12.0 on 2026-10-20). `0.10.0` and `0.10.1` are deprecated as
+- `latest` dist-tag: **0.33.0** (after publish). `paying-client-fail-closed` is moved by hand after a publish (it pointed at 0.12.0 on 2026-10-20). `0.10.0` and `0.10.1` are deprecated as
   unreproducible. Their deprecation text previously read "pin 0.9.3", which
   pointed integrators away from the maintained line; registry `latest` and the
-  public trust source were re-verified on 2026-09-12 (maintained line then: 0.9.7). Treat 0.32.0 as the
+  public trust source were re-verified on 2026-09-12 (maintained line then: 0.9.7). Treat 0.33.0 as the
   maintained line (0.11.2 and 0.11.3 are deprecated on npm for security fixes).
 - From 0.11.0, a change to what the gate allows or refuses ships only in a minor
   release with a `CHANGELOG.md` entry. `^0.11.0` therefore takes fixes but never a
-  new refusal policy; 0.12.0 is such a policy change. Pin the exact version (`twzrd-x402-gate@0.32.0`) if you want
+  new refusal policy; 0.12.0 is such a policy change. Pin the exact version (`twzrd-x402-gate@0.33.0`) if you want
   no change at all.

@@ -325,7 +325,7 @@ export function matchRouteTemplate(
       return s;
     }
   };
-  const segments = url.pathname.split("/").filter((s) => s !== "").map(decode);
+  const segments = url.pathname.split("/").slice(1).map(decode);
   let best: { template: string; literals: number; literalChars: number } | undefined;
   for (const template of templates) {
     let candidate: URL;
@@ -335,7 +335,8 @@ export function matchRouteTemplate(
       continue;
     }
     if (candidate.origin !== url.origin) continue;
-    const tsegs = candidate.pathname.split("/").filter((s) => s !== "").map(decode);
+    const tsegs = candidate.pathname.split("/").slice(1).map(decode);
+    if (tsegs.some((s) => s === "")) continue;
     if (tsegs.length !== segments.length) continue;
     if (!tsegs.every((ts, i) => (isTemplatePlaceholder(ts) ? segments[i].length > 0 : ts === segments[i]))) continue;
     const literalSegs = tsegs.filter((ts) => !isTemplatePlaceholder(ts));

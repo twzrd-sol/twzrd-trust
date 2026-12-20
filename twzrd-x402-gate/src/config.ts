@@ -69,9 +69,60 @@ function resolveRouteTemplates(
   if (raw === undefined) return undefined;
   const out: Record<string, string[]> = {};
   for (const [origin, templates] of Object.entries(raw)) {
-    if (!Array.isArray(templates)) continue;
-    const clean = templates.filter((t) => typeof t === "string" && t.trim() !== "");
-    if (clean.length > 0) out[origin] = clean;
+    // A declaration is data a seller publishes and the gate forwards to
+    // Intel as the preflight subject. Anything malformed is refused here,
+    // at configuration time — it never reaches the matcher or the wire.
+    let key: URL;
+    try {
+      key = new URL(origin);
+    } catch {
+      throw new Error(`routeTemplates: invalid origin key "${origin}"`);
+    }
+    if (key.protocol !== "https:" && key.protocol !== "http:") {
+      throw new Error(`routeTemplates: origin "${origin}" must be http(s)`);
+    }
+    if (
+      key.username !== "" ||
+      key.password !== "" ||
+      key.search !== "" ||
+      key.hash !== "" ||
+      (key.pathname !== "/" && key.pathname !== "")
+    ) {
+      throw new Error(
+        `routeTemplates: origin "${origin}" must be a bare origin (no credentials, path, query, or fragment)`,
+      );
+    }
+    if (!Array.isArray(templates)) {
+      throw new Error(`routeTemplates: templates for "${origin}" must be an array of strings`);
+    }
+    for (const t of templates) {
+      if (typeof t !== "string" || t.trim() === "") {
+        throw new Error(`routeTemplates: template for "${origin}" must be a nonblank string`);
+      }
+      let u: URL;
+      try {
+        u = new URL(t);
+      } catch {
+        throw new Error(`routeTemplates: invalid template "${t}"`);
+      }
+      if (u.protocol !== "https:" && u.protocol !== "http:") {
+        throw new Error(`routeTemplates: template "${t}" must be http(s)`);
+      }
+      if (u.origin !== key.origin) {
+        throw new Error(
+          `routeTemplates: template "${t}" does not match its origin key "${origin}"`,
+        );
+      }
+      if (u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") {
+        throw new Error(
+          `routeTemplates: template "${t}" must not carry credentials, a query, or a fragment`,
+        );
+      }
+      if (u.pathname.split("/").slice(1).some((s) => s === "")) {
+        throw new Error(`routeTemplates: template "${t}" must not contain empty path segments`);
+      }
+    }
+    if (templates.length > 0) out[origin] = [...templates];
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

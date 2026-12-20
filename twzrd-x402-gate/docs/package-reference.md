@@ -15,7 +15,7 @@ cannot answer. Keep the reason in a local JSONL file.
 `createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
 
 ```bash
-npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
@@ -466,7 +466,7 @@ refuse. Protects the **payer** from a risky **merchant** (`payTo`). Chain-neutra
 ### Default-on AutoGate (5 lines)
 
 ```bash
-npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch @x402/svm
+npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch @x402/svm
 ```
 
 ```typescript
@@ -505,7 +505,7 @@ transfer on-chain. Wash/sybil edges are primarily discounted in TWZRD scoring, n
 revenue refusal.
 
 ```bash
-npm install twzrd-x402-gate@0.32.0
+npm install twzrd-x402-gate@0.33.0
 ```
 
 ```typescript
@@ -666,7 +666,7 @@ Dogfood (one public live proof path):
 npm i twzrd-x402-gate
 ```
 
-This doc describes **0.32.0**. Check `npm view twzrd-x402-gate version` for the latest release.
+This doc describes **0.33.0**. Check `npm view twzrd-x402-gate version` for the latest release.
 
 ### CLI commands (package `bin`)
 

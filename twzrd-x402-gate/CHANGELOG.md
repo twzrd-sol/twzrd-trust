@@ -2,6 +2,30 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.33.0 (2026-12-20)
+
+Route-template preflight subjects: under `routerPrivacy: "template"` (the
+`routerProfile` default) the preflight subject is the origin plus the
+best-matching seller-declared route template from `routeTemplates`, so
+path-specific Intel evidence survives without disclosing concrete IDs or
+query strings; no match falls back to the origin alone. `"origin"` keeps
+the 0.32.0 origin-only behavior (boolean `true` reads as `"origin"`);
+`"off"` sends the full URL.
+
+Three correctness fixes from review:
+
+- The before-payment hook, `evaluate_x402_resource`, and `withTwzrdGuard`
+  now forward `routeTemplates` identically, so every entry point
+  constructs the same subject and reaches the same authorization —
+  including the at-cap unknown-subject fallback.
+- `routeTemplates` declarations are validated at configuration time: a
+  declaration must be an http(s) URL on its keyed origin with no
+  credentials, query, fragment, or empty path segments. Invalid
+  declarations throw; they never reach Intel.
+- Template matching no longer collapses empty path segments: segment
+  counts and boundaries are verbatim, so `//write` never matches `/write`
+  and a trailing separator changes the path.
+
 ## 0.32.0 (2026-12-20)
 
 Minor release: both changes below turn an allow into a refusal. Identifying
