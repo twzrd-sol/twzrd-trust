@@ -27,6 +27,7 @@ import { preferHybridTlsGroups } from "./tls-groups.js";
 import { QUICK_PRICE_USDC } from "./quick.js";
 import { isRouteTemplateUrl } from "./route-template.js";
 import type {
+  RouterPrivacyMode,
   TwzrdApprovalResult,
   TwzrdApproveContext,
   TwzrdDecision,
@@ -277,8 +278,88 @@ export function buildPreflightInput(context: TwzrdApproveContext): TwzrdPrefligh
   };
 }
 
+/**
+ * A whole path segment that is a placeholder in any of the spellings
+ * route-template.ts recognizes: ":name", "{name}", or "[name]". (That
+ * module detects placeholders anywhere in a listed URL so the gate never
+ * probes one; matching here is stricter — only a whole segment is a
+ * wildcard, anything else is a literal.)
+ */
+function isTemplatePlaceholder(segment: string): boolean {
+  return (
+    /^:[A-Za-z_]\w*$/.test(segment) ||
+    /^\{[^{}]+\}$/.test(segment) ||
+    /^\[[^\[\]]+\]$/.test(segment)
+  );
+}
+
+/**
+ * Match a concrete resource URL against seller-declared route templates.
+ * A template matches when the origin is equal, the segment counts are
+ * equal, every literal segment is equal, and every ":param" segment
+ * faces exactly one non-empty segment (the query and fragment never
+ * reach the path). The winner is deterministic: most literal segments,
+ * then most literal characters (a placeholder's name carries no
+ * specificity), then lexicographic order. Returns undefined when
+ * nothing matches — the caller falls back to the origin alone and
+ * never guesses a template.
+ */
+export function matchRouteTemplate(
+  resourceUrl: string,
+  templates: readonly string[],
+): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(resourceUrl);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+  // URL parsing percent-encodes "{id}" to "%7Bid%7D" in a path; compare
+  // decoded segments on both sides. The declared template string itself
+  // is what gets returned and sent, never the re-encoded form.
+  const decode = (s: string): string => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  };
+  const segments = url.pathname.split("/").filter((s) => s !== "").map(decode);
+  let best: { template: string; literals: number; literalChars: number } | undefined;
+  for (const template of templates) {
+    let candidate: URL;
+    try {
+      candidate = new URL(template);
+    } catch {
+      continue;
+    }
+    if (candidate.origin !== url.origin) continue;
+    const tsegs = candidate.pathname.split("/").filter((s) => s !== "").map(decode);
+    if (tsegs.length !== segments.length) continue;
+    if (!tsegs.every((ts, i) => (isTemplatePlaceholder(ts) ? segments[i].length > 0 : ts === segments[i]))) continue;
+    const literalSegs = tsegs.filter((ts) => !isTemplatePlaceholder(ts));
+    const literals = literalSegs.length;
+    const literalChars = literalSegs.reduce((n, ts) => n + ts.length, 0);
+    if (
+      best === undefined ||
+      literals > best.literals ||
+      (literals === best.literals &&
+        (literalChars > best.literalChars ||
+          (literalChars === best.literalChars && template < best.template)))
+    ) {
+      best = { template, literals, literalChars };
+    }
+  }
+  return best?.template;
+}
+
 // Only change the outbound copy. Local resource binding uses the original URL.
-function routerPreflightBody(input: TwzrdPreflightInput): TwzrdPreflightInput {
+function routerPreflightBody(
+  input: TwzrdPreflightInput,
+  mode: RouterPrivacyMode,
+  routeTemplates?: Record<string, string[]>,
+): TwzrdPreflightInput {
   let origin: string | undefined;
   if (typeof input.resource_url === "string") {
     try {
@@ -286,6 +367,12 @@ function routerPreflightBody(input: TwzrdPreflightInput): TwzrdPreflightInput {
       if (url.protocol === "https:" || url.protocol === "http:") origin = url.origin;
     } catch {
       // Malformed and relative identifiers must never fall back to the raw label.
+    }
+  }
+  if (mode === "template" && origin !== undefined && typeof input.resource_url === "string") {
+    const template = matchRouteTemplate(input.resource_url, routeTemplates?.[origin] ?? []);
+    if (template !== undefined) {
+      return { ...input, resource_url: template, resource_name: template };
     }
   }
   return { ...input, resource_url: origin, resource_name: origin ?? "unknown_x402_resource" };
@@ -308,7 +395,11 @@ export async function twzrdPreflight(
     const resp = await cfg.fetch(`${cfg.intelBase}/v1/intel/preflight`, {
       method: "POST",
       headers,
-      body: JSON.stringify(cfg.routerPrivacy ? routerPreflightBody(input) : input),
+      body: JSON.stringify(
+        cfg.routerPrivacy !== undefined && cfg.routerPrivacy !== "off"
+          ? routerPreflightBody(input, cfg.routerPrivacy, cfg.routeTemplates)
+          : input,
+      ),
       signal,
     });
     if (!resp.ok) {

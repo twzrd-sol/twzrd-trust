@@ -1435,6 +1435,49 @@ const result = await evaluate_x402_resource(url, requirements, {
 // result.receiptFeeCaptured — true when fee landed
 ```
 
+## Router preflight subjects and catalog template rows
+
+Under `routerProfile` (and anywhere `routerPrivacy` is set), the gate does
+not send the concrete resource URL to Intel. What it sends is decided by the
+mode:
+
+| `routerPrivacy` | Subject sent as `resource_url` / `resource_name` |
+|---|---|
+| `"template"` (routerProfile default) | Origin + the seller-declared route template matching the URL; the origin alone when no template matches |
+| `"origin"` | The origin alone |
+| `"off"` | The full URL, untouched |
+| `true` (boolean, original spelling) | Same as `"origin"` |
+
+A **route template** is a URL on the seller's origin whose path segments are
+literals or whole-segment placeholders (`:id`, `{id}`, `[id]`): no query
+string, no concrete IDs. `https://seller.example/users/:id/read` is the
+template for `https://seller.example/users/12345/read`.
+
+**Catalog template rows.** On the Intel side, a template is a catalog key
+like any other: a service-catalog row whose `resource_url` is a template is
+a *template row*. A seller declares its routes by publishing them — the
+same discovery and catalog surfaces that list concrete URLs list templates,
+and ingestion marks template rows so they are scored against, never probed
+as concrete URLs (a template is not a URL anyone can call). Signal evidence
+keys on the template string exactly as it keys on a concrete URL, so a
+template row carries the route class's trust score and decision.
+
+**Matching.** The gate holds the declared templates per origin in the
+`routeTemplates` option and matches the concrete URL segment by segment:
+equal origin, equal segment count, literals equal, a placeholder facing
+exactly one non-empty segment. Query and fragment are stripped first and
+never sent. Ties resolve deterministically — most literal segments, then
+most literal characters, then lexicographic order — so two seats scoring
+the same payment construct the same subject. No match falls back to the
+origin alone; the gate never invents a template.
+
+**Why not origin-only.** Origin mode is the strictest privacy setting and
+it has a measured cost: with no path, the subject is unknown, so a payable
+read and a blocked write on the same host both return an unknown-subject
+warn with a null score. Template mode keeps the path *class* — the one
+distinction catalog evidence keys on — while hiding every instance detail.
+Sellers who declare no templates get origin behavior for their routes.
+
 ## Fee-payer preference (multi-facilitator `accepts[]`)
 
 When a seller lists more than one facilitator in its 402 `accepts[]` (e.g. Dexter
