@@ -1,9 +1,10 @@
 /**
  * Run-attribution + seat-identity contract:
- * - DEFAULT: X-TWZRD-Client + X-Twzrd-Caller on preflight (fork-1 seat metric).
- *   identifyingHeaders: false (routerProfile) omits them.
- * - WHEN attribution configured: also X-TWZRD-Integration / X-TWZRD-Run-Id;
- *   Caller becomes <integration>@<version>.
+ * - DEFAULT: no x-twzrd-client / caller / integration / run-id on preflight.
+ * - identifyingHeaders: true stamps Client + Caller (package tag).
+ * - WHEN attribution configured: X-TWZRD-Integration / X-TWZRD-Run-Id;
+ *   Caller becomes <integration>@<version>. Client stays omitted unless
+ *   identifyingHeaders is also on.
  * - Never stamp integration headers on resource fetch or merchant_card.
  * Run: npx tsx test/run-attribution.test.ts
  */
@@ -47,26 +48,30 @@ async function run() {
     "CLIENT_VERSION must match package.json so preflight attribution identifies the shipped package",
   );
 
-  // A. default (no attribution) -> seat identity still stamped; no run-id pair
+  // A. default (no attribution, no identifyingHeaders) -> no x-twzrd-* tags
   {
     const { fetch, calls } = recordingFetch();
     await twzrdPreflight(INPUT, resolveConfig({ fetch }));
     const h = calls[0].headers;
     assert.equal(h.get("x-twzrd-integration"), null, "no integration header by default");
     assert.equal(h.get("x-twzrd-run-id"), null, "no run-id header by default");
-    assert.equal(
-      h.get("x-twzrd-client"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "seat identity X-TWZRD-Client stamped by default",
-    );
-    assert.equal(
-      h.get("x-twzrd-caller"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "seat identity X-Twzrd-Caller stamped by default",
-    );
+    assert.equal(h.get("x-twzrd-client"), null, "no X-TWZRD-Client by default");
+    assert.equal(h.get("x-twzrd-caller"), null, "no X-Twzrd-Caller by default");
   }
 
-  // B. configured -> integration pair + client; caller prefers integration@ver
+  // A2. identifyingHeaders: true stamps the package tag, still no run-id pair
+  {
+    const { fetch, calls } = recordingFetch();
+    await twzrdPreflight(INPUT, resolveConfig({ fetch, identifyingHeaders: true }));
+    const h = calls[0].headers;
+    assert.equal(h.get("x-twzrd-integration"), null);
+    assert.equal(h.get("x-twzrd-run-id"), null);
+    assert.equal(h.get("x-twzrd-client"), `twzrd-x402-gate/${CLIENT_VERSION}`);
+    assert.equal(h.get("x-twzrd-caller"), `twzrd-x402-gate/${CLIENT_VERSION}`);
+  }
+
+  // B. configured attribution -> integration pair; caller prefers integration@ver;
+  //    Client stays omitted unless identifyingHeaders is also on
   {
     const { fetch, calls } = recordingFetch();
     await twzrdPreflight(
@@ -76,14 +81,14 @@ async function run() {
     const h = calls[0].headers;
     assert.equal(h.get("x-twzrd-integration"), "payai-x402-solana-pr38");
     assert.equal(h.get("x-twzrd-run-id"), "run-abc-123");
-    assert.equal(h.get("x-twzrd-client"), `twzrd-x402-gate/${CLIENT_VERSION}`);
+    assert.equal(h.get("x-twzrd-client"), null, "attribution does not restore the constant client tag");
     assert.equal(
       h.get("x-twzrd-caller"),
       `payai-x402-solana-pr38@${CLIENT_VERSION}`,
     );
   }
 
-  // C. partial config (integration without runId) -> no Integration/Run-Id; seat still on
+  // C. partial config (integration without runId) -> no Integration/Run-Id; still no client tag
   {
     const { fetch, calls } = recordingFetch();
     await twzrdPreflight(
@@ -95,10 +100,7 @@ async function run() {
       null,
       "partial attribution (missing runId) is not stamped",
     );
-    assert.equal(
-      calls[0].headers.get("x-twzrd-client"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-    );
+    assert.equal(calls[0].headers.get("x-twzrd-client"), null);
   }
 
   // D. end-to-end via withTwzrdGuard + preflight-only scoping: the preflight carries the
@@ -135,7 +137,7 @@ async function run() {
     assert.ok(preflightCall, "preflight was called end-to-end");
     assert.equal(preflightCall!.headers.get("x-twzrd-integration"), "payai-x402-solana-pr38");
     assert.equal(preflightCall!.headers.get("x-twzrd-run-id"), "run-e2e-9");
-    assert.equal(preflightCall!.headers.get("x-twzrd-client"), `twzrd-x402-gate/${CLIENT_VERSION}`);
+    assert.equal(preflightCall!.headers.get("x-twzrd-client"), null, "attribution does not restore Client");
 
     // The guarded resource fetch never carries attribution headers.
     assert.ok(resourceHeaders.length > 0, "resource fetch happened");

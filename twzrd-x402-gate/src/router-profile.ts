@@ -26,18 +26,20 @@ import type { TwzrdGateConfig } from "./types.js";
  *   does: `true` pays through it, `false` refuses it. HTTP 401/403 on the
  *   merchant card is an auth/lookup failure and always refuses; failOpen
  *   does not apply. HTTP 404 is unseen: pay only within a known cap.
- * - Nothing identifying is added to what the gate sends. `identifyingHeaders`
- *   is false, so the preflight carries no `X-TWZRD-Client` / `X-Twzrd-Caller`
- *   unless the caller opts into `attribution`. The merchant card call carries
- *   no TWZRD header.
+ * - Nothing identifying is added to what the gate sends. Package defaults and
+ *   this profile both leave `identifyingHeaders` false (data minimization, not
+ *   anonymity: Intel can still record client IP and request metadata). The
+ *   profile pins that false so `TWZRD_IDENTIFYING_HEADERS` on the host cannot
+ *   turn the constant client/caller tags back on. The preflight carries no
+ *   `X-TWZRD-Client` / `X-Twzrd-Caller` unless the caller opts into
+ *   `attribution` or spreads `identifyingHeaders: true`. The merchant card
+ *   call carries no TWZRD header.
  *
  * Not pinned, so an option or env variable still reaches them: `intelBase`
  * (`TWZRD_INTEL_BASE`), `attribution` (`TWZRD_ATTRIBUTION_INTEGRATION` +
  * `TWZRD_ATTRIBUTION_RUN_ID`), the `.kill` / `.pause` sentinels (`stateDir`,
  * `TWZRD_STATE_DIR`) and `tripPauseOnBlockMs` (`TWZRD_TRIP_PAUSE_ON_BLOCK_MS`).
- * Each is off or inert unless the operator sets it. `identifyingHeaders` is
- * pinned false, so `TWZRD_IDENTIFYING_HEADERS` on the host cannot turn the
- * constant client/caller tags back on.
+ * Each is off or inert unless the operator sets it.
  *
  * Spread it to override a field: `{ ...routerProfile({ failOpen: true }),
  * intelTimeoutMs: 800 }`. A soft wash cap is such an override, written in the

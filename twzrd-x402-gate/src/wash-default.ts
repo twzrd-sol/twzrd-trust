@@ -136,7 +136,7 @@ export type WashDefaultOptions = {
   fetch?: typeof fetch;
   /** Opt-in run attribution. Identifying client/caller tags follow identifyingHeaders. */
   attribution?: { integration: string; runId: string };
-  /** Stamp X-TWZRD-Client / X-Twzrd-Caller on intel hops that use resolveConfig. Default true. */
+  /** Stamp X-TWZRD-Client / X-Twzrd-Caller on intel hops that use resolveConfig. Default false. */
   identifyingHeaders?: boolean;
   /** merchant_card timeout ms. Default 2000 (the gate's intel deadline). On timeout → abort unless failOpen. */
   timeoutMs?: number;

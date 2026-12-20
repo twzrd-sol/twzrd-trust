@@ -1,8 +1,8 @@
 /**
  * 0.32.0 regressions:
- * 1. routerProfile / identifyingHeaders:false must not send x-twzrd-caller or
- *    x-twzrd-client on preflight. Attribution stays opt-in. Preflight body never
- *    includes buyer_wallet.
+ * 1. Package defaults and routerProfile send no x-twzrd-caller / x-twzrd-client
+ *    / integration / run-id on preflight. Opt in with identifyingHeaders: true
+ *    or attribution. Preflight body never includes buyer_wallet.
  * 2. HTTP 401 on /merchant_card/ is an auth/lookup failure, refused under
  *    failOpen: false, never an "unseen" allow. HTTP 404 stays unseen but an
  *    over-cap or uncapped amount still refuses.
@@ -119,11 +119,11 @@ test("routerProfile preflight sends no identifying headers and no buyer_wallet",
   assert.deepEqual(twzrdHeaderNames(card.headers), [], "merchant card call carries no TWZRD header");
 });
 
-test("identifyingHeaders: false opts out on the package defaults; attribution stays opt-in", async () => {
+test("package defaults send no identifying headers; opt-in is identifyingHeaders or attribution", async () => {
   const omitted = intel(ALLOW, CLEAN);
   await twzrdPreflight(
     { resource_name: "r", seller_wallet: SELLER, price_usdc: 0.01 },
-    resolveConfig({ fetch: omitted, identifyingHeaders: false }),
+    resolveConfig({ fetch: omitted }),
   );
   const h = omitted.calls[0].headers;
   assert.equal(h["x-twzrd-caller"], undefined);
@@ -136,7 +136,6 @@ test("identifyingHeaders: false opts out on the package defaults; attribution st
     { resource_name: "r", seller_wallet: SELLER },
     resolveConfig({
       fetch: tagged,
-      identifyingHeaders: false,
       attribution: { integration: "router-x", runId: "run-1" },
     }),
   );
@@ -146,13 +145,33 @@ test("identifyingHeaders: false opts out on the package defaults; attribution st
   assert.equal(t["x-twzrd-caller"], `router-x@${CLIENT_VERSION}`);
   assert.equal(t["x-twzrd-client"], undefined, "attribution does not restore the constant client tag");
 
-  const defaults = intel(ALLOW, CLEAN);
+  const opted = intel(ALLOW, CLEAN);
   await twzrdPreflight(
     { resource_name: "r", seller_wallet: SELLER },
-    resolveConfig({ fetch: defaults }),
+    resolveConfig({ fetch: opted, identifyingHeaders: true }),
   );
-  assert.equal(defaults.calls[0].headers["x-twzrd-client"], `twzrd-x402-gate/${CLIENT_VERSION}`);
-  assert.equal(defaults.calls[0].headers["x-twzrd-caller"], `twzrd-x402-gate/${CLIENT_VERSION}`);
+  assert.equal(opted.calls[0].headers["x-twzrd-client"], `twzrd-x402-gate/${CLIENT_VERSION}`);
+  assert.equal(opted.calls[0].headers["x-twzrd-caller"], `twzrd-x402-gate/${CLIENT_VERSION}`);
+
+  const saved = process.env.TWZRD_IDENTIFYING_HEADERS;
+  process.env.TWZRD_IDENTIFYING_HEADERS = "true";
+  try {
+    const fromEnv = intel(ALLOW, CLEAN);
+    await twzrdPreflight(
+      { resource_name: "r", seller_wallet: SELLER },
+      resolveConfig({ fetch: fromEnv }),
+    );
+    assert.equal(fromEnv.calls[0].headers["x-twzrd-client"], `twzrd-x402-gate/${CLIENT_VERSION}`);
+    const profile = intel(ALLOW, CLEAN);
+    await twzrdPreflight(
+      { resource_name: "r", seller_wallet: SELLER },
+      resolveConfig({ ...routerProfile({ failOpen: false }), fetch: profile }),
+    );
+    assert.equal(profile.calls[0].headers["x-twzrd-client"], undefined, "routerProfile pin ignores TWZRD_IDENTIFYING_HEADERS");
+  } finally {
+    if (saved === undefined) delete process.env.TWZRD_IDENTIFYING_HEADERS;
+    else process.env.TWZRD_IDENTIFYING_HEADERS = saved;
+  }
 });
 
 test("HTTP 401 on merchant_card is a lookup failure, never an unseen allow", async () => {

@@ -230,15 +230,19 @@ export type TwzrdGateConfig = {
   onWarnUpsell?: (ctx: TwzrdUpsellContext) => void | Promise<void>;
   /**
    * Stamp `X-TWZRD-Client` and `X-Twzrd-Caller: twzrd-x402-gate/<version>` on
-   * the free preflight and on paid /trust and /quick fetches. Default true.
-   * Set false (or TWZRD_IDENTIFYING_HEADERS=0|false) to send neither.
-   * `routerProfile` pins false. Attribution below is independent and opt-in.
+   * the free preflight and on paid /trust and /quick fetches. Default false:
+   * no identifying headers are sent. Opt in with `true` or
+   * `TWZRD_IDENTIFYING_HEADERS=true|1|yes|on`. `routerProfile` pins false so a
+   * host env cannot turn the tags back on. This is data minimization, not
+   * anonymity: Intel can still record client IP and request metadata.
+   * Attribution below is a separate opt-in.
    */
   identifyingHeaders?: boolean;
   /**
-   * Optional run attribution (integration + runId). When identifyingHeaders
-   * is on (the default), preflight and paid /trust and /quick fetches also
-   * stamp:
+   * Optional run attribution (integration + runId). Off unless this pair is
+   * set (or both `TWZRD_ATTRIBUTION_INTEGRATION` and `TWZRD_ATTRIBUTION_RUN_ID`).
+   * When identifyingHeaders is also on, preflight and paid /trust and /quick
+   * fetches stamp:
    *   X-TWZRD-Client: twzrd-x402-gate/<version>
    *   X-Twzrd-Caller: twzrd-x402-gate/<version>
    * When this pair is set, preflight ALSO gets:
@@ -246,8 +250,8 @@ export type TwzrdGateConfig = {
    * (paid receipt fetches do not — that pair stays preflight-only) and every
    * stamped call narrows X-Twzrd-Caller to:
    *   X-Twzrd-Caller: <integration>@<version>
-   * even if identifyingHeaders is false. runId is caller-supplied and
-   * spoofable — pair with server-side observation.
+   * even if identifyingHeaders is false (Client stays omitted). runId is
+   * caller-supplied and spoofable — pair with server-side observation.
    */
   attribution?: {
     /** Stable integration label, e.g. "payai-x402-solana-pr38". */

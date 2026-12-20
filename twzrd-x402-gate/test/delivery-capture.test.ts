@@ -86,6 +86,7 @@ async function run() {
     const posts: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
     const cfg = resolveConfig({
       intelBase: "https://intel.test",
+      identifyingHeaders: true,
       fetch: (async (input: string | URL | Request, init?: RequestInit) => {
         posts.push({
           url: String(input),

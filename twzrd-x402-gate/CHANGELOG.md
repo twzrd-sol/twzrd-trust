@@ -5,23 +5,30 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 ## 0.32.0 (2026-12-20)
 
 Minor release: both changes below turn an allow into a refusal. Identifying
-client/caller tags are omitted on `routerProfile` (and when
-`identifyingHeaders: false`); a merchant-card HTTP 401/403 is never an unseen
-allow; a card 404 with no cap, an unknown price, or a price over the preflight
-cap refuses on seats that opt out of `refuseWashUnknown` (including
+and attribution headers are **off by default package-wide** (not only on
+`routerProfile`); a merchant-card HTTP 401/403 is never an unseen allow; a
+card 404 with no cap, an unknown price, or a price over the preflight cap
+refuses on seats that opt out of `refuseWashUnknown` (including
 `routerProfile`). Nothing that refused before allows now.
 
-- **`identifyingHeaders` (default true).** Package defaults still stamp
-  `X-TWZRD-Client` and `X-Twzrd-Caller: twzrd-x402-gate/<version>` on the free
-  preflight and on paid `/trust` and `/quick` fetches. `identifyingHeaders: false`
-  or `TWZRD_IDENTIFYING_HEADERS=0|false|no|off` omits both. `routerProfile` pins
-  `false`, so those headers are not sent unless the caller opts into
-  `attribution`. Attribution stays strictly opt-in (`X-TWZRD-Integration` /
-  `X-TWZRD-Run-Id`); when set it narrows `X-Twzrd-Caller` to
-  `<integration>@<version>` even if identifying headers are off. The merchant
-  card GET never carries TWZRD headers. The preflight body is seller, resource
-  URL and name, price, chain, and an intent label; it never includes
-  `buyer_wallet` unless the caller set `buyerWallet`.
+This is **data minimization, never anonymity**: the Intel backend can still
+record client IP and other request metadata.
+
+- **`identifyingHeaders` (default false).** Package defaults send no
+  `X-TWZRD-Client`, `X-Twzrd-Caller`, `X-TWZRD-Integration`, or `X-TWZRD-Run-Id`
+  on the free preflight or on paid `/trust` and `/quick` fetches. Opt in:
+  `identifyingHeaders: true` or `TWZRD_IDENTIFYING_HEADERS=true|1|yes|on`
+  stamps `X-TWZRD-Client` / `X-Twzrd-Caller: twzrd-x402-gate/<version>`.
+  `attribution: { integration, runId }` (or both `TWZRD_ATTRIBUTION_*` env
+  vars) is a separate opt-in: preflight gets `X-TWZRD-Integration` /
+  `X-TWZRD-Run-Id`, and Caller becomes `<integration>@<version>` even if
+  identifying headers stay off (Client is still omitted). `routerProfile`
+  pins `identifyingHeaders: false` so a host env cannot turn the constant
+  tags back on. `createBuyerFetch` does not read those env vars; pass the
+  options on the constructor. The merchant card GET never carries TWZRD
+  headers. The preflight body is seller, resource URL and name, price,
+  chain, and an intent label; it never includes `buyer_wallet` unless the
+  caller set `buyerWallet`.
 - **Merchant-card HTTP 401/403 is `twzrd_card_lookup_failed`.**
   `fetchMerchantCardResult` reports `{ reachable: false, lookupFailed: true,
   error: "http_401"|"http_403" }`. That is an auth/lookup failure, never an
@@ -40,13 +47,17 @@ cap refuses on seats that opt out of `refuseWashUnknown` (including
   `twzrd_card_lookup_failed`, `twzrd_card_unseen_no_cap`,
   `twzrd_card_unseen_unknown_price`, `twzrd_card_unseen_over_cap_*`.
 
-Migration: routers and payment proxies on `routerProfile` already omitted
-attribution; they now also omit the constant client/caller tags. A host that
-relied on those headers to count `routerProfile` traffic must set
-`attribution` (or spread `{ ...routerProfile({ failOpen }), identifyingHeaders:
-true }`). Callers that treated a card 401 as unseen (and paid) will now refuse.
-Callers with `refuseWashUnknown: false` that paid an evaluated allow whose
-merchant card 404'd with no cap will now refuse.
+Migration: every seat that relied on the constant `twzrd-x402-gate/<version>`
+client/caller tags must set `identifyingHeaders: true` (or the env var, except
+on `createBuyerFetch` / `routerProfile`). A host that wants run correlation
+must set `attribution`. Callers that treated a card 401 as unseen (and paid)
+will now refuse. Callers with `refuseWashUnknown: false` that paid an evaluated
+allow whose merchant card 404'd with no cap will now refuse.
+
+The npm `README.md` is a short landing page (install, one quickstart, defaults,
+exact preflight/merchant-card data). Full API, refusal codes, and historical
+proofs moved to `docs/package-reference.md` and `docs/history.md` in the
+repository; they are not packed into the tarball.
 
 ## 0.31.0 (2026-12-10)
 

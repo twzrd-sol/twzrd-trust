@@ -71,9 +71,9 @@ for (const rel of SOURCES) {
   }
 }
 
-const readme = read("README.md");
+const readme = read("docs/package-reference.md");
 const start = readme.indexOf("\n## Refusals\n");
-assert.ok(start >= 0, "README has a ## Refusals section");
+assert.ok(start >= 0, "docs/package-reference.md has a ## Refusals section");
 const end = readme.indexOf("\n## ", start + 5);
 const section = readme.slice(start, end < 0 ? undefined : end);
 
@@ -103,7 +103,7 @@ const missing = [...found.entries()].filter(([h]) => !section.includes(h));
 assert.deepEqual(
   missing,
   [],
-  `README ## Refusals is missing: ${missing.map(([h, rel]) => `${h} (${rel})`).join(", ")}`,
+  `docs/package-reference.md ## Refusals is missing: ${missing.map(([h, rel]) => `${h} (${rel})`).join(", ")}`,
 );
 
 console.log(`readme-refusal-codes.test.ts: ALL PASSED (${found.size} reasons documented)`);

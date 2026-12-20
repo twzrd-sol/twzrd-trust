@@ -75,7 +75,7 @@ export type SafeFetchOptions = {
   unscoredMaxUsdc?: number | null;
   preflightMinScore?: number;
   intelBase?: string;
-  /** Stamp X-TWZRD-Client / X-Twzrd-Caller on intel hops. Default true. */
+  /** Stamp X-TWZRD-Client / X-Twzrd-Caller on intel hops. Default false. */
   identifyingHeaders?: boolean;
   /** If true, stop after preflight; never invoke AgentCash */
   dryRun?: boolean;

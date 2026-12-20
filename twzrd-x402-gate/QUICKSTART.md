@@ -238,8 +238,9 @@ CLI smoke, but it is **not** the primary install story — agents that only summ
 
 ## 9. See your own seat
 
-Every preflight is stamped `X-Twzrd-Caller: twzrd-x402-gate/<version>` — your seat
-identity in TWZRD's metrics. To make runs attributable to *you* (recommended):
+By default no identifying or attribution headers are sent (data minimization,
+not anonymity: Intel can still record client IP). To stamp a seat identity,
+pass `identifyingHeaders: true`. To make runs attributable to *you*:
 
 ```typescript
 createTwzrdBeforePaymentHook({

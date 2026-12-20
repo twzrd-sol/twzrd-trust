@@ -52,19 +52,8 @@ async function run() {
       String(PREFLIGHT_ID),
       "paid call must echo preflight_id as x-twzrd-preflight-id (verify->act attribution)",
     );
-    // caller_id gap fix: this call previously sent no identity headers at all,
-    // so every autoReceipt challenge event landed in x402_challenge_events with
-    // caller_id=NULL (the measured 0/264 gap).
-    assert.equal(
-      paidHeaders?.get("x-twzrd-client"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "paid call must stamp X-TWZRD-Client (previously unstamped)",
-    );
-    assert.equal(
-      paidHeaders?.get("x-twzrd-caller"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "paid call must stamp X-Twzrd-Caller (previously unstamped)",
-    );
+    assert.equal(paidHeaders?.get("x-twzrd-client"), null, "paid call sends no Client unless identifyingHeaders");
+    assert.equal(paidHeaders?.get("x-twzrd-caller"), null, "paid call sends no Caller unless identifyingHeaders or attribution");
     assert.equal(result.approved, true, "the seller the receipt is bought for is approved");
     assert.equal(result.receiptFeeCaptured, true, "receipt fee captured");
   }
@@ -100,8 +89,8 @@ async function run() {
     );
     assert.equal(
       paidHeaders?.get("x-twzrd-client"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "X-TWZRD-Client stays the package tag regardless of attribution",
+      null,
+      "attribution does not restore X-TWZRD-Client",
     );
     // Integration/Run-Id stay preflight-only; the paid receipt fetch does not carry them.
     assert.equal(paidHeaders?.get("x-twzrd-integration"), null, "paid call does not carry X-TWZRD-Integration");

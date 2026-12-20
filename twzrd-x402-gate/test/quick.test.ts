@@ -45,17 +45,8 @@ async function run() {
     assert.equal(r.lastSeen, "2026-06-26T00:00:00Z");
     assert.equal(r.paid, true);
     assert.equal(r.chargedUsdc, 0.001);
-    // caller_id gap fix: this call previously sent {accept} only.
-    assert.equal(
-      x402.calls[0].headers.get("x-twzrd-client"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "quick-tier call must stamp X-TWZRD-Client (previously unstamped)",
-    );
-    assert.equal(
-      x402.calls[0].headers.get("x-twzrd-caller"),
-      `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "quick-tier call must stamp X-Twzrd-Caller (previously unstamped)",
-    );
+    assert.equal(x402.calls[0].headers.get("x-twzrd-client"), null, "quick-tier sends no Client by default");
+    assert.equal(x402.calls[0].headers.get("x-twzrd-caller"), null, "quick-tier sends no Caller by default");
   }
 
   // 1b. attribution configured -> narrows X-Twzrd-Caller, same as preflight/trust.

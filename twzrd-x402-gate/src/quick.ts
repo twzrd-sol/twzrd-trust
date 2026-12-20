@@ -92,7 +92,7 @@ export async function quickCheck(
       {
         method: "GET",
         headers: intelReceiptHeaders({
-          identifyingHeaders: opts.identifyingHeaders !== false,
+          identifyingHeaders: opts.identifyingHeaders === true,
           attribution: opts.attribution,
         }),
         signal: ctrl.signal,

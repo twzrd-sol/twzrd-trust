@@ -1,6 +1,6 @@
 # Compatibility notes — twzrd-x402-gate (current release first; the 0.9.3 → 0.9.4 default change follows)
 
-0.32.0 is the released identity of this package. It is a minor release with allow-to-refuse changes: `routerProfile` and `identifyingHeaders: false` omit `X-TWZRD-Client` / `X-Twzrd-Caller` on preflight (attribution stays opt-in); merchant-card HTTP 401/403 is `twzrd_card_lookup_failed` and is never treated as an unseen allow (`failOpen` does not open it); a card HTTP 404 with no cap, an unknown price, or a price over the preflight cap refuses on seats that opt out of `refuseWashUnknown` (`twzrd_card_unseen_*`). Package defaults still stamp identifying headers and still refuse a 404 as `twzrd_wash_unknown`. `^0.31.0` ranges never install it; pin 0.32.0. See `CHANGELOG.md`.
+0.32.0 is the released identity of this package. It is a minor release with allow-to-refuse changes: identifying and attribution headers (`X-TWZRD-Client`, `X-Twzrd-Caller`, `X-TWZRD-Integration`, `X-TWZRD-Run-Id`) are off by default on every seat (opt in with `identifyingHeaders: true` and/or `attribution`; `routerProfile` pins identifying headers off); merchant-card HTTP 401/403 is `twzrd_card_lookup_failed` and is never treated as an unseen allow (`failOpen` does not open it); a card HTTP 404 with no cap, an unknown price, or a price over the preflight cap refuses on seats that opt out of `refuseWashUnknown` (`twzrd_card_unseen_*`). Package defaults still refuse a 404 as `twzrd_wash_unknown`. This is data minimization, not anonymity. `^0.31.0` ranges never install it; pin 0.32.0. See `CHANGELOG.md`.
 
 0.31.0 was a minor release with two allow-to-refuse changes, both security fixes: `OutcomeLedger.begin` refuses a second unresolved attempt for one operation (`unresolved_operation`), and `createDemandDeskWallet` with `replayGuard` signs only an intent whose ledger record is `approved` (`DemandDeskNotApprovedError`, `vault_spend_not_approved`). Without `replayGuard`, and for the x402 binding, nothing changes. `^0.30.0` ranges never install it; pin 0.31.0. See `CHANGELOG.md`.
 
@@ -109,12 +109,14 @@ Two points integrators have hit explicitly:
    full coverage. If unknown-but-small payments should pass, set
    `washMaxUsdc` (option or `TWZRD_WASH_MAX_USDC`).
 
-Identifying client/caller tags are on by default on the free preflight and on
-paid `/trust` and `/quick` fetches: `X-TWZRD-Client` and `X-Twzrd-Caller:
-twzrd-x402-gate/<version>`. `identifyingHeaders: false` (pinned by
-`routerProfile`) omits them. `attribution: { integration, runId }` adds
+Identifying and attribution headers are off by default on the free preflight
+and on paid `/trust` and `/quick` fetches. `identifyingHeaders: true` (or
+`TWZRD_IDENTIFYING_HEADERS=true|1|yes|on`) stamps `X-TWZRD-Client` and
+`X-Twzrd-Caller: twzrd-x402-gate/<version>`. `routerProfile` pins
+`identifyingHeaders: false`. `attribution: { integration, runId }` adds
 `X-TWZRD-Integration` / `X-TWZRD-Run-Id` on preflight and narrows Caller.
-The merchant card GET carries no TWZRD header.
+The merchant card GET carries no TWZRD header. This is data minimization, not
+anonymity: Intel can still record client IP and request metadata.
 
 ## Registry state
 

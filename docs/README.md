@@ -17,7 +17,9 @@ where the current state lives.
 | [README.md](../README.md) | canonical | What TWZRD is, what is live, how to start, verified versions, the generated ecosystem block |
 | [QUICKSTART.md](../QUICKSTART.md) | canonical | Guard a paying fetch in a few commands; lower-level APIs behind a fold |
 | [twzrd-x402-gate/QUICKSTART.md](../twzrd-x402-gate/QUICKSTART.md) | canonical | The runnable buyer-wrapper quickstart (offline blocked payment, real x402 client) |
-| [twzrd-x402-gate/README.md](../twzrd-x402-gate/README.md) | canonical | Package reference: entry points, defaults by entry point, networks, refusal codes, config. Several sections are asserted by tests |
+| [twzrd-x402-gate/README.md](../twzrd-x402-gate/README.md) | canonical | npm landing page (install, one quickstart, defaults, exact Intel data). Packed; kept under 64 KB |
+| [twzrd-x402-gate/docs/package-reference.md](../twzrd-x402-gate/docs/package-reference.md) | canonical | Full package reference: entry points, networks, refusal codes, config. Several sections are asserted by tests. Not packed |
+| [twzrd-x402-gate/docs/history.md](../twzrd-x402-gate/docs/history.md) | historical | Dated wash-refuse and foreign-wallet proofs (July 2026). Not packed |
 | [twzrd-x402-gate/CHANGELOG.md](../twzrd-x402-gate/CHANGELOG.md) | canonical | Release history and the versioning policy (a change to allow/refuse ships in a minor) |
 | [twzrd-x402-gate/COMPATIBILITY.md](../twzrd-x402-gate/COMPATIBILITY.md) | canonical | Registry state, dist-tags, and the behavioural changes between releases, newest first |
 | [AGENTS.md](../AGENTS.md) | canonical | What is source and what is a published-artifact mirror; the one supported install; the fork relationship with the upstream monorepo |

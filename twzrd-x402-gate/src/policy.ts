@@ -283,9 +283,9 @@ export async function twzrdPreflight(
 ): Promise<TwzrdReadinessCard> {
   preferHybridTlsGroups();
   const cfg = config ?? resolveConfig();
-  // Identifying client/caller tags are on by default (fork-1 seat metric).
-  // routerProfile and identifyingHeaders: false omit them. Attribution is
-  // opt-in on top. The generic resource/merchant fetch never gets these
+  // Identifying client/caller tags are off by default. identifyingHeaders:
+  // true (or TWZRD_IDENTIFYING_HEADERS) stamps them; attribution is a
+  // separate opt-in. The generic resource/merchant fetch never gets these
   // headers — only TWZRD's own intel.twzrd.xyz endpoints are stamped.
   const headers = intelPreflightHeaders(cfg);
   // Bounded: a hung intel is an outage, decided by failOpen like any other

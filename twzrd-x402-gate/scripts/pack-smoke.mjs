@@ -53,6 +53,15 @@ try {
     throw new Error(`pack-smoke: CHANGELOG still says ${pkg.version} is unreleased`);
   }
 
+  // npm truncates README at 64 KiB. The landing page must stay well under that.
+  const readmeBytes = Buffer.byteLength(readFileSync(join(root, "README.md")));
+  if (readmeBytes >= 20 * 1024) {
+    throw new Error(`pack-smoke: README.md is ${readmeBytes} bytes; keep the npm landing page under 20 KiB (npm truncates at 64 KiB)`);
+  }
+  if (listing.split("\n").some((l) => /\/docs\//.test(l.trimEnd()))) {
+    throw new Error("pack-smoke: tarball must not include docs/ (package reference stays in the repo)");
+  }
+
   const consumer = join(temp, "consumer");
   run("mkdir", ["-p", consumer], temp);
   writeFileSync(join(consumer, "package.json"), JSON.stringify({ private: true, type: "module" }));
@@ -86,17 +95,27 @@ for (const sub of declared) {
 // Bypass API must not ship on the public surface (#2382).
 assert.equal(gate.unsafeAssertIntentApprovedWithoutSignature, undefined);
 assert.equal(pkg.exports["./unsafe"], undefined);
-let seen = null;
+let seenDefault = "unset";
+let seenOptIn = "unset";
+const stub = (slot) => async (_url, init) => {
+  slot.v = new Headers(init?.headers).get("X-TWZRD-Client");
+  return new Response(JSON.stringify({ readiness_card: { decision: "allow", trust_score: 90 } }), {
+    status: 200, headers: { "content-type": "application/json" },
+  });
+};
+const def = { v: null };
 await gate.twzrdPreflight({ resource_name: "pack-smoke", seller_wallet: "SELLER" }, gate.resolveConfig({
-  attribution: { integration: "pack-smoke", runId: "1" },
-  fetch: async (_url, init) => {
-    seen = new Headers(init?.headers).get("X-TWZRD-Client");
-    return new Response(JSON.stringify({ readiness_card: { decision: "allow", trust_score: 90 } }), {
-      status: 200, headers: { "content-type": "application/json" },
-    });
-  },
+  fetch: stub(def),
 }));
-assert.equal(seen, "twzrd-x402-gate/" + pkg.version);
+seenDefault = def.v;
+assert.equal(seenDefault, null, "default preflight sends no X-TWZRD-Client");
+const opt = { v: null };
+await gate.twzrdPreflight({ resource_name: "pack-smoke", seller_wallet: "SELLER" }, gate.resolveConfig({
+  identifyingHeaders: true,
+  fetch: stub(opt),
+}));
+seenOptIn = opt.v;
+assert.equal(seenOptIn, "twzrd-x402-gate/" + pkg.version);
 console.log("pack-smoke consumer: OK v" + pkg.version);
 `);
   const smoke = run("node", ["smoke.mjs"], consumer);
