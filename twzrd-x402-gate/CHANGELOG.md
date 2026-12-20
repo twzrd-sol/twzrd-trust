@@ -13,7 +13,7 @@ the full-URL card allowed then pays only within that cap and can refuse, and a r
 whose full-URL card blocked can read as that same warn and pay within the cap. Declare
 every route you pay in `routeTemplates`, or set `routerPrivacy: "off"` to keep sending
 the full URL. Seats that do not use `routerProfile` send what they sent in 0.32.0 until
-`routerPrivacy` is set.
+`routerPrivacy` is set, except for the envelope fix under "Fixed" below.
 
 - **`routerPrivacy` mode (new; `routerProfile` pins `"template"`).** `"template"`
   sends the origin plus the seller-declared route template that matches the resource
@@ -48,23 +48,43 @@ the full URL. Seats that do not use `routerProfile` send what they sent in 0.32.
   MPP provider, `createTwzrdGate`, `withTwzrdGuard` and `createBuyerFetch` throw when they
   are built; `evaluate_x402_resource` and `safeFetch` resolve their config per call and
   throw on the call.
-- **Every seat sends the same subject.** `routerPrivacy` and `routeTemplates` reach the
-  preflight on the x402, x402-solana and PayKit hooks, the MCP hook (the v2 envelope's
-  `resource` as well as the flat `context.resource`), the MPP handler (pass them in
-  `intelligenceOptions`), `evaluate_x402_resource`, `createTwzrdGate`,
-  `wrapFetchWithTwzrdGate`, `withTwzrdGuard` (including its alternate-offer check),
-  `safeFetch` and `createBuyerFetch`; the last two take both as new options. A replay
+- **The seats that read the gate config send the same subject.** `routerPrivacy` and
+  `routeTemplates` reach the preflight on the x402, x402-solana and PayKit hooks
+  (`installTwzrdX402ClientHook` included), the MCP hook (the v2 envelope's `resource` as
+  well as the flat `context.resource`), `createTwzrdCloudflareX402Approval`, the MPP
+  handler (pass them in `intelligenceOptions`), `evaluate_x402_resource`,
+  `createTwzrdGate`, `wrapFetchWithTwzrdGate`, `withTwzrdGuard` (including its
+  alternate-offer check), `safeFetch` and `createBuyerFetch`. `safeFetch`,
+  `createBuyerFetch` and `createTwzrdPayingFetch` take both as new options. A replay
   matrix runs these seats over `/read`, `/write`, an ID path, an undeclared route,
   `//write` and `/write/`, below, at and above the unknown-subject cap, in every mode,
-  and requires the same outbound subject and the same approve or refuse from each.
+  and requires the same outbound subject and the same approve or refuse from each, for
+  one resource, one offer and a card without `maximum_recommended_spend_usdc`.
   `createBuyerFetch` keeps its own rule that a never-evaluated subject refuses, so it is
   held to the same subject and to the same decision on every evaluated subject.
+  `twzrd-x402-gate/cloudflare-base`, the Base edge seat, has its own options, takes no
+  `routerPrivacy` and sends the offer's resource as before.
+- **The delivery observation names the same subject.** After a paid call, `safeFetch`
+  and `createTwzrdPayingFetch` post a delivery observation to Intel (on by default;
+  `deliveryCapture: false` or `TWZRD_DELIVERY_CAPTURE=0` turns it off). Where
+  `routerPrivacy` is set, its `resource` is the preflight's subject, and is left out when
+  the URL is not HTTP(S), instead of the concrete URL. Unset or `"off"`, it posts the
+  URL as before.
+- **Fixed: the MCP hook and `createTwzrdCloudflareX402Approval` read the v2 envelope's
+  `resource.url`.** With the URL only on the envelope (`paymentRequired.resource.url`),
+  the MCP hook sent no `resource_url` and the Cloudflare approval sent the whole
+  `resource` object, so both scored an unknown subject. A caller that allows unknown
+  subjects within a cap, as `routerProfile` does, paid a URL whose card says block. They
+  now send the URL, or its router subject, and that call refuses. This holds with or
+  without `routerPrivacy`.
 New options: `routerPrivacy` and `routeTemplates` (gate config, `createBuyerFetch`, `safeFetch`).
 
 Migration: list each route you pay in `routeTemplates`, or pass
 `routerPrivacy: "off"` to keep the full URL. A `routerProfile` host that relied on
 `TWZRD_ATTRIBUTION_*` in the environment must pass `attribution` in code. A malformed
-`routeTemplates` declaration now throws at construction.
+`routeTemplates` declaration now throws at construction. A call through the MCP hook or
+the Cloudflare approval whose URL is only on the v2 envelope is now scored on that URL,
+so it can refuse where it was allowed as an unknown subject.
 
 ## 0.32.0 (2026-12-20)
 

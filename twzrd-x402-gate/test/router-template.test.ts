@@ -413,9 +413,7 @@ test("every seat that lists config fields one by one forwards the router-privacy
   // The shape that dropped routeTemplates on the evaluator and the wrapper: a
   // resolveConfig({ ... }) literal that names identifyingHeaders but not the
   // router options. A file may opt out only for a reason written here.
-  const EXEMPT: Record<string, string> = {
-    "paying-fetch.ts": "delivery observation after payment; it sends no preflight",
-  };
+  const EXEMPT: Record<string, string> = {};
   const missing: string[] = [];
   const dir = new URL("../src/", import.meta.url);
   for (const name of readdirSync(dir)) {
@@ -427,4 +425,16 @@ test("every seat that lists config fields one by one forwards the router-privacy
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test("among several matching declarations, more literal segments win, then more literal characters, in any order", () => {
+  const a = `${ORIGIN}/ab/:x`;
+  const b = `${ORIGIN}/:y/c`;
+  // One literal segment each: "ab" outweighs "c" on characters, not on the order they were declared.
+  assert.equal(matchRouteTemplate(`${ORIGIN}/ab/c`, [a, b]), a);
+  assert.equal(matchRouteTemplate(`${ORIGIN}/ab/c`, [b, a]), a);
+  // More literal segments outweigh more characters.
+  const long = `${ORIGIN}/:x/:y/zz`;
+  const two = `${ORIGIN}/a/b/:z`;
+  assert.equal(matchRouteTemplate(`${ORIGIN}/a/b/zz`, [long, two]), two);
 });

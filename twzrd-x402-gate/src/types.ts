@@ -251,7 +251,8 @@ export type TwzrdGateConfig = {
    * default) sends origin + the seller-declared route template matching
    * the resource URL, falling back to the origin alone when no template
    * matches. "origin" sends only the origin. "off" sends the full URL.
-   * Boolean true reads as "origin"; false reads as "off". The "template" and "origin" modes also ignore ambient
+   * Boolean true reads as "origin"; false reads as "off". The delivery observation
+   * posted after a paid call names the same subject. The "template" and "origin" modes also ignore ambient
    * attribution env vars.
    */
   routerPrivacy?: boolean | RouterPrivacyMode;

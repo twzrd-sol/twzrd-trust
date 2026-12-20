@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { distinctOffers, MAX_DISTINCT_OFFERS, TOO_MANY_PAYMENT_OPTIONS } from "./all-offers.js";
 import { wrapFetchEchoTwzrdAttempt, wrapX402ClientEchoAttempt } from "./attempt-echo.js";
 import { twzrdSentinelRefusal } from "./binding-plane.js";
-import { resolveConfig } from "./config.js";
+import { assertRouterPrivacyOptions, resolveConfig } from "./config.js";
 import { captureDeliveryObservation } from "./delivery-capture.js";
 import {
   maxValidityWindowRefusal,
@@ -14,6 +14,7 @@ import {
 } from "./payto.js";
 import { wrapFetchRememberInvoice } from "./resource-bind.js";
 import { preferHybridTlsGroups } from "./tls-groups.js";
+import type { RouterPrivacyMode } from "./types.js";
 import {
   evaluateWashOnlyBeforePayment,
   mapWashRequirements,
@@ -90,6 +91,16 @@ export type CreateTwzrdPayingFetchInput = WashDefaultOptions & {
   /** Default true. Kill switch: false or TWZRD_DELIVERY_CAPTURE=0. */
   deliveryCapture?: boolean;
   /**
+   * What the delivery observation names as the resource (0.33.0). Unset or
+   * "off" posts the concrete URL, as before. "template" and "origin" post the
+   * same subject the preflight sends, never the path or query. This client
+   * sends no preflight of its own; the option exists so the two channels cannot
+   * disagree. Validated at construction.
+   */
+  routerPrivacy?: boolean | RouterPrivacyMode;
+  /** Seller-declared route templates for `routerPrivacy: "template"`. See TwzrdGateConfig. */
+  routeTemplates?: Record<string, string[]>;
+  /**
    * Longest a signed payment authorization may stay settleable, in seconds
    * (default 300, 0.30.0). An offer of any scheme on any network that is
    * not Solana asking for more, or with a missing, zero, negative, NaN,
@@ -134,6 +145,8 @@ async function maybeCapturePaid(
     fetch: opts.fetch,
     identifyingHeaders: opts.identifyingHeaders,
     attribution: opts.attribution,
+    routerPrivacy: opts.routerPrivacy,
+    routeTemplates: opts.routeTemplates,
   });
   await captureDeliveryObservation(
     {
@@ -187,6 +200,7 @@ export function createTwzrdPayingFetch(opts: CreateTwzrdPayingFetchInput): typeo
   const fallback = fallbackConfig(opts);
   // The same resolver resolveConfig uses, so a bad value throws here, not mid-payment.
   const maxValidity = resolveMaxValidityWindowSeconds(opts.maxValidityWindowSeconds);
+  assertRouterPrivacyOptions(opts);
   const inner = opts.rawFetch ?? globalThis.fetch.bind(globalThis);
   const raw = wrapFetchRememberInvoice(wrapFetchEchoTwzrdAttempt(inner));
   const peek = opts.peekFetch ?? inner;

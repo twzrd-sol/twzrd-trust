@@ -375,6 +375,22 @@ function routerPreflightBody(
   return { ...input, resource_url: origin, resource_name: origin ?? "unknown_x402_resource" };
 }
 
+/**
+ * The subject the router modes send for a concrete resource URL: the matching
+ * declared template, else the origin, else nothing (a URL that is not HTTP(S)
+ * never falls back to the raw label). "off" returns the URL unchanged. Every
+ * channel that carries the resource to Intel (the preflight, the delivery
+ * observation) takes its subject from here, so they cannot disagree.
+ */
+export function routerSubject(
+  resourceUrl: string | undefined,
+  mode: RouterPrivacyMode,
+  routeTemplates?: Record<string, string[]>,
+): string | undefined {
+  if (mode === "off") return resourceUrl;
+  return routerPreflightBody({ resource_url: resourceUrl } as TwzrdPreflightInput, mode, routeTemplates).resource_url;
+}
+
 export async function twzrdPreflight(
   input: TwzrdPreflightInput,
   config?: ResolvedTwzrdGateConfig,

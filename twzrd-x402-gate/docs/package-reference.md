@@ -1437,11 +1437,11 @@ const result = await evaluate_x402_resource(url, requirements, {
 
 ## Router preflight subjects and catalog template rows
 
-Under `routerProfile` (and anywhere `routerPrivacy` is set), the gate does
-not send the concrete resource URL to Intel. What it sends is decided by the
-mode:
+Under `routerProfile` (and anywhere `routerPrivacy` is set), the preflight and
+the delivery observation that follows a paid call do not carry the concrete
+resource URL. What they send is decided by the mode:
 
-| `routerPrivacy` | Subject sent as `resource_url` / `resource_name` |
+| `routerPrivacy` | Subject sent as `resource_url` / `resource_name`, and as the delivery observation's `resource` |
 |---|---|
 | `"template"` (routerProfile default) | Origin + the seller-declared route template matching the URL; the origin alone when no template matches |
 | `"origin"` | The origin alone |
@@ -1452,6 +1452,11 @@ A **route template** is a URL on the seller's origin whose path segments are
 literals or whole-segment placeholders (`:id`, `{id}`, `[id]`): no query
 string, no concrete IDs. `https://seller.example/users/:id/read` is the
 template for `https://seller.example/users/12345/read`.
+
+**Where to set them.** `routerPrivacy` and `routeTemplates` are gate config. `safeFetch`,
+`createBuyerFetch` and `createTwzrdPayingFetch` take them as options, and the MPP handler
+takes them in `intelligenceOptions`. `twzrd-x402-gate/cloudflare-base`, the Base edge seat,
+has its own options, takes neither and sends the offer's resource as before.
 
 **Catalog template rows.** On the Intel side, a template is a catalog key
 like any other: a service-catalog row whose `resource_url` is a template is

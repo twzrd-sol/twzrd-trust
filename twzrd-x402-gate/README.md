@@ -163,7 +163,8 @@ path-class catalog evidence survives without disclosing concrete IDs or query
 strings. A route with no declared template is sent as the origin alone, which
 scores as an unknown subject: a warn with no score and a small cap. Declare every
 route you pay in `routeTemplates` (an invalid declaration throws at construction),
-or set `routerPrivacy: "off"` to send the full URL.
+or set `routerPrivacy: "off"` to send the full URL. The delivery observation posted after a
+paid call names the same subject.
 
 ## More docs
 

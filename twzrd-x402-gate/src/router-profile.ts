@@ -26,7 +26,10 @@ import type { TwzrdGateConfig } from "./types.js";
  *   does: `true` pays through it, `false` refuses it. HTTP 401/403 on the
  *   merchant card is an auth/lookup failure and always refuses; failOpen
  *   does not apply. HTTP 404 is unseen: pay only within a known cap.
- * - Preflight sends seller, price, chain, intent and at most the HTTP(S) origin.
+ * - Preflight sends seller, price, chain, intent and the resource subject: the
+ *   seller-declared route template that matches the URL, else the HTTP(S) origin
+ *   (`routerPrivacy: "template"`, the profile default). The delivery observation
+ *   after a paid call names the same subject.
  *   Ambient attribution variables are ignored. Supply an explicit attribution
  *   pair in code to opt in. The profile pins `identifyingHeaders` false, so
  *   ambient identifying-header settings cannot enable the constant tags.

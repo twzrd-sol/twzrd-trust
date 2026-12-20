@@ -22,6 +22,7 @@ import { installTwzrdAutoGate } from "../src/auto-gate.js";
 import { resolveConfig } from "../src/config.js";
 import { evaluate_x402_resource } from "../src/evaluate.js";
 import { createLocalDecisionSigner } from "../src/decision-token.js";
+import { createTwzrdCloudflareX402Approval } from "../src/cloudflare-x402.js";
 import { createTwzrdGate } from "../src/gate.js";
 import { createTwzrdIntelligenceProvider } from "../src/intelligence.js";
 import { twzrdOnPaymentRequested } from "../src/mcp-hook.js";
@@ -208,6 +209,15 @@ const SEATS: Record<string, Seat> = {
     } as never);
     return r.phase !== "blocked";
   },
+  "installTwzrdX402ClientHook (runtime)": async (cfg, url, price) => {
+    let handler: ((context: unknown) => Promise<{ abort?: boolean } | void>) | undefined;
+    installTwzrdX402ClientHook({ onBeforePaymentCreation: (h: never) => { handler = h; } } as never, cfg);
+    return !(await handler!({ paymentRequired: { resource: { url } }, selectedRequirements: offer(PAYTO, price) }))?.abort;
+  },
+  "createTwzrdCloudflareX402Approval (v2 envelope)": async (cfg, url, price) =>
+    createTwzrdCloudflareX402Approval(cfg)({ x402Version: 2, resource: { url }, accepts: [offer(PAYTO, price)] } as never),
+  "createTwzrdCloudflareX402Approval (legacy envelope, resource string)": async (cfg, url, price) =>
+    createTwzrdCloudflareX402Approval(cfg)({ x402Version: 1, resource: url, accepts: [offer(PAYTO, price)] } as never),
   "evaluate_x402_resource": async (cfg, url, price) =>
     (await evaluate_x402_resource(url, offer(PAYTO, price, url) as never, cfg)).approved,
   "withTwzrdGuard, cell on the first offer": (cfg, url, price) =>
