@@ -64,16 +64,19 @@ Caps and recipients are checked against the selected requirement at
 (`eip155:8453`); other networks refuse on this seat (`unsupportedNetworkMode: "strict"`).
 No paid score or receipt is bought by this wrapper.
 
-Already on an official `x402Client`, PayKit, PayAI `beforePayment`, MPP, or
-`@x402/mcp`? Use `installTwzrdAutoGate` — see [Which entry point?](#which-entry-point).
+Already on an official `x402Client`, PayKit, PayAI `beforePayment`, or MPP? Use
+`installTwzrdAutoGate` — see [Which entry point?](#which-entry-point). On the
+`@x402/mcp` client, wire `twzrdOnPaymentRequested` instead; `installTwzrdAutoGate`
+has no MCP adapter.
 Signing with your own code, without this package: the tested paste-in is in
 the [package reference](./docs/package-reference.md#refuse-before-you-sign-without-this-package).
 
 ## Which entry point?
 
 New integrations start with `createBuyerFetch` (above). Seats already on an
-official `x402Client`, PayKit, PayAI `beforePayment`, MPP, or `@x402/mcp`,
-routers gating their users' payments ([`routerProfile`](#router-profile)),
+official `x402Client`, PayKit, PayAI `beforePayment`, or MPP use
+`installTwzrdAutoGate`; the `@x402/mcp` client uses `twzrdOnPaymentRequested`;
+routers gating their users' payments use [`routerProfile`](#router-profile);
 and the older wrappers each wire differently — the full matrix, seat-specific
 wiring, spend-ledger scope, Path A paid hops, and quote binding live in the
 [package reference](./docs/package-reference.md#which-entry-point).
