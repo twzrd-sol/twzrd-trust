@@ -41,6 +41,7 @@ export type ResolvedTwzrdGateConfig = {
    * routerProfile pins false so a host env cannot turn the tags back on.
    */
   identifyingHeaders: boolean;
+  routerPrivacy?: boolean;
   /** Opt-in preflight run attribution (see TwzrdGateConfig.attribution). */
   attribution?: { integration: string; runId: string };
   stateDir?: string;
@@ -235,9 +236,9 @@ export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateCon
   // X-Twzrd-Caller. X-TWZRD-Client is stamped only when identifyingHeaders is on.
   let attribution: { integration: string; runId: string } | undefined;
   const attrIntegration =
-    overrides?.attribution?.integration ?? process.env.TWZRD_ATTRIBUTION_INTEGRATION;
+    overrides?.attribution?.integration ?? (overrides?.routerPrivacy ? undefined : process.env.TWZRD_ATTRIBUTION_INTEGRATION);
   const attrRunId =
-    overrides?.attribution?.runId ?? process.env.TWZRD_ATTRIBUTION_RUN_ID;
+    overrides?.attribution?.runId ?? (overrides?.routerPrivacy ? undefined : process.env.TWZRD_ATTRIBUTION_RUN_ID);
   if (attrIntegration && attrRunId) {
     attribution = { integration: attrIntegration, runId: attrRunId };
   }
@@ -274,6 +275,7 @@ export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateCon
     fetch: fetchFn,
     onWarnUpsell: overrides?.onWarnUpsell,
     identifyingHeaders,
+    ...(overrides?.routerPrivacy ? { routerPrivacy: true } : {}),
     attribution,
     ...(stateDir !== undefined ? { stateDir } : {}),
     ...(killFilePath !== undefined ? { killFilePath } : {}),
