@@ -9,8 +9,8 @@
  * failOpen:false — the documented default, "block and log loudly on preflight
  * outage" — could not be enforced on the engine that 0.9.4 made the default.
  *
- * BlockRunAI/ClawRouter removed the integration over exactly this
- * (v0.12.278 notes, 2026-09-07): "The package converts a fast lookup failure —
+ * A downstream payment-proxy integration was removed over exactly this
+ * (2026-09-07): "The package converts a fast lookup failure —
  * 503, 404, fetch failed, invalid JSON, its own 3s timeout — into allow
  * internally, and ignores the failOpen we pass."
  *
@@ -33,7 +33,7 @@ import { wrapFetchWithTwzrdGate } from "../src/wrap-fetch.js";
 const PAYTO = "7G73PLhKvAPBGTzG5ESAE4coE7QrVeTTKfhTxQZbyGgC";
 
 /** Card lookups fail the given way; preflight always answers allow. */
-function cardFailingFetch(mode: "http503" | "http429" | "http404" | "badjson" | "throw"): typeof fetch {
+function cardFailingFetch(mode: "http503" | "http429" | "http401" | "http403" | "http404" | "badjson" | "throw"): typeof fetch {
   return (async (input: string | URL | Request) => {
     const url = String(input);
     if (url.includes("/v1/intel/preflight")) {
@@ -48,6 +48,8 @@ function cardFailingFetch(mode: "http503" | "http429" | "http404" | "badjson" | 
       if (mode === "throw") throw new Error("ECONNREFUSED");
       if (mode === "http503") return new Response("upstream down", { status: 503 });
       if (mode === "http429") return new Response("slow down", { status: 429 });
+      if (mode === "http401") return new Response("unauthorized", { status: 401 });
+      if (mode === "http403") return new Response("forbidden", { status: 403 });
       if (mode === "http404") return new Response("nope", { status: 404 });
       // valid HTTP 200 whose body is not a JSON object
       return new Response("<html>captive portal</html>", {
@@ -226,13 +228,13 @@ async function run() {
   }
   console.log("ok  fetchMerchantCardResult separates outage from no-signal");
 
-  // --- 5. a 4xx is NOT an outage: the service answered and has nothing. It is
-  //        never reported as card_unreachable and failOpen does not decide it.
-  //        Live intel returns 200 + wash_flagged:null for an unscored wallet and
-  //        400 for a malformed address. "Nothing" is an unknown wash answer: from
-  //        0.13.0 it refuses by default as twzrd_wash_unknown, never as an outage.
-  //        Opted out of refuseWashUnknown (the 0.12.x default) it proceeds, which
-  //        keeps unscored recipients payable for hosts that choose that. ---
+  // --- 5. HTTP 404 is NOT an outage: the service answered and has nothing.
+  //        It is never reported as card_unreachable and failOpen does not
+  //        decide it. Live intel returns 200 + wash_flagged:null for an
+  //        unscored wallet and 400 for a malformed address. A 404 is unseen:
+  //        from 0.13.0 it refuses by default as twzrd_wash_unknown. Opted out
+  //        of refuseWashUnknown, an uncapped or over-cap amount still refuses
+  //        (0.32.0). HTTP 401/403 is an auth/lookup failure, never unseen. ---
   for (const status of ["http404" as const]) {
     const r = await twzrdApprovePayment(
       { payTo: PAYTO, chain: "solana", priceUsdc: 0.05 },
@@ -243,7 +245,8 @@ async function run() {
         fetch: cardFailingFetch(status),
       }),
     );
-    assert.equal(r.approved, true, `${status}: opted out, a 4xx must not be treated as an outage`);
+    assert.equal(r.approved, false, `${status}: opted out, an uncapped 404 still refuses`);
+    assert.equal(r.reason, "twzrd_card_unseen_no_cap", `${status}: uncapped unseen, not an outage`);
     assert.ok(
       !/unreachable/.test(r.reason),
       `${status}: must not report an outage (got ${r.reason})`,
@@ -262,12 +265,30 @@ async function run() {
     assert.equal(optIn.reason, "twzrd_wash_unknown", `${status}: reason`);
     assert.ok(!/unreachable/.test(optIn.reason), `${status}: never an outage`);
   }
-  console.log("ok  a 4xx answer is wash unknown by default, never an outage; opted out, unscored recipients proceed");
+  console.log("ok  a 404 answer is wash unknown by default; opted out, uncapped still refuses (never an outage)");
+
+  for (const status of ["http401", "http403"] as const) {
+    for (const failOpen of [false, true]) {
+      const r = await twzrdApprovePayment(
+        { payTo: PAYTO, chain: "solana", priceUsdc: 0.05 },
+        resolveConfig({
+          refuseWashFlagged: true,
+          refuseWashUnknown: false,
+          failOpen,
+          fetch: cardFailingFetch(status),
+        }),
+      );
+      assert.equal(r.approved, false, `${status} failOpen=${failOpen}: lookup failure refuses`);
+      assert.match(r.reason, /^twzrd_card_lookup_failed \(http_40[13]\)$/, `${status}: reason (got ${r.reason})`);
+      assert.ok(!/unseen|wash_unknown|unreachable/.test(r.reason), `${status}: never unseen or outage`);
+    }
+  }
+  console.log("ok  HTTP 401/403 on merchant_card is lookupFailed and always refuses");
 
   // --- 6. the outage refusal only TIGHTENS: it must not relabel a payment that
   //        was already refused for a more specific reason. The caller needs the
   //        real cause (twzrd_decision_block), and a denied payment is denied
-  //        either way. Pinned by clawrouter-contract.test.ts, which asserts the
+  //        either way. Pinned by the in-process payment-proxy contract test, which asserts the
   //        thrown message names the decision -- restated here at the policy
   //        level so the reason is owned by this file's contract too. ---
   {
@@ -398,7 +419,7 @@ async function run() {
   }
   console.log("ok  unscored+observe refuses a card outage by default, allows it only with failOpen, refuses a flagged payTo");
 
-  // --- 8. stock beforePayment seat (the ClawRouter / PayAI path): a card
+  // --- 8. stock beforePayment seat (PayAI and in-process router path): a card
   //        outage under the default failOpen=false must abort BEFORE sign.
   //        Existing x402-solana-before-payment tests all pass failOpen:true,
   //        so they cannot catch this. ---
@@ -430,7 +451,7 @@ async function run() {
   console.log("ok  createTwzrdBeforePaymentHook aborts on card 503 before sign (failOpen=false)");
 
   // --- 9. wrapFetch (the other public 402 seat): same outage must throw
-  //        before the caller can attach payment. clawrouter-contract only
+  //        before the caller can attach payment. The exposed-402 contract test only
   //        covers preflight block/allow and failOpen:true. ---
   {
     const merchant402: typeof fetch = (async () =>

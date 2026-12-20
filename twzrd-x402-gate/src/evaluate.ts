@@ -1,8 +1,8 @@
 import { resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
+import { intelReceiptHeaders } from "./intel-headers.js";
 import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
 import { payToFromRequirements, priceUsdcFromAmountMicro, requirementAsset } from "./payto.js";
 import { quickCheck, type TwzrdTier } from "./quick.js";
-import { CLIENT_VERSION } from "./version.js";
 import {
   resolveRequireReceiptPolicy,
   shouldAttemptPathAReceipt,
@@ -166,6 +166,7 @@ export async function evaluate_x402_resource(
     unsupportedNetworkMode: opts.unsupportedNetworkMode,
     intelTimeoutMs: opts.intelTimeoutMs,
     fetch: opts.fetch,
+    identifyingHeaders: opts.identifyingHeaders,
     attribution: opts.attribution,
     // Without these a configured sentinel location was dropped here and the
     // halt was read from the environment default instead.
@@ -335,14 +336,11 @@ async function evaluateResource(
     const haltedBeforeReceipt = haltedBySentinel();
     if (haltedBeforeReceipt) return haltedBeforeReceipt;
     try {
-      // Seat identity (fork-1 caller_id metric — same pair twzrdPreflight always
-      // stamps). This paid receipt fetch previously sent no identity headers at
-      // all, so every Path A challenge event landed with caller_id=NULL.
-      const clientTag = `twzrd-x402-gate/${CLIENT_VERSION}`;
+      // Same identifying/attribution pair as twzrdPreflight. This paid receipt
+      // fetch previously sent no identity headers at all, so every Path A
+      // challenge event landed with caller_id=NULL.
       const headers: Record<string, string> = {
-        accept: "application/json",
-        "X-TWZRD-Client": clientTag,
-        "X-Twzrd-Caller": config.attribution ? `${config.attribution.integration}@${CLIENT_VERSION}` : clientTag,
+        ...intelReceiptHeaders(config),
       };
       // Echo the verify->act funnel link so this paid call is attributed to its preflight.
       if (typeof approval.preflightId === "number") {

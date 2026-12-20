@@ -35,6 +35,11 @@ export type ResolvedTwzrdGateConfig = {
   unsupportedNetworkMode: "observe" | "strict";
   fetch: typeof fetch;
   onWarnUpsell?: (ctx: TwzrdUpsellContext) => void | Promise<void>;
+  /**
+   * Stamp X-TWZRD-Client / X-Twzrd-Caller on preflight and paid receipt fetches.
+   * Default true. routerProfile pins false.
+   */
+  identifyingHeaders: boolean;
   /** Opt-in preflight run attribution (see TwzrdGateConfig.attribution). */
   attribution?: { integration: string; runId: string };
   stateDir?: string;
@@ -217,10 +222,16 @@ export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateCon
     throw new Error("[twzrd-x402-gate] fetch is not available; pass config.fetch");
   }
 
+  // Identifying client/caller tags. Default on; identifyingHeaders: false or
+  // TWZRD_IDENTIFYING_HEADERS=0 omits them. routerProfile pins false.
+  const identifyingHeaders = defaultOnFlag(
+    overrides?.identifyingHeaders,
+    process.env.TWZRD_IDENTIFYING_HEADERS,
+  );
+
   // Run attribution (integration + runId). When set, also narrows X-Twzrd-Caller.
-  // Seat identity (X-Twzrd-Caller / X-TWZRD-Client) is always stamped on
-  // twzrdPreflight AND the paid trust/quick receipt fetches, even without this
-  // pair — see policy.ts fork-1 seat metric.
+  // Seat identity (X-Twzrd-Caller / X-TWZRD-Client) is stamped when
+  // identifyingHeaders is on — see policy.ts.
   let attribution: { integration: string; runId: string } | undefined;
   const attrIntegration =
     overrides?.attribution?.integration ?? process.env.TWZRD_ATTRIBUTION_INTEGRATION;
@@ -261,6 +272,7 @@ export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateCon
     unsupportedNetworkMode,
     fetch: fetchFn,
     onWarnUpsell: overrides?.onWarnUpsell,
+    identifyingHeaders,
     attribution,
     ...(stateDir !== undefined ? { stateDir } : {}),
     ...(killFilePath !== undefined ? { killFilePath } : {}),

@@ -19,8 +19,8 @@
  * allow/warn/block decision is the free preflight's job; see gate.ts.)
  */
 import { twzrdSentinelRefusal } from "./binding-plane.js";
+import { intelReceiptHeaders } from "./intel-headers.js";
 import type { TwzrdGateConfig } from "./types.js";
-import { CLIENT_VERSION } from "./version.js";
 
 export type TwzrdTier = "Bronze" | "Silver" | "Gold" | "Platinum";
 
@@ -47,7 +47,7 @@ export type QuickCheckOptions = Pick<
   TwzrdGateConfig,
   // stateDir / killFilePath / pauseFilePath: where `.kill` and `.pause` are read
   // from. Defaults follow TWZRD_STATE_DIR and KILLSWITCH_*_FILE.
-  "intelBase" | "fetch" | "attribution" | "stateDir" | "killFilePath" | "pauseFilePath"
+  "intelBase" | "fetch" | "identifyingHeaders" | "attribution" | "stateDir" | "killFilePath" | "pauseFilePath"
 > & {
   /** x402-capable fetch that settles the $0.001 quick charge. Without it: available=false. */
   x402Fetch?: typeof fetch;
@@ -84,19 +84,17 @@ export async function quickCheck(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    // Seat identity (fork-1 caller_id metric — same pair twzrdPreflight always
-    // stamps). This quick-tier call previously sent {accept} only, so every
-    // $0.001 challenge event landed with caller_id=NULL.
-    const clientTag = `twzrd-x402-gate/${CLIENT_VERSION}`;
+    // Same identifying/attribution pair as twzrdPreflight. This quick-tier call
+    // previously sent {accept} only, so every $0.001 challenge event landed
+    // with caller_id=NULL.
     const resp = await x402(
       `${base}/v1/intel/quick/${encodeURIComponent(sellerWallet)}`,
       {
         method: "GET",
-        headers: {
-          accept: "application/json",
-          "X-TWZRD-Client": clientTag,
-          "X-Twzrd-Caller": opts.attribution ? `${opts.attribution.integration}@${CLIENT_VERSION}` : clientTag,
-        },
+        headers: intelReceiptHeaders({
+          identifyingHeaders: opts.identifyingHeaders !== false,
+          attribution: opts.attribution,
+        }),
         signal: ctrl.signal,
       },
     );

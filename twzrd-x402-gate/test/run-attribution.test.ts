@@ -1,6 +1,7 @@
 /**
  * Run-attribution + seat-identity contract:
- * - ALWAYS: X-TWZRD-Client + X-Twzrd-Caller on preflight (fork-1 seat metric).
+ * - DEFAULT: X-TWZRD-Client + X-Twzrd-Caller on preflight (fork-1 seat metric).
+ *   identifyingHeaders: false (routerProfile) omits them.
  * - WHEN attribution configured: also X-TWZRD-Integration / X-TWZRD-Run-Id;
  *   Caller becomes <integration>@<version>.
  * - Never stamp integration headers on resource fetch or merchant_card.
@@ -56,12 +57,12 @@ async function run() {
     assert.equal(
       h.get("x-twzrd-client"),
       `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "seat identity X-TWZRD-Client always stamped",
+      "seat identity X-TWZRD-Client stamped by default",
     );
     assert.equal(
       h.get("x-twzrd-caller"),
       `twzrd-x402-gate/${CLIENT_VERSION}`,
-      "seat identity X-Twzrd-Caller always stamped",
+      "seat identity X-Twzrd-Caller stamped by default",
     );
   }
 

@@ -863,6 +863,7 @@ const APPROVE_CFG = {
   washMaxUsdc: null,
   unscoredMaxUsdc: 0.1,
   unsupportedNetworkMode: "observe" as const,
+  identifyingHeaders: true,
 };
 
 test("B5: a cumulative cap trip writes .pause expiring with the budget window, never .kill", async () => {

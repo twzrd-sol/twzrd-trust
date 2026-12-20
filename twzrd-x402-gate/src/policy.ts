@@ -1,10 +1,10 @@
 import { resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
-import { CLIENT_VERSION } from "./version.js";
 import {
   applyWashFlaggedPolicy,
-  fetchMerchantCard,
   fetchMerchantCardResult,
+  type MerchantCardLookup,
 } from "./merchant-card.js";
+import { intelPreflightHeaders } from "./intel-headers.js";
 import { isUsdcRequirement } from "./payto.js";
 import { isWashCoverageAdequate, washEvidenceFromCard } from "./wash-default.js";
 import {
@@ -283,25 +283,11 @@ export async function twzrdPreflight(
 ): Promise<TwzrdReadinessCard> {
   preferHybridTlsGroups();
   const cfg = config ?? resolveConfig();
-  // Seat identity is ALWAYS stamped on preflight (fork-1 metric: gate installs
-  // that hit intel) — and, since the caller_id gap fix, on the paid /trust and
-  // /quick receipt fetches too (x402-client-hook.ts, evaluate.ts, quick.ts).
-  // The generic resource/merchant fetch never gets these headers — only
-  // TWZRD's own intel.twzrd.xyz endpoints are stamped.
-  // Opt-in attribution (integration+runId) adds correlatable run IDs on top.
-  const clientTag = `twzrd-x402-gate/${CLIENT_VERSION}`;
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-    "X-TWZRD-Client": clientTag,
-    // Maps to preflight_requests.caller_id (intel server). Default seat label.
-    "X-Twzrd-Caller": clientTag,
-  };
-  if (cfg.attribution) {
-    headers["X-TWZRD-Integration"] = cfg.attribution.integration;
-    headers["X-TWZRD-Run-Id"] = cfg.attribution.runId;
-    // Prefer explicit integration as caller when provided (e.g. partner name).
-    headers["X-Twzrd-Caller"] = `${cfg.attribution.integration}@${CLIENT_VERSION}`;
-  }
+  // Identifying client/caller tags are on by default (fork-1 seat metric).
+  // routerProfile and identifyingHeaders: false omit them. Attribution is
+  // opt-in on top. The generic resource/merchant fetch never gets these
+  // headers — only TWZRD's own intel.twzrd.xyz endpoints are stamped.
+  const headers = intelPreflightHeaders(cfg);
   // Bounded: a hung intel is an outage, decided by failOpen like any other
   // (0.11.2). Before this a stalled preflight held the payment indefinitely.
   const data = await withDeadline(cfg.intelTimeoutMs, "[twzrd] preflight", async (signal) => {
@@ -337,15 +323,15 @@ export async function twzrdPreflight(
  * subject to only-ever-tightening (see below). This holds on the unscored
  * observe path too (0.25.1).
  * A REACHABLE card carrying no wash_flagged is a genuine unknown and still fails
- * open — that is the no-invent rule and is unchanged. A 4xx is the service
- * answering, not an outage; see fetchMerchantCardResult.
+ * open — that is the no-invent rule and is unchanged. HTTP 404 (and 400) is the
+ * service answering, not an outage; see fetchMerchantCardResult. HTTP 401/403
+ * is an auth/lookup failure and always refuses.
  *
  * These were previously the same thing. fetchMerchantCard caught its own fetch
  * errors and returned null, so an outage arrived here indistinguishable from
  * "no signal" and always allowed, while the surrounding try/catch that honours
  * failOpen never saw the error. `failOpen: false` therefore documented a
- * guarantee this path could not give (BlockRunAI/ClawRouter v0.12.278 removal
- * notes, 2026-09-07).
+ * guarantee this path could not give (downstream removal notes, 2026-09-07).
  */
 async function tightenWithMerchantCardWash(input: {
   seller: string | undefined;
@@ -365,6 +351,8 @@ async function tightenWithMerchantCardWash(input: {
    * so the default config signed for a seller whose wash check never ran.
    */
   scoredPath: boolean;
+  /** Finite recommended_cap_usdc from the preflight card, when known. */
+  recommendedCapUsdc?: number;
 }): Promise<{
   approved: boolean;
   reason: string;
@@ -379,9 +367,10 @@ async function tightenWithMerchantCardWash(input: {
   let approved = input.approved;
   let reason = input.reason;
   let verdict = input.verdict;
+  let lookup: MerchantCardLookup | undefined;
 
   if (input.cfg.refuseWashFlagged && input.seller) {
-    const lookup = await fetchMerchantCardResult(input.seller, {
+    lookup = await fetchMerchantCardResult(input.seller, {
       intelBase: input.cfg.intelBase,
       fetch: input.cfg.fetch,
       timeoutMs: input.cfg.intelTimeoutMs,
@@ -391,20 +380,33 @@ async function tightenWithMerchantCardWash(input: {
     // payment already refused for a more specific reason (`input.approved`) —
     // the caller needs to see WHY it was blocked, and a denied payment is
     // denied either way.
-    if (!lookup.reachable && !input.cfg.failOpen && input.approved) {
-      // Outage, and the caller did not opt into failOpen. Refuse before the
-      // signer, and say which of the two unknowns this was.
-      console.warn(
-        `[twzrd-x402-gate] payment BLOCKED: merchant_card unreachable (fail-closed) — ${lookup.error}.`,
-      );
-      return {
-        approved: false,
-        reason: `twzrd_card_unreachable_fail_closed (${lookup.error})`,
-        verdict: "block",
-        washFlagged: null,
-      };
-    }
-    if (!lookup.reachable && approved) {
+    if (!lookup.reachable && input.approved) {
+      if (lookup.lookupFailed) {
+        // HTTP 401/403: auth/lookup failure. Never unseen, and failOpen does
+        // not pay through it (failOpen is the intel-down switch).
+        console.warn(
+          `[twzrd-x402-gate] payment BLOCKED: merchant_card lookup failed — ${lookup.error}.`,
+        );
+        return {
+          approved: false,
+          reason: `twzrd_card_lookup_failed (${lookup.error})`,
+          verdict: "block",
+          washFlagged: null,
+        };
+      }
+      if (!input.cfg.failOpen) {
+        // Outage, and the caller did not opt into failOpen. Refuse before the
+        // signer, and say which of the two unknowns this was.
+        console.warn(
+          `[twzrd-x402-gate] payment BLOCKED: merchant_card unreachable (fail-closed) — ${lookup.error}.`,
+        );
+        return {
+          approved: false,
+          reason: `twzrd_card_unreachable_fail_closed (${lookup.error})`,
+          verdict: "block",
+          washFlagged: null,
+        };
+      }
       // failOpen allowed an outage through: say so, so the result and the logs
       // show the wash check did not run (0.11.2; this used to be silent).
       console.warn(
@@ -447,6 +449,35 @@ async function tightenWithMerchantCardWash(input: {
     approved = false;
     reason = "twzrd_wash_unknown";
     verdict = "block";
+  }
+  // HTTP 404 (unseen): not an outage. Defaults already refused as wash_unknown
+  // above. On routerProfile (refuseWashUnknown false) pay only within a known
+  // cap; an over-cap or uncapped amount refuses.
+  if (
+    approved &&
+    input.scoredPath &&
+    lookup?.reachable === true &&
+    lookup.card == null
+  ) {
+    const cap =
+      typeof input.recommendedCapUsdc === "number" && Number.isFinite(input.recommendedCapUsdc)
+        ? input.recommendedCapUsdc
+        : null;
+    const price =
+      typeof input.priceUsdc === "number" && Number.isFinite(input.priceUsdc) ? input.priceUsdc : null;
+    if (price == null) {
+      approved = false;
+      reason = "twzrd_card_unseen_unknown_price";
+      verdict = "block";
+    } else if (cap == null) {
+      approved = false;
+      reason = "twzrd_card_unseen_no_cap";
+      verdict = "block";
+    } else if (price > cap) {
+      approved = false;
+      reason = `twzrd_card_unseen_over_cap_${price}_gt_${cap}`;
+      verdict = "block";
+    }
   }
   return {
     approved,
@@ -618,7 +649,8 @@ export async function twzrdApprovePayment(
     }
     // Observe on an unscored network has no reputation answer, so it pays only
     // up to a per-call ceiling (0.26.0, default 0.10 USDC; null turns it off).
-    // A merchant card that answers 404 is a capped allow, not a refusal.
+    // A merchant card that answers 404 is a capped allow on this path, not a
+    // refusal (the scored path applies its own unseen-cap rule).
     if (undecided.policyAction !== "block" && cfg.unscoredMaxUsdc !== null) {
       if (typeof context.priceUsdc !== "number" || !Number.isFinite(context.priceUsdc)) {
         return observeBlock("twzrd_unscored_price_unknown");
@@ -774,8 +806,10 @@ export async function twzrdApprovePayment(
       verdict: result.verdict,
       priceUsdc: context.priceUsdc,
       cfg,
+      recommendedCapUsdc: result.recommendedCapUsdc,
       // Scored path: a card outage is decided by failOpen, and a card without
-      // full wash coverage is decided by refuseWashUnknown.
+      // full wash coverage is decided by refuseWashUnknown. HTTP 401/403 always
+      // refuses. HTTP 404 is unseen: over-cap and uncapped amounts refuse.
       scoredPath: true,
     });
 

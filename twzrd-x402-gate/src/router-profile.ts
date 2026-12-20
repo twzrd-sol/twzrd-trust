@@ -23,17 +23,21 @@ import type { TwzrdGateConfig } from "./types.js";
  *   hard: there is no soft cap, and `TWZRD_WASH_MAX_USDC` on the host is not
  *   read.
  * - `failOpen` has no default here. The caller decides what an intel outage
- *   does: `true` pays through it, `false` refuses it.
- * - Nothing is added to what the gate sends. No `attribution` is set, so the
- *   preflight carries only the constant `X-TWZRD-Client` / `X-Twzrd-Caller:
- *   twzrd-x402-gate/<version>` pair the gate always sends there, and the
- *   merchant card call carries no TWZRD header.
+ *   does: `true` pays through it, `false` refuses it. HTTP 401/403 on the
+ *   merchant card is an auth/lookup failure and always refuses; failOpen
+ *   does not apply. HTTP 404 is unseen: pay only within a known cap.
+ * - Nothing identifying is added to what the gate sends. `identifyingHeaders`
+ *   is false, so the preflight carries no `X-TWZRD-Client` / `X-Twzrd-Caller`
+ *   unless the caller opts into `attribution`. The merchant card call carries
+ *   no TWZRD header.
  *
  * Not pinned, so an option or env variable still reaches them: `intelBase`
  * (`TWZRD_INTEL_BASE`), `attribution` (`TWZRD_ATTRIBUTION_INTEGRATION` +
  * `TWZRD_ATTRIBUTION_RUN_ID`), the `.kill` / `.pause` sentinels (`stateDir`,
  * `TWZRD_STATE_DIR`) and `tripPauseOnBlockMs` (`TWZRD_TRIP_PAUSE_ON_BLOCK_MS`).
- * Each is off or inert unless the operator sets it.
+ * Each is off or inert unless the operator sets it. `identifyingHeaders` is
+ * pinned false, so `TWZRD_IDENTIFYING_HEADERS` on the host cannot turn the
+ * constant client/caller tags back on.
  *
  * Spread it to override a field: `{ ...routerProfile({ failOpen: true }),
  * intelTimeoutMs: 800 }`. A soft wash cap is such an override, written in the
@@ -58,6 +62,7 @@ export type TwzrdRouterProfile = Readonly<{
   gateOnCanSpend: false;
   unsupportedNetworkMode: "observe";
   intelTimeoutMs: 2000;
+  identifyingHeaders: false;
 }>;
 
 export function routerProfile(options: RouterProfileOptions): TwzrdRouterProfile {
@@ -79,6 +84,7 @@ export function routerProfile(options: RouterProfileOptions): TwzrdRouterProfile
     gateOnCanSpend: false,
     unsupportedNetworkMode: "observe",
     intelTimeoutMs: 2000,
+    identifyingHeaders: false,
   } as const;
   // Compile-time check that the profile is a gate config every seat accepts.
   const asConfig: TwzrdGateConfig = profile;

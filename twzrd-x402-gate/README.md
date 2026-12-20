@@ -9,7 +9,7 @@ cannot answer. Keep the reason in a local JSONL file.
 `createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
 
 ```bash
-npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
@@ -360,8 +360,9 @@ async function quickOnWarn(card, payTo, payingFetch) {
 
 ## Demand Desk replay guard (opt-in, 0.16.1)
 
-The guard was introduced in 0.16.1 and remains opt-in in 0.31.0. The
-[0.31.0 changelog](./CHANGELOG.md) describes the stricter approval and unresolved-operation checks.
+The guard was introduced in 0.16.1 and remains opt-in in 0.32.0. The
+[0.32.0 changelog](./CHANGELOG.md) describes the router-profile identifying-header
+opt-out and the merchant-card 401/404 fail-closed contract.
 For x402 attempt tracking, see [the outcome ledger](#outcome-ledger-outcomeledger),
 an opt-in path on `createGuardedX402Fetch`. The `createBuyerFetch` quickstart
 above exercises a pre-sign refusal. It does not test end-to-end Base recovery
@@ -459,7 +460,7 @@ refuse. Protects the **payer** from a risky **merchant** (`payTo`). Chain-neutra
 ### Default-on AutoGate (5 lines)
 
 ```bash
-npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch @x402/svm
+npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch @x402/svm
 ```
 
 ```typescript
@@ -498,7 +499,7 @@ transfer on-chain. Wash/sybil edges are primarily discounted in TWZRD scoring, n
 revenue refusal.
 
 ```bash
-npm install twzrd-x402-gate@0.31.0
+npm install twzrd-x402-gate@0.32.0
 ```
 
 ```typescript
@@ -543,7 +544,7 @@ Fixture-backed SVM extract tests live in `test/seller-hook.test.ts` +
 Install the published gate and run against wash fixtures:
 
 ```bash
-npm install twzrd-x402-gate@0.31.0
+npm install twzrd-x402-gate@0.32.0
 # from package root after install, or from a checkout:
 npm run wash-dogfood
 ```
@@ -565,7 +566,7 @@ Gate dogfood: `approved=false` `reason=twzrd_decision_block`, **USDC spent = 0**
 
 **Accurate paste line:**
 
-> Preflight returned decision=block on wash seller 7G73PL… / HuSiSpc… (preflight_id 378468 / 378469, wash_flagged=true). Gate approved=false reason=twzrd_decision_block. No USDC spent. No tx broadcast. Repro: `npm i twzrd-x402-gate@0.31.0 && npm run wash-dogfood` or gist above.
+> Preflight returned decision=block on wash seller 7G73PL… / HuSiSpc… (preflight_id 378468 / 378469, wash_flagged=true). Gate approved=false reason=twzrd_decision_block. No USDC spent. No tx broadcast. Repro: `npm i twzrd-x402-gate@0.32.0 && npm run wash-dogfood` or gist above.
 
 This is a **reproducible demonstration** that the free gate blocks known wash sellers with stamped `preflight_id`s and zero spend. It is **not** proof that external agents already default to this path at scale.
 
@@ -690,14 +691,16 @@ Canonical path for every agent that spends USDC on Solana x402:
 | Step | Call | Cost | What gates pay |
 |------|------|------|----------------|
 | 1 | `POST /v1/intel/preflight` | free | `decision=block` → refuse (`twzrd_decision_block`). Score floor / optional `can_spend` also deny. |
-| 2 | `GET /v1/intel/merchant_card/{payTo}` | free | `wash_flagged: true` → refuse by default (`twzrd_wash_flagged`). A reachable card without full, fresh, ring-evaluated wash coverage → refuse by default (`twzrd_wash_unknown`, from 0.13.0). A card outage → refuse by default (`twzrd_card_unreachable_fail_closed`). **Only tightens** step 1. |
+| 2 | `GET /v1/intel/merchant_card/{payTo}` | free | `wash_flagged: true` → refuse by default (`twzrd_wash_flagged`). A reachable card without full, fresh, ring-evaluated wash coverage → refuse by default (`twzrd_wash_unknown`, from 0.13.0). HTTP 401/403 → refuse (`twzrd_card_lookup_failed`; failOpen does not open it). HTTP 404 is unseen: over-cap or uncapped amounts refuse. A card outage (5xx/429/timeout/bad JSON) → refuse by default (`twzrd_card_unreachable_fail_closed`). **Only tightens** step 1. |
 | 3 | First paid hop `quickCheck` | $0.001 | On an approved `warn` with `x402Fetch` wired: `GET /v1/intel/quick/{payTo}` only. That hop does not request `GET /v1/intel/trust/{payTo}`. `/trust` at $0.05 is a separate allow-path receipt, not the warn hop. |
 | 4 | Pay (or refuse) | resource price | Only if steps 1–2 approved (and any opt-in paid escalate did not block). |
 
 **Outages and unknowns (fail-closed by default):**
 - Preflight HTTP/network error → refuse (`twzrd_fail_closed`). `TWZRD_FAIL_OPEN=true` restores the legacy allow-on-outage on the entry points that read it; `createBuyerFetch` does not read it.
 - Merchant card **outage** (5xx, 429, thrown fetch, non-JSON 200), on a reputation-scored path and, from 0.25.1, on the unscored-network `observe` path → refuse with `twzrd_card_unreachable_fail_closed`; the same `failOpen` switch opens it. This is tighten-only: an already-blocked payment keeps its more specific reason.
-- Merchant card **reachable** but without a full wash answer → refuse with `twzrd_wash_unknown` (the default from 0.13.0, `refuseWashUnknown`; 0.12.x allowed this case). That is: no card (including a 4xx), no `wash_flagged` boolean (missing or `null`), wash confidence other than `full`, `ring_evaluated: false`, or `wash_stale: true`. It is intel answering, not an outage, so `failOpen` does not open it. Opt out with `refuseWashUnknown: false` or `TWZRD_REFUSE_WASH_UNKNOWN=0`; `createBuyerFetch` pins it on and does not read that variable.
+- Merchant card **HTTP 401/403** → refuse with `twzrd_card_lookup_failed`. That is an auth/lookup failure, never an unseen seller, and `failOpen` does not open it (0.32.0).
+- Merchant card **HTTP 404** is intel answering "unseen", not an outage. Defaults refuse it as `twzrd_wash_unknown`. On `routerProfile` (and any seat with `refuseWashUnknown: false`) pay only within a known preflight cap; an over-cap, unknown-price, or uncapped amount refuses (`twzrd_card_unseen_over_cap_*`, `twzrd_card_unseen_unknown_price`, `twzrd_card_unseen_no_cap`) (0.32.0).
+- Merchant card **reachable** but without a full wash answer → refuse with `twzrd_wash_unknown` (the default from 0.13.0, `refuseWashUnknown`; 0.12.x allowed this case). That is: no card (including a 404/400), no `wash_flagged` boolean (missing or `null`), wash confidence other than `full`, `ring_evaluated: false`, or `wash_stale: true`. It is intel answering, not an outage, so `failOpen` does not open it. Opt out with `refuseWashUnknown: false` or `TWZRD_REFUSE_WASH_UNKNOWN=0`; `createBuyerFetch` pins it on and does not read that variable. HTTP 401/403 is not this path.
 - Unscored-network `observe`: a card outage refuses unless `failOpen` is set (0.25.1; before, it kept the observe allow). `twzrd_wash_unknown` is not applied (scored networks only); `wash_flagged: true` still refuses.
 - Unscored-network `observe` (0.26.0): a named asset the USDC table does not list for that network refuses (`twzrd_non_usdc_asset`), and a price above `unscoredMaxUsdc` (default 0.10, `null` for none) or an unknown price refuses. A card 404 stays an allow under that ceiling.
 - `wash_flagged: true` on a reachable card triggers the wash refuse or the soft cap. Nothing is invented for a field the card does not carry: a missing `wash_flagged` is reported as `washFlagged=null`, and by default it is refused as unknown, not read as clean.
@@ -1666,9 +1669,13 @@ On the x402 client hooks (`createTwzrdBeforePaymentHook`, `installTwzrdAutoGate`
 | `twzrd_warn_unknown_price` | An evaluated seller's card says `warn` and the price is unknown, so the cap cannot be checked. | on by default (0.13.0+); off with `refuseUncappedWarn: false` |
 | `twzrd_wash_flagged` | The free merchant card says `wash_flagged: true`. | on (`refuseWashFlagged` defaults true on every entry point) |
 | `twzrd_wash_flagged_above_cap_<price>_gt_<cap>`, `twzrd_wash_flagged_above_cap_unknown_price_max_<cap>` | Wash-flagged, `washMaxUsdc` is set, and the price is above it or unknown. | only with `washMaxUsdc` |
-| `twzrd_wash_unknown` | The merchant card answered but has not fully answered the wash question: no card (including a 4xx), no `wash_flagged` boolean (missing or `null`, even beside confidence `full`; from 0.13.0), wash confidence other than `full` (for example `partial_inbound_only`, `base_2cycle`), `ring_evaluated: false`, or `wash_stale: true`. Never reported as an outage; `failOpen` does not open it. Scored networks only. | default from 0.13.0 (`refuseWashUnknown`; opt out with `refuseWashUnknown: false`; opt-in in 0.12.x; also needs `refuseWashFlagged`, which is on by default) |
+| `twzrd_wash_unknown` | The merchant card answered but has not fully answered the wash question: no card (including a 404/400), no `wash_flagged` boolean (missing or `null`, even beside confidence `full`; from 0.13.0), wash confidence other than `full` (for example `partial_inbound_only`, `base_2cycle`), `ring_evaluated: false`, or `wash_stale: true`. Never reported as an outage; `failOpen` does not open it. Scored networks only. HTTP 401/403 is `twzrd_card_lookup_failed`, not this code. | default from 0.13.0 (`refuseWashUnknown`; opt out with `refuseWashUnknown: false`; opt-in in 0.12.x; also needs `refuseWashFlagged`, which is on by default) |
+| `twzrd_card_lookup_failed (<error>)` | The merchant card returned HTTP 401 or 403: an auth/lookup failure, never an unseen seller. `failOpen` does not open it. | always (0.32.0) |
+| `twzrd_card_unseen_no_cap` | HTTP 404 (unseen) on the scored path, `refuseWashUnknown` is off, and the preflight carried no finite `recommended_cap_usdc`. | `refuseWashUnknown: false` (including `routerProfile`) |
+| `twzrd_card_unseen_unknown_price` | HTTP 404 (unseen) on the scored path, `refuseWashUnknown` is off, and the price could not be read. | `refuseWashUnknown: false` (including `routerProfile`) |
+| `twzrd_card_unseen_over_cap_<price>_gt_<cap>` | HTTP 404 (unseen) on the scored path, `refuseWashUnknown` is off, and the price is above the preflight cap. | `refuseWashUnknown: false` (including `routerProfile`) |
 | `twzrd_fail_closed (<error>)` | The preflight did not answer (non-2xx, non-JSON, network error, or no answer within `intelTimeoutMs`). | fail-closed unless `failOpen` |
-| `twzrd_card_unreachable_fail_closed (<error>)` | The merchant card did not answer (5xx, 429, non-JSON, network error, or no answer within `intelTimeoutMs`). A 4xx is an answer, not an outage. With `failOpen` the payment is allowed and the result carries `cardUnreachable: true` (the wash check did not run). | fail-closed unless `failOpen` |
+| `twzrd_card_unreachable_fail_closed (<error>)` | The merchant card did not answer (5xx, 429, non-JSON, network error, or no answer within `intelTimeoutMs`). HTTP 404/400 is an answer, not an outage. HTTP 401/403 is `twzrd_card_lookup_failed`. With `failOpen` a true outage is allowed and the result carries `cardUnreachable: true` (the wash check did not run). | fail-closed unless `failOpen` |
 | `twzrd_kill_switch` | Track 5 `.kill` sentinel file is present in `stateDir` (`<stateDir>/.kill` or `killFilePath`). | always; `stateDir` defaults to `./data` |
 | `twzrd_payment_paused (<reason>)`, `twzrd_pause_corrupt` | Track 5 `.pause` sentinel (`<stateDir>/.pause` or `pauseFilePath`) is active (`now < until_unix_ms`) or unreadable/corrupt (fail-closed). | always; `stateDir` defaults to `./data` |
 
@@ -1909,6 +1916,7 @@ Checked on a transaction the gate already holds, before any socket. A refusal ap
 | `x402Fetch` | — | — | x402-capable fetch for `autoReceipt` |
 | `onReceipt` | — | — | Callback after receipt is captured |
 | `disabled` (`installTwzrdAutoGate` only) | `TWZRD_AUTO_GATE=0`/`false` | `false` | Skip seller evaluation. `.kill` and `.pause` still refuse: `payWrap` gets a fetch that throws on a 402 while either is in force |
+| `identifyingHeaders` | `TWZRD_IDENTIFYING_HEADERS` | `true` (`routerProfile` pins `false`) | Stamp `X-TWZRD-Client` and `X-Twzrd-Caller: twzrd-x402-gate/<version>` on the free preflight and on paid `/trust` and `/quick` fetches. Set `false` (or `0`/`false`/`no`/`off`) to send neither. Attribution below is independent and opt-in. |
 | `attribution` | `TWZRD_ATTRIBUTION_INTEGRATION` + `TWZRD_ATTRIBUTION_RUN_ID` | — | Opt-in run attribution (see below) |
 | `stateDir` | `TWZRD_STATE_DIR` | `./data` (read only) | Track 5 sentinel directory (`<stateDir>/.kill` and `<stateDir>/.pause`) shared with `agent-killswitch`. The default is only read; the gate writes `.pause` only when `stateDir` or `pauseFilePath` is set |
 | `tripPauseOnBlockMs` | `TWZRD_TRIP_PAUSE_ON_BLOCK_MS` | off | When > 0 and `stateDir` (or `pauseFilePath`) is set, a fatal refusal (decision block, wash flag, policy or mandate ceiling) writes `<stateDir>/.pause` with `{ until_unix_ms, reason, decision_id }`. A transient refusal (intel outage) does not |
@@ -1968,13 +1976,20 @@ test vectors: `test/fixtures/payment-decision-v1-vectors.json`.
 
 ## Run attribution (optional, for integration correlation)
 
+By default the free preflight and paid `/trust` and `/quick` fetches also stamp
+`X-TWZRD-Client` / `X-Twzrd-Caller: twzrd-x402-gate/<version>`. Set
+`identifyingHeaders: false` (or `TWZRD_IDENTIFYING_HEADERS=0`) to omit those;
+`routerProfile` pins that off. The merchant card GET never carries them.
+
 When you set `attribution`, the gate stamps **only the TWZRD preflight request** (never the
-paid `/v1/intel/trust` call or the resource fetch) with correlation headers:
+paid `/v1/intel/trust` call or the resource fetch) with the integration pair, and
+narrows `X-Twzrd-Caller` to `<integration>@<version>` even if identifying headers
+are off:
 
 ```
 X-TWZRD-Integration: <integration>
 X-TWZRD-Run-Id:      <runId>
-X-TWZRD-Client:      twzrd-x402-gate/<version>
+X-Twzrd-Caller:      <integration>@<version>
 ```
 
 ```ts
@@ -2024,7 +2039,11 @@ field, spread it: `{ ...routerProfile({ failOpen: true }), intelTimeoutMs: 800 }
 | `wash_flagged: true` | refuses (`twzrd_wash_flagged`), whatever `TWZRD_WASH_MAX_USDC` says | refuses, unless `washMaxUsdc` or `TWZRD_WASH_MAX_USDC` sets a soft cap and the price is at or under it |
 | `decision: "block"`, or a score below 40 | refuses | refuses |
 | Evaluated warn with no finite cap, or over its cap | refuses (`twzrd_warn_no_cap`, `twzrd_over_recommended_cap_*`) | refuses |
-| Preflight or merchant card unreachable | your `failOpen` | refuses unless `TWZRD_FAIL_OPEN` is set |
+| Preflight or merchant card unreachable (5xx/429/timeout/bad JSON) | your `failOpen` | refuses unless `TWZRD_FAIL_OPEN` is set |
+| Merchant card HTTP 401/403 | refuses (`twzrd_card_lookup_failed`); `failOpen` does not open it | same |
+| Merchant card HTTP 404 (unseen), price within a known cap | pays | refuses (`twzrd_wash_unknown`) |
+| Merchant card HTTP 404, over-cap / no cap / unknown price | refuses (`twzrd_card_unseen_*`) | refuses (`twzrd_wash_unknown`) |
+| Identifying `X-TWZRD-Client` / `X-Twzrd-Caller` on preflight | omitted (`identifyingHeaders: false`) | stamped `twzrd-x402-gate/<version>` |
 | Network TWZRD does not score | pays; a wash flag still refuses | same (`observe`) |
 
 The never-evaluated ceiling is the server's. `src/policy.ts` records $0.10 for
@@ -2032,12 +2051,13 @@ a seller live intel had never seen (2026-09-28), so on this profile such a
 seller is paid up to that ceiling and refused above it.
 
 **What goes to intel.** Two free calls per payment: `POST /v1/intel/preflight`
-(seller, resource URL and name, price, chain, an intent label) and
-`GET /v1/intel/merchant_card/<payTo>`. The preflight carries the constant
-`X-TWZRD-Client` and `X-Twzrd-Caller: twzrd-x402-gate/<version>` headers; the
-merchant card call carries no TWZRD header. The profile sets no `attribution`,
-so no `X-TWZRD-Integration` or `X-TWZRD-Run-Id` is sent, and the client hooks
-do not send the payer's wallet. Leave `x402Fetch` unset unless you want paid hops:
+(seller, resource URL and name, price, chain, an intent label; never
+`buyer_wallet`) and `GET /v1/intel/merchant_card/<payTo>`. The profile pins
+`identifyingHeaders: false`, so the preflight carries no `X-TWZRD-Client` or
+`X-Twzrd-Caller` unless the caller opts into `attribution`. The merchant card
+call carries no TWZRD header. The profile sets no `attribution`, so no
+`X-TWZRD-Integration` or `X-TWZRD-Run-Id` is sent, and the client hooks do not
+send the payer's wallet. Leave `x402Fetch` unset unless you want paid hops:
 with one, a warn buys the $0.001 `/quick` and an allowed payment above $2.50
 buys the $0.05 `/trust` receipt, from that fetch's wallet.
 
@@ -2051,7 +2071,9 @@ To allow small wash-flagged payments, say so in code:
 unless set: `intelBase` (`TWZRD_INTEL_BASE`), `attribution`
 (`TWZRD_ATTRIBUTION_INTEGRATION` + `TWZRD_ATTRIBUTION_RUN_ID`), the `.kill` /
 `.pause` sentinels (`stateDir`, `TWZRD_STATE_DIR`) and `tripPauseOnBlockMs`
-(`TWZRD_TRIP_PAUSE_ON_BLOCK_MS`).
+(`TWZRD_TRIP_PAUSE_ON_BLOCK_MS`). `identifyingHeaders` is pinned false, so
+`TWZRD_IDENTIFYING_HEADERS` on the host cannot turn the constant client/caller
+tags back on.
 
 **Seats.** Tested with the profile: `createTwzrdPayKitBeforePaymentHook` (an
 `x402Client`'s `onBeforePaymentCreation`, PayKit's

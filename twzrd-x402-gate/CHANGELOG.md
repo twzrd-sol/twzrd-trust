@@ -2,6 +2,52 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.32.0 (2026-12-20)
+
+Minor release: both changes below turn an allow into a refusal. Identifying
+client/caller tags are omitted on `routerProfile` (and when
+`identifyingHeaders: false`); a merchant-card HTTP 401/403 is never an unseen
+allow; a card 404 with no cap, an unknown price, or a price over the preflight
+cap refuses on seats that opt out of `refuseWashUnknown` (including
+`routerProfile`). Nothing that refused before allows now.
+
+- **`identifyingHeaders` (default true).** Package defaults still stamp
+  `X-TWZRD-Client` and `X-Twzrd-Caller: twzrd-x402-gate/<version>` on the free
+  preflight and on paid `/trust` and `/quick` fetches. `identifyingHeaders: false`
+  or `TWZRD_IDENTIFYING_HEADERS=0|false|no|off` omits both. `routerProfile` pins
+  `false`, so those headers are not sent unless the caller opts into
+  `attribution`. Attribution stays strictly opt-in (`X-TWZRD-Integration` /
+  `X-TWZRD-Run-Id`); when set it narrows `X-Twzrd-Caller` to
+  `<integration>@<version>` even if identifying headers are off. The merchant
+  card GET never carries TWZRD headers. The preflight body is seller, resource
+  URL and name, price, chain, and an intent label; it never includes
+  `buyer_wallet` unless the caller set `buyerWallet`.
+- **Merchant-card HTTP 401/403 is `twzrd_card_lookup_failed`.**
+  `fetchMerchantCardResult` reports `{ reachable: false, lookupFailed: true,
+  error: "http_401"|"http_403" }`. That is an auth/lookup failure, never an
+  unseen seller. `failOpen` does not pay through it (failOpen is the intel-down
+  switch for 5xx/429/timeout/bad JSON). The wash seat refuses the same way.
+- **Merchant-card HTTP 404 stays unseen, but an over-cap or uncapped amount
+  refuses.** 404 (and 400) remains `reachable: true, card: null` in
+  `src/merchant-card.ts`. Package defaults still refuse that as
+  `twzrd_wash_unknown`. On `routerProfile` (`refuseWashUnknown: false`) pay only
+  within a known preflight `recommended_cap_usdc`; an evaluated allow with no
+  cap refuses `twzrd_card_unseen_no_cap`, an unknown price
+  `twzrd_card_unseen_unknown_price`, and a price above the cap
+  `twzrd_card_unseen_over_cap_<price>_gt_<cap>`. 429/5xx/timeout/bad JSON stay
+  `twzrd_card_unreachable_fail_closed` unless `failOpen` is set.
+- New option: `identifyingHeaders` / `TWZRD_IDENTIFYING_HEADERS`. New reasons:
+  `twzrd_card_lookup_failed`, `twzrd_card_unseen_no_cap`,
+  `twzrd_card_unseen_unknown_price`, `twzrd_card_unseen_over_cap_*`.
+
+Migration: routers and payment proxies on `routerProfile` already omitted
+attribution; they now also omit the constant client/caller tags. A host that
+relied on those headers to count `routerProfile` traffic must set
+`attribution` (or spread `{ ...routerProfile({ failOpen }), identifyingHeaders:
+true }`). Callers that treated a card 401 as unseen (and paid) will now refuse.
+Callers with `refuseWashUnknown: false` that paid an evaluated allow whose
+merchant card 404'd with no cap will now refuse.
+
 ## 0.31.0 (2026-12-10)
 
 Minor release: both changes below turn an allow into a refusal. Security advisory: see the repository's GitHub Security Advisories.
@@ -837,9 +883,12 @@ Track 5 Binding Plane (`twzrd.binding_policy.v1` + `.kill` / `.pause` sentinels)
   `twzrd_fail_closed`.
   A free merchant-card lookup that returns 5xx/429, a non-JSON body, or throws refuses
   with `twzrd_card_unreachable_fail_closed`. With `failOpen: true` (or
-  `TWZRD_FAIL_OPEN=1`) both allow instead. A merchant-card 4xx is intel answering,
-  not an outage: `failOpen` does not apply to it. From 0.13.0 it is a card with no
-  wash answer, refused by default as `twzrd_wash_unknown` (`refuseWashUnknown`).
+  `TWZRD_FAIL_OPEN=1`) both allow instead. A merchant-card HTTP 401/403 is an
+  auth/lookup failure (`twzrd_card_lookup_failed`); failOpen does not open it
+  (0.32.0). HTTP 404/400 is intel answering, not an outage: from 0.13.0 it is a
+  card with no wash answer, refused by default as `twzrd_wash_unknown`
+  (`refuseWashUnknown`); on `routerProfile` an over-cap or uncapped 404 refuses
+  as `twzrd_card_unseen_*`.
 - **Seller side** (`createTwzrdSettleGuard`): fail-open by default. A screen that throws
   returns without aborting settlement unless `failOpen: false`.
 

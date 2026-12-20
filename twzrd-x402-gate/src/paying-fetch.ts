@@ -132,6 +132,7 @@ async function maybeCapturePaid(
   const cfg = resolveConfig({
     intelBase: opts.intelBase,
     fetch: opts.fetch,
+    identifyingHeaders: opts.identifyingHeaders,
     attribution: opts.attribution,
   });
   await captureDeliveryObservation(

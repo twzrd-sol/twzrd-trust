@@ -161,6 +161,7 @@ test("Hole 5: tripPauseOnBlockMs is opt-in; when set, a fatal refusal writes .pa
         washMaxUsdc: null,
         unscoredMaxUsdc: 0.1,
         unsupportedNetworkMode: "observe",
+        identifyingHeaders: true,
         stateDir: dir,
         tripPauseOnBlockMs: 60_000,
       },
@@ -197,6 +198,7 @@ test("Hole 5: tripPauseOnBlockMs is opt-in; when set, a fatal refusal writes .pa
       washMaxUsdc: null,
         unscoredMaxUsdc: 0.1,
       unsupportedNetworkMode: "observe" as const,
+      identifyingHeaders: true,
       stateDir: dir,
     };
     const unarmed = await twzrdApprovePayment(
@@ -248,6 +250,7 @@ test("Hole 5: tripPauseOnBlockMs is opt-in; when set, a fatal refusal writes .pa
         washMaxUsdc: null,
         unscoredMaxUsdc: 0.1,
         unsupportedNetworkMode: "observe",
+        identifyingHeaders: true,
         stateDir: dir,
       },
     );
