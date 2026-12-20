@@ -1,5 +1,6 @@
 import type { RouterPrivacyMode, TwzrdGateConfig, TwzrdUpsellContext } from "./types.js";
 import { resolveMaxValidityWindowSeconds } from "./payto.js";
+import { isCanonicalHttpOrigin, routeTemplateRefusal } from "./route-template.js";
 
 export type ResolvedTwzrdGateConfig = {
   intelBase: string;
@@ -63,14 +64,46 @@ function resolveRouterPrivacyMode(
   );
 }
 
-function resolveRouteTemplates(
-  raw: Record<string, string[]> | undefined,
-): Record<string, string[]> | undefined {
+/**
+ * Validate and copy `routeTemplates`. A declaration is sent to Intel as the
+ * preflight subject, so a bad one throws here, at construction, instead of
+ * being filtered, matched or forwarded. The key must be a canonical HTTP(S)
+ * origin and every template must sit on it (see routeTemplateRefusal). The
+ * errors name the origin and the position, never the declaration: it may hold
+ * credentials. The copy means a later edit to the caller's object cannot put
+ * an unchecked declaration into a running gate.
+ */
+function resolveRouteTemplates(raw: unknown): Record<string, string[]> | undefined {
   if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new TypeError(
+      "[twzrd-x402-gate] routeTemplates must be an object mapping an origin to an array of route templates",
+    );
+  }
   const out: Record<string, string[]> = {};
-  for (const [origin, templates] of Object.entries(raw)) {
-    if (!Array.isArray(templates)) continue;
-    const clean = templates.filter((t) => typeof t === "string" && t.trim() !== "");
+  let position = 0;
+  for (const [origin, templates] of Object.entries(raw as Record<string, unknown>)) {
+    position += 1;
+    if (!isCanonicalHttpOrigin(origin)) {
+      throw new TypeError(
+        `[twzrd-x402-gate] routeTemplates key #${position} is not a canonical HTTP(S) origin (scheme://host[:port], lowercase, no path, query, fragment or user information)`,
+      );
+    }
+    if (!Array.isArray(templates)) {
+      throw new TypeError(
+        `[twzrd-x402-gate] routeTemplates[${JSON.stringify(origin)}] must be an array of route template strings`,
+      );
+    }
+    const clean: string[] = [];
+    templates.forEach((template, index) => {
+      const refusal = routeTemplateRefusal(origin, template);
+      if (refusal !== undefined) {
+        throw new TypeError(
+          `[twzrd-x402-gate] routeTemplates[${JSON.stringify(origin)}] declaration #${index + 1} ${refusal}`,
+        );
+      }
+      if (!clean.includes(template as string)) clean.push(template as string);
+    });
     if (clean.length > 0) out[origin] = clean;
   }
   return Object.keys(out).length > 0 ? out : undefined;

@@ -168,6 +168,7 @@ export async function evaluate_x402_resource(
     fetch: opts.fetch,
     identifyingHeaders: opts.identifyingHeaders,
     routerPrivacy: opts.routerPrivacy,
+    routeTemplates: opts.routeTemplates,
     attribution: opts.attribution,
     // Without these a configured sentinel location was dropped here and the
     // halt was read from the environment default instead.

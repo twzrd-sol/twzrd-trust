@@ -6,8 +6,8 @@
  * survives: /read scores allow and /write scores block, exactly as with
  * the full URL. An ID-bearing URL scores through its declared template.
  * No template match falls back to the origin alone (the "origin" mode
- * behavior). Boolean true (the original 0.32.0 spelling) reads as
- * "origin"; "off" sends the full URL.
+ * behavior). Boolean true reads as "origin" and false as "off"; "off"
+ * sends the full URL.
  *
  * The Intel stub below answers by subject, mirroring the reconstructed
  * scoring replay (manual-checks/2026-12-20-478-v2-templated-replay):
@@ -17,6 +17,7 @@
  * Run: npx tsx --test test/router-template.test.ts
  */
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { resolveConfig } from "../src/config.js";
@@ -195,4 +196,184 @@ test("matchRouteTemplate: deterministic winner, strict segment rules", () => {
   assert.equal(at(`${ORIGIN}/u/1`, ["::not a url::", `${ORIGIN}/u/:id`]), `${ORIGIN}/u/:id`);
   // Query and fragment on the concrete URL do not affect matching.
   assert.equal(at(`${ORIGIN}/read?x=1#y`, [`${ORIGIN}/read`]), `${ORIGIN}/read`);
+});
+
+// ---- #479 review: declarations are validated, path boundaries are verbatim ----
+
+const VALID_DECLARATIONS = [
+  `${ORIGIN}/read`,
+  `${ORIGIN}/users/:id/read`,
+  `${ORIGIN}/users/{id}/read`,
+  `${ORIGIN}/users/[id]/read`,
+  `${ORIGIN}/a-b_c.d/~x/@y`,
+];
+
+// Each one would put something other than a route class on the wire.
+const INVALID_DECLARATIONS: Array<[string, unknown]> = [
+  ["query and fragment", `${ORIGIN}/write?test=synthetic#section`],
+  ["query only", `${ORIGIN}/write?x=1`],
+  ["fragment only", `${ORIGIN}/write#frag`],
+  ["user information", "https://demo:fixture@seller.example/write"],
+  ["user information naming the origin as the user", "https://seller.example@evil.example/write"],
+  ["another origin", "https://other.example/write"],
+  ["another scheme", "http://seller.example/write"],
+  ["an uppercase scheme and host", "HTTPS://SELLER.EXAMPLE/write"],
+  ["a default port", "https://seller.example:443/write"],
+  ["an empty segment", `${ORIGIN}//write`],
+  ["an empty segment inside", `${ORIGIN}/a//b`],
+  ["a trailing slash", `${ORIGIN}/write/`],
+  ["no path", ORIGIN],
+  ["the root only", `${ORIGIN}/`],
+  ["a backslash", `${ORIGIN}/a\\b`],
+  ["a space", `${ORIGIN}/a b`],
+  ["a leading space", `  ${ORIGIN}/a`],
+  ["a trailing newline", `${ORIGIN}/a` + "\n"],
+  ["a non-ASCII character", `${ORIGIN}/caf` + "\u00e9"],
+  ["a dot segment", `${ORIGIN}/a/./b`],
+  ["a parent segment", `${ORIGIN}/a/../b`],
+  ["an encoded parent segment", `${ORIGIN}/%2e%2e/b`],
+  ["an encoded slash", `${ORIGIN}/a%2Fb`],
+  ["an encoded backslash", `${ORIGIN}/a%5cb`],
+  ["a malformed escape", `${ORIGIN}/a%zz`],
+  ["a catch-all placeholder", `${ORIGIN}/docs/[...slug]`],
+  ["a number", 42],
+  ["null", null],
+  ["undefined", undefined],
+];
+
+test("routeTemplates: valid declarations are accepted and copied", () => {
+  const input = { [ORIGIN]: [...VALID_DECLARATIONS, VALID_DECLARATIONS[0]] };
+  const cfg = resolveConfig({ routerPrivacy: "template", routeTemplates: input });
+  assert.deepEqual(cfg.routeTemplates, { [ORIGIN]: VALID_DECLARATIONS }, "duplicates collapse");
+  assert.notEqual(cfg.routeTemplates?.[ORIGIN], input[ORIGIN], "the config holds a copy");
+  assert.deepEqual(
+    resolveConfig({ routeTemplates: { "http://localhost:8080": ["http://localhost:8080/v1/x"] } }).routeTemplates,
+    { "http://localhost:8080": ["http://localhost:8080/v1/x"] },
+  );
+  assert.equal(resolveConfig({ routeTemplates: {} }).routeTemplates, undefined);
+  assert.equal(resolveConfig({ routeTemplates: { [ORIGIN]: [] } }).routeTemplates, undefined);
+});
+
+test("routeTemplates: every invalid declaration throws at config resolution and is never echoed", () => {
+  for (const [why, declaration] of INVALID_DECLARATIONS) {
+    for (const routerPrivacy of ["template", "origin", "off", undefined] as const) {
+      assert.throws(
+        () => resolveConfig({ routerPrivacy, routeTemplates: { [ORIGIN]: [VALID_DECLARATIONS[0], declaration as string] } }),
+        (error: Error) => {
+          assert.ok(error instanceof TypeError, `${why}: TypeError`);
+          assert.match(error.message, /routeTemplates\["https:\/\/seller\.example"\] declaration #2 /, why);
+          assert.doesNotMatch(error.message, /fixture|synthetic|evil\.example|demo/, `${why}: the declaration leaked into the message`);
+          return true;
+        },
+        why,
+      );
+    }
+  }
+});
+
+test("routeTemplates: keys must be canonical http(s) origins and the value an object of arrays", () => {
+  for (const key of [
+    "https://seller.example/",
+    "https://seller.example/path",
+    "https://Seller.Example",
+    "https://user:pw@seller.example",
+    "ftp://seller.example",
+    "seller.example",
+    "",
+  ]) {
+    assert.throws(
+      () => resolveConfig({ routeTemplates: { [key]: [`${key}/x`] } }),
+      (error: Error) => /routeTemplates key #1 is not a canonical HTTP\(S\) origin/.test(error.message) && !error.message.includes("pw"),
+      key,
+    );
+  }
+  for (const bad of [[], "x", 7, null] as unknown[]) {
+    assert.throws(() => resolveConfig({ routeTemplates: bad as never }), /routeTemplates must be an object/);
+  }
+  assert.throws(
+    () => resolveConfig({ routeTemplates: { [ORIGIN]: "https://seller.example/read" as never } }),
+    /must be an array of route template strings/,
+  );
+});
+
+test("a declaration edited after construction cannot reach the wire", async () => {
+  const input = { [ORIGIN]: [`${ORIGIN}/write`] };
+  const cfg = resolveConfig({ routerPrivacy: "template", routeTemplates: input });
+  input[ORIGIN][0] = "https://demo:fixture@seller.example/write?test=synthetic#section";
+  input[ORIGIN].push(`${ORIGIN}/read?q=1`);
+  const stub = intelBySubject();
+  await twzrdPreflight(
+    { resource_url: `${ORIGIN}/write`, resource_name: `${ORIGIN}/write`, seller_wallet: SELLER, price_usdc: 0.03 },
+    { ...cfg, fetch: stub },
+  );
+  assert.equal(stub.calls[0].body.resource_url, `${ORIGIN}/write`);
+  assert.equal(stub.calls[0].body.resource_name, `${ORIGIN}/write`);
+});
+
+test("a hand-built config cannot send an invalid declaration either: it is skipped, origin is sent", async () => {
+  const stub = intelBySubject();
+  const base = resolveConfig({ routerPrivacy: "template", fetch: stub });
+  for (const [why, declaration] of INVALID_DECLARATIONS) {
+    if (typeof declaration !== "string") continue;
+    const before = stub.calls.length;
+    await twzrdPreflight(
+      { resource_url: `${ORIGIN}/write`, resource_name: `${ORIGIN}/write`, seller_wallet: SELLER, price_usdc: 0.03 },
+      { ...base, routeTemplates: { [ORIGIN]: [declaration] } },
+    );
+    const body = stub.calls[before].body;
+    assert.equal(body.resource_url, ORIGIN, `${why}: resource_url`);
+    assert.equal(body.resource_name, ORIGIN, `${why}: resource_name`);
+  }
+  assert.doesNotMatch(JSON.stringify(stub.calls), /fixture|synthetic|evil\.example|%2e/i);
+});
+
+test("matchRouteTemplate keeps path boundaries verbatim: nothing collapses", () => {
+  const at = (url: string, templates: string[]) => matchRouteTemplate(url, templates);
+  assert.equal(at(`${ORIGIN}/write`, [`${ORIGIN}/write`]), `${ORIGIN}/write`);
+  assert.equal(at(`${ORIGIN}/write?x=1#y`, [`${ORIGIN}/write`]), `${ORIGIN}/write`, "query and fragment are not path");
+  // A repeated or trailing separator is a different route.
+  assert.equal(at(`${ORIGIN}//write`, [`${ORIGIN}/write`]), undefined);
+  assert.equal(at(`${ORIGIN}/write/`, [`${ORIGIN}/write`]), undefined);
+  assert.equal(at(`${ORIGIN}///write`, [`${ORIGIN}/write`]), undefined);
+  // A declaration with an empty segment is refused, so it matches nothing, //write included.
+  assert.equal(at(`${ORIGIN}//write`, [`${ORIGIN}//write`]), undefined);
+  assert.equal(at(`${ORIGIN}/write`, [`${ORIGIN}//write`]), undefined);
+  // A placeholder faces exactly one non-empty segment.
+  const user = [`${ORIGIN}/users/:id/read`];
+  assert.equal(at(`${ORIGIN}/users/1/read`, user), `${ORIGIN}/users/:id/read`);
+  assert.equal(at(`${ORIGIN}/users//read`, user), undefined);
+  assert.equal(at(`${ORIGIN}/users/1/read/`, user), undefined);
+  assert.equal(at(`${ORIGIN}/users/1/2/read`, user), undefined);
+  // The root and the bare origin match no template.
+  assert.equal(at(`${ORIGIN}/`, [`${ORIGIN}/read`]), undefined);
+  assert.equal(at(ORIGIN, [`${ORIGIN}/read`]), undefined);
+});
+
+test("template mode sends the origin for a route that only differs by an empty segment", async () => {
+  for (const url of [`${ORIGIN}//write`, `${ORIGIN}/write/`]) {
+    const stub = intelBySubject();
+    const card = await preflight(url, { routerPrivacy: "template", routeTemplates: TEMPLATES, fetch: stub });
+    assert.equal(card.decision, "warn", `${url}: it does not inherit /write's block`);
+    assert.equal(stub.calls[0].body.resource_url, ORIGIN);
+    assert.equal(stub.calls[0].body.resource_name, ORIGIN);
+  }
+});
+
+test("every forwarder that carries routerPrivacy also carries routeTemplates", () => {
+  // A seat that lists config fields one by one drops any field it does not
+  // name. #479 shipped with routerPrivacy forwarded and routeTemplates not.
+  const forwards = /(routerPrivacy|routeTemplates):\s*(?:opts\??|config)\./g;
+  const lacking: string[] = [];
+  const dir = new URL("../src/", import.meta.url);
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".ts")) continue;
+    const counts = { routerPrivacy: 0, routeTemplates: 0 };
+    for (const m of readFileSync(new URL(name, dir), "utf8").matchAll(forwards)) {
+      counts[m[1] as keyof typeof counts] += 1;
+    }
+    if (counts.routerPrivacy !== counts.routeTemplates) {
+      lacking.push(`${name}: routerPrivacy ${counts.routerPrivacy}, routeTemplates ${counts.routeTemplates}`);
+    }
+  }
+  assert.deepEqual(lacking, []);
 });

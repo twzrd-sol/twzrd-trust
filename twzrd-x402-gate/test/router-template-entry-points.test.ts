@@ -1,0 +1,217 @@
+/**
+ * One input, every seat: the router-privacy subject and the payment decision
+ * must be the same through every entry point (#479 review, spec section 8).
+ *
+ * Each cell is (mode, route, price). Every seat gets the same offer and the
+ * same synthetic Intel stub, and each result is compared with one oracle for
+ * (a) the preflight subject it put on the wire, both resource_url and
+ * resource_name, and (b) whether the payment is authorized, including the
+ * at-cap fallback for an unknown subject (the stub's cap is 0.03: below and
+ * at the cap pay, above refuses). The seats: the x402-solana hook, the same
+ * hook through installTwzrdAutoGate, the PayKit hook, the MCP hook (v2 and
+ * legacy context shapes), evaluate_x402_resource, withTwzrdGuard with the
+ * cell on the first offer and on an alternate offer, and the intelligence
+ * provider the MPP seat uses. All stubs: no wallet, no network, no payment.
+ *
+ * Run: npx tsx --test test/router-template-entry-points.test.ts
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { installTwzrdAutoGate } from "../src/auto-gate.js";
+import { resolveConfig } from "../src/config.js";
+import { evaluate_x402_resource } from "../src/evaluate.js";
+import { createTwzrdIntelligenceProvider } from "../src/intelligence.js";
+import { twzrdOnPaymentRequested } from "../src/mcp-hook.js";
+import { routerProfile } from "../src/router-profile.js";
+import { withTwzrdGuard } from "../src/with-guard.js";
+import {
+  createTwzrdBeforePaymentHook,
+  createTwzrdPayKitBeforePaymentHook,
+} from "../src/x402-client-hook.js";
+
+const ORIGIN = "https://seller.example";
+const PAYTO = "sLJ4uneGcD1mg6hKtkLYsY5HCw1nJ8GpNAmbzBWPBgk";
+const OTHER_PAYTO = "GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs";
+const NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const CAP = 0.03;
+
+const TEMPLATES = {
+  [ORIGIN]: [`${ORIGIN}/read`, `${ORIGIN}/write`, `${ORIGIN}/users/:id/read`],
+};
+
+type Mode = "template" | "origin" | "off";
+type Wire = { resource_url: unknown; resource_name: unknown; seller_wallet: unknown };
+
+/** A declared template for a concrete route, or none: the oracle's own matcher. */
+const ROUTES: Record<string, { url: string; template?: string }> = {
+  read: { url: `${ORIGIN}/read`, template: `${ORIGIN}/read` },
+  write: { url: `${ORIGIN}/write`, template: `${ORIGIN}/write` },
+  idPath: {
+    url: `${ORIGIN}/users/12345/read?token=synthetic`,
+    template: `${ORIGIN}/users/:id/read`,
+  },
+  noMatch: { url: `${ORIGIN}/other/path` },
+  // Empty segments are boundaries, not noise: neither is /write.
+  doubleSlash: { url: `${ORIGIN}//write` },
+  trailingSlash: { url: `${ORIGIN}/write/` },
+};
+const PRICES = [0.02, 0.03, 0.04];
+
+function subjectOf(mode: Mode, route: { url: string; template?: string }): string {
+  if (mode === "off") return route.url;
+  if (mode === "origin") return ORIGIN;
+  return route.template ?? ORIGIN;
+}
+
+function cardFor(subject: string): "allow" | "block" | "unknown" {
+  if (subject === `${ORIGIN}/read` || subject === `${ORIGIN}/users/:id/read`) return "allow";
+  if (subject === `${ORIGIN}/write`) return "block";
+  return "unknown";
+}
+
+function oracle(mode: Mode, route: { url: string; template?: string }, price: number) {
+  const subject = subjectOf(mode, route);
+  const card = cardFor(subject);
+  return { subject, approved: card === "allow" ? true : card === "block" ? false : price <= CAP };
+}
+
+function stub() {
+  const wire: Wire[] = [];
+  const fn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("/merchant_card/")) {
+      return Response.json({ wash_flagged: false, wash_confidence: "full" });
+    }
+    assert.ok(url.includes("/v1/intel/preflight"), `unexpected intel url ${url}`);
+    const b = JSON.parse(String(init?.body)) as Wire;
+    wire.push({ resource_url: b.resource_url, resource_name: b.resource_name, seller_wallet: b.seller_wallet });
+    const kind = cardFor(String(b.resource_url));
+    const card =
+      kind === "allow"
+        ? { decision: "allow", trust_score: 80, can_spend: true }
+        : kind === "block"
+          ? { decision: "block", trust_score: 32, can_spend: false }
+          : { decision: "warn", trust_score: null, null_reason: "unknown_subject", can_spend: false, recommended_cap_usdc: CAP };
+    return Response.json({ readiness_card: card });
+  }) as unknown as typeof fetch;
+  return { fn, wire };
+}
+
+const offer = (payTo: string, price: number, resource?: string) => ({
+  scheme: "exact",
+  network: NETWORK,
+  payTo,
+  amount: String(Math.round(price * 1e6)),
+  asset: USDC,
+  maxTimeoutSeconds: 60,
+  ...(resource !== undefined ? { resource } : {}),
+});
+
+type Cfg = Parameters<typeof resolveConfig>[0];
+type Seat = (cfg: NonNullable<Cfg>, url: string, price: number) => Promise<boolean>;
+
+const challenge = (accepts: unknown[]) => async () =>
+  Response.json({ x402Version: 2, accepts }, { status: 402 });
+const guarded = async (cfg: NonNullable<Cfg>, url: string, accepts: unknown[]) => {
+  try {
+    await withTwzrdGuard(challenge(accepts) as unknown as typeof fetch, cfg)(url);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const SEATS: Record<string, Seat> = {
+  "x402-solana hook": async (cfg, url, price) =>
+    !(await createTwzrdBeforePaymentHook(cfg)(offer(PAYTO, price, url)))?.abort,
+  "x402-solana via installTwzrdAutoGate": async (cfg, url, price) =>
+    !(await (installTwzrdAutoGate("x402-solana", cfg) as (o: unknown) => Promise<{ abort?: boolean } | void>)(
+      offer(PAYTO, price, url),
+    ))?.abort,
+  "PayKit hook (v2: URL on paymentRequired)": async (cfg, url, price) =>
+    !(await createTwzrdPayKitBeforePaymentHook(cfg)({
+      selectedRequirements: offer(PAYTO, price),
+      paymentRequired: { resource: { url } },
+    }))?.abort,
+  "MCP hook (v2 context)": async (cfg, url, price) =>
+    twzrdOnPaymentRequested(
+      { toolName: "t", arguments: {}, paymentRequired: { accepts: [offer(PAYTO, price, url)] } } as never,
+      resolveConfig(cfg),
+    ),
+  "MCP hook (legacy context)": async (cfg, url, price) =>
+    twzrdOnPaymentRequested(
+      { accepts: [offer(PAYTO, price)], context: { resource: url } } as never,
+      resolveConfig(cfg),
+    ),
+  "evaluate_x402_resource": async (cfg, url, price) =>
+    (await evaluate_x402_resource(url, offer(PAYTO, price, url) as never, cfg)).approved,
+  "withTwzrdGuard, cell on the first offer": (cfg, url, price) =>
+    guarded(cfg, url, [offer(PAYTO, price, url)]),
+  "withTwzrdGuard, cell on an alternate offer": (cfg, url, price) =>
+    guarded(cfg, url, [offer(OTHER_PAYTO, 0.01, `${ORIGIN}/read`), offer(PAYTO, price, url)]),
+  "intelligence provider (MPP seat)": async (cfg, url, price) =>
+    (
+      await createTwzrdIntelligenceProvider(cfg)({
+        protocol: "x402",
+        network: NETWORK,
+        asset: USDC,
+        amount: price.toFixed(2),
+        payTo: PAYTO,
+        resource: { url },
+      } as never)
+    ).decision !== "block",
+};
+
+for (const mode of ["template", "origin", "off"] as const) {
+  test(`every seat agrees on subject and authorization: routerPrivacy "${mode}"`, async () => {
+    const mismatches: string[] = [];
+    let cells = 0;
+    // The MCP hook warns on every refusal; the matrix refuses on purpose.
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+    for (const [routeName, route] of Object.entries(ROUTES)) {
+      for (const price of PRICES) {
+        const want = oracle(mode, route, price);
+        for (const [seatName, seat] of Object.entries(SEATS)) {
+          const { fn, wire } = stub();
+          const cfg = { ...routerProfile({ failOpen: false }), routerPrivacy: mode, routeTemplates: TEMPLATES, fetch: fn };
+          let approved: boolean | string;
+          try {
+            approved = await seat(cfg, route.url, price);
+          } catch (error) {
+            approved = `threw ${(error as Error).message}`;
+          }
+          cells += 1;
+          const mine = wire.filter((w) => w.seller_wallet === PAYTO);
+          // "off" is the unchanged pre-#478 wire: resource_name stays whatever the seat sends
+          // today (the MCP seat sends the tool name), so only the URL is the subject there.
+          // "template" and "origin" replace both fields, and that is checked for every seat.
+          const fields = (w: Wire) => (mode === "off" ? [w.resource_url] : [w.resource_url, w.resource_name]);
+          const subjects = [...new Set(mine.flatMap(fields))];
+          const label = `${seatName} | ${routeName} @ ${price}`;
+          if (approved !== want.approved) mismatches.push(`${label}: approved ${approved}, want ${want.approved}`);
+          if (subjects.length !== 1 || subjects[0] !== want.subject) {
+            mismatches.push(`${label}: sent ${JSON.stringify(subjects)}, want ${want.subject}`);
+          }
+        }
+      }
+    }
+    } finally {
+      console.warn = warn;
+    }
+    assert.equal(cells, Object.keys(ROUTES).length * PRICES.length * Object.keys(SEATS).length);
+    assert.deepEqual(mismatches, []);
+  });
+}
+
+test("the matrix is not vacuous: the oracle refuses a /write and pays an at-cap unknown subject", () => {
+  assert.deepEqual(oracle("template", ROUTES.write, 0.02), { subject: `${ORIGIN}/write`, approved: false });
+  assert.deepEqual(oracle("template", ROUTES.read, 0.04), { subject: `${ORIGIN}/read`, approved: true });
+  assert.deepEqual(oracle("template", ROUTES.noMatch, CAP), { subject: ORIGIN, approved: true });
+  assert.deepEqual(oracle("template", ROUTES.noMatch, 0.04), { subject: ORIGIN, approved: false });
+  assert.deepEqual(oracle("template", ROUTES.doubleSlash, 0.04), { subject: ORIGIN, approved: false });
+  assert.deepEqual(oracle("origin", ROUTES.write, 0.02), { subject: ORIGIN, approved: true });
+});

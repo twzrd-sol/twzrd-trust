@@ -251,8 +251,7 @@ export type TwzrdGateConfig = {
    * default) sends origin + the seller-declared route template matching
    * the resource URL, falling back to the origin alone when no template
    * matches. "origin" sends only the origin. "off" sends the full URL.
-   * Boolean true (the original 0.32.0 spelling) reads as "origin"; false
-   * reads as "off". The "template" and "origin" modes also ignore ambient
+   * Boolean true reads as "origin"; false reads as "off". The "template" and "origin" modes also ignore ambient
    * attribution env vars.
    */
   routerPrivacy?: boolean | RouterPrivacyMode;
@@ -261,9 +260,13 @@ export type TwzrdGateConfig = {
    * "template" routerPrivacy mode:
    * { "https://seller.example": ["https://seller.example/read",
    * "https://seller.example/users/:id/read"] }. A template's path
-   * segments are literals or single-segment ":param" placeholders; no
-   * query string, no concrete IDs. Templates are catalog keys the seller
-   * published — the gate only matches against them, never invents one.
+   * segments are literals or single-segment ":param", "{param}" or
+   * "[param]" placeholders; no query string, no concrete IDs. Templates are
+   * catalog keys the seller published — the gate only matches against them,
+   * never invents one. resolveConfig validates every declaration and throws
+   * a TypeError, without echoing it, for userinfo, a query or fragment,
+   * another origin, whitespace, a backslash, empty or dot segments, an
+   * encoded separator, a malformed escape or a catch-all.
    */
   routeTemplates?: Record<string, string[]>;
   /**
