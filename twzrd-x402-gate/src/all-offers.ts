@@ -181,7 +181,9 @@ export async function firstRefusedOffer(
     if (timeoutRefusal) return { offer, payTo: f.payTo, reason: timeoutRefusal };
     const approval = await twzrdApprovePayment(
       {
-        resourceUrl: (offer.resource as string | undefined) ?? opts.resourceUrl,
+        // The caller's resource is the requested one; an offer's own
+        // `resource` is the seller's claim and is only a fallback (F2).
+        resourceUrl: opts.resourceUrl ?? (offer.resource as string | undefined),
         payTo: f.payTo,
         priceUsdc: priceUsdcFromAmountMicro(f.amount, offer),
         agentIntent: opts.agentIntent,

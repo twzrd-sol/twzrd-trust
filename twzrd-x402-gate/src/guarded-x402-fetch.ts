@@ -359,7 +359,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
   // One store per call of the returned fetch: whether the pre-sign hook ran in
   // it, and the requirement the hook approved. The approval is for one payment;
   // the transport checks the payment header against it before the request is made.
-  const calls = new AsyncLocalStorage<{ checked: boolean; approved?: ApprovedRequirement; signal?: AbortSignal; holdId?: string; maxTimeoutSeconds?: number; signed?: boolean; recommendedCapMicro?: bigint }>();
+  const calls = new AsyncLocalStorage<{ checked: boolean; approved?: ApprovedRequirement; signal?: AbortSignal; holdId?: string; maxTimeoutSeconds?: number; signed?: boolean; recommendedCapMicro?: bigint; url?: string }>();
   const spendLedger = sharedFileSpendLedger(options.spendLedgerFile ?? DEFAULT_SPEND_LEDGER_FILE);
   const bound: typeof fetch = async (input, init) => {
     const call = calls.getStore();
@@ -492,7 +492,16 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
       // Match installTwzrdAutoGate's switch semantics: disabling TWZRD's
       // reputation evaluation never disables these local hard spend controls.
       if (!isTwzrdAutoGateDisabled(options.twzrd)) {
-        const result = await twzrdHook(context);
+        // This fetch owns the request, so it supplies the requested resource
+        // itself: a requirement that carries none is evaluated against the
+        // URL actually being fetched, never the 402 envelope's claim (F2).
+        // Only the evaluation sees the stamp; the caller's context is untouched.
+        const callUrl = calls.getStore()?.url;
+        const selectedReq = context.selectedRequirements ?? context.requirements;
+        const evalContext = callUrl && !selectedReq?.resource
+          ? { ...context, selectedRequirements: { ...(selectedReq ?? {}), resource: callUrl } }
+          : context;
+        const result = await twzrdHook(evalContext);
         if (result?.abort) return result;
       }
 
@@ -619,7 +628,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
     };
     // With a ledger, the caller's own {url, method, body} is bound to this call so the
     // pre-sign hook and the paid leg record the request actually being paid for.
-    const settled = calls.run({ checked: false, signal }, () =>
+    const settled = calls.run({ checked: false, signal, url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url }, () =>
       outcome ? outcome.bindCall(input, init, run) : run(),
     );
     if (!signal) return settled;

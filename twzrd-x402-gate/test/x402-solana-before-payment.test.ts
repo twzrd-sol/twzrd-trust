@@ -122,7 +122,8 @@ async function run() {
     );
     assert.equal(mapped.payTo, WASH_SELLER);
     assert.equal(mapped.amount, "50000");
-    assert.equal(mapped.resource, "https://declared.example/r");
+    // F2: the caller's requestUrl outranks the declared (seller-claimed) resource.
+    assert.equal(mapped.resource, RESOURCE);
   }
 
   // --- map: 3.0.0 declaredResource { url } + requirements.resource object ---
@@ -138,7 +139,9 @@ async function run() {
         declaredResource: { url: "https://v2.example/paid" },
       },
     );
-    assert.equal(mappedCtx.resource, "https://v2.example/paid");
+    // F2: requestUrl wins here too; the { url } flattening is exercised by
+    // the declared-only cases below and the flatten unit checks above.
+    assert.equal(mappedCtx.resource, RESOURCE);
     assert.notEqual(String(mappedCtx.resource), "[object Object]");
 
     const mappedReq = mapX402SolanaRequirements(
@@ -390,7 +393,10 @@ async function run() {
     assert.equal(outcome.signed, false, "3.0.0 object resource must still abort wash");
     assert.equal(signerInvocations, 0);
     assert.match(outcome.abortReason ?? "", /twzrd_wash_flagged|wash/i);
-    assert.equal(preflightResourceUrl, RESOURCE);
+    // F2: the caller's requestUrl is the scored subject; the declared
+    // (seller-claimed) resource no longer outranks it. The wash abort is
+    // seller-bound and fires either way.
+    assert.equal(preflightResourceUrl, "https://caller.example/paid");
   }
 
   // --- aborted signal never reaches sign ---

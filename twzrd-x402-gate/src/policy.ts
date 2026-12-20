@@ -123,6 +123,22 @@ export function isUnevaluatedCard(card: TwzrdReadinessCard): boolean {
   return "score" in card && card.score === null;
 }
 
+/**
+ * The spend ceiling every seat enforces for a card: Intel's
+ * `maximum_recommended_spend_usdc` when it carries a finite value, else
+ * `recommended_cap_usdc`. The fetch seats have always read the card this
+ * way (maximum first); since the F3 fix the pure policy reads it the same
+ * way, so a hook, the evaluator and a fetch wrapper refuse the same
+ * payment. Before, the policy ignored the maximum and approved above it.
+ */
+export function effectiveRecommendedCapUsdc(card: TwzrdReadinessCard): number | undefined {
+  const max = card.maximum_recommended_spend_usdc;
+  if (typeof max === "number" && Number.isFinite(max) && max >= 0) return max;
+  const rec = card.recommended_cap_usdc;
+  if (typeof rec === "number" && Number.isFinite(rec) && rec >= 0) return rec;
+  return undefined;
+}
+
 export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEvaluation {
   const { card, preflightMinScore, blockDecisions, gateOnCanSpend, refuseUnevaluated, refuseUncappedWarn } = input;
   const decision = card.decision ?? "warn";
@@ -160,12 +176,7 @@ export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEval
       reason: `twzrd_score_${score}_below_${preflightMinScore}`,
     };
   }
-  const recommendedCap =
-    typeof card.recommended_cap_usdc === "number" &&
-    Number.isFinite(card.recommended_cap_usdc) &&
-    card.recommended_cap_usdc >= 0
-      ? card.recommended_cap_usdc
-      : undefined;
+  const recommendedCap = effectiveRecommendedCapUsdc(card);
   // A warn is paid only under the card's own ceiling (0.13.0): intel's can_spend
   // rule for warn, and the bound the unevaluated branch already enforces. A price
   // above a known cap is refused by twzrdApprovePayment (twzrd_over_recommended_cap_*).
@@ -188,10 +199,7 @@ export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEval
     score: card.trust_score ?? null,
     card,
     reason: decision === "warn" ? "twzrd_warn_allowed" : "twzrd_allow",
-    recommendedCapUsdc:
-      typeof card.recommended_cap_usdc === "number" && Number.isFinite(card.recommended_cap_usdc)
-        ? card.recommended_cap_usdc
-        : undefined,
+    recommendedCapUsdc: effectiveRecommendedCapUsdc(card),
   };
 }
 
@@ -242,12 +250,7 @@ function evaluateUnevaluatedCard(
   }
   if (opts.gateOnCanSpend && card.can_spend === false) return refuse("twzrd_can_spend_false");
 
-  const cap =
-    typeof card.recommended_cap_usdc === "number" &&
-    Number.isFinite(card.recommended_cap_usdc) &&
-    card.recommended_cap_usdc >= 0
-      ? card.recommended_cap_usdc
-      : null;
+  const cap = effectiveRecommendedCapUsdc(card) ?? null;
   if (cap === null) return refuse(`twzrd_unevaluated_no_cap_${nullReason}`);
 
   const price =

@@ -50,8 +50,9 @@ the full URL. Seats that do not use `routerProfile` send what they sent in 0.32.
   throw on the call.
 - **The seats that read the gate config send the same subject.** `routerPrivacy` and
   `routeTemplates` reach the preflight on the x402, x402-solana and PayKit hooks
-  (`installTwzrdX402ClientHook` included), the MCP hook (the v2 envelope's `resource` as
-  well as the flat `context.resource`), `createTwzrdCloudflareX402Approval`, the MPP
+  (`installTwzrdX402ClientHook` included), the MCP hook (the caller's
+  `context.resource`; the Cloudflare approval forwards the resource it was
+  asked to approve there), `createTwzrdCloudflareX402Approval`, the MPP
   handler (pass them in `intelligenceOptions`), `evaluate_x402_resource`,
   `createTwzrdGate`, `wrapFetchWithTwzrdGate`, `withTwzrdGuard` (including its
   alternate-offer check), `safeFetch` and `createBuyerFetch`. `safeFetch`,
@@ -59,7 +60,9 @@ the full URL. Seats that do not use `routerProfile` send what they sent in 0.32.
   matrix runs these seats over `/read`, `/write`, an ID path, an undeclared route,
   `//write` and `/write/`, below, at and above the unknown-subject cap, in every mode,
   and requires the same outbound subject and the same approve or refuse from each, for
-  one resource, one offer and a card without `maximum_recommended_spend_usdc`.
+  one resource and one offer per payment. A card carrying
+  `maximum_recommended_spend_usdc` is covered by the F3 fix below, proven on the
+  hook, evaluator, guard and wrapper seats by a separate regression.
   `createBuyerFetch` keeps its own rule that a never-evaluated subject refuses, so it is
   held to the same subject and to the same decision on every evaluated subject.
   `twzrd-x402-gate/cloudflare-base`, the Base edge seat, has its own options, takes no
@@ -70,21 +73,40 @@ the full URL. Seats that do not use `routerProfile` send what they sent in 0.32.
   `routerPrivacy` is set, its `resource` is the preflight's subject, and is left out when
   the URL is not HTTP(S), instead of the concrete URL. Unset or `"off"`, it posts the
   URL as before.
-- **Fixed: the MCP hook and `createTwzrdCloudflareX402Approval` read the v2 envelope's
-  `resource.url`.** With the URL only on the envelope (`paymentRequired.resource.url`),
-  the MCP hook sent no `resource_url` and the Cloudflare approval sent the whole
-  `resource` object, so both scored an unknown subject. A caller that allows unknown
-  subjects within a cap, as `routerProfile` does, paid a URL whose card says block. They
-  now send the URL, or its router subject, and that call refuses. This holds with or
-  without `routerPrivacy`.
+- **Fixed: the resource a seat scores is the requested one, never the 402 envelope's
+  claim (F2).** A 402's `resource` is whatever the seller wrote. Before, the PayKit hook
+  stamped the envelope's `resource.url` into the requirement it scored, the MCP hook
+  read the envelope directly, and the evaluator and the guard's offer check preferred
+  an offer's own `resource` to the URL they were asked about: an envelope claiming an
+  allowed `/read` was approved while the buyer was paying a blocked `/write`. Now the
+  hooks score the selected requirement's own resource (the x402-solana hook: the
+  requirement, then the caller's `requestUrl`; its context's `declaredResource` ranks
+  last), the MCP hook scores the caller's `context.resource` — the Cloudflare approval
+  forwards the resource it was asked to approve there, so that seat keeps the subject
+  the earlier envelope fix gave it — and the guard and the evaluator score the URL
+  they were given over any offer or envelope claim. A hook given only an envelope
+  claim scores no subject, and the profile's unknown-subject fallback governs.
+  `createGuardedX402Fetch` supplies the URL it is fetching as the requested resource.
+  This holds with or without `routerPrivacy`.
+- **Fixed: `maximum_recommended_spend_usdc` is enforced on every seat (F3).** The
+  fetch wrappers read the card's maximum as the spend ceiling; the pure policy behind
+  the hooks and the evaluator read only `recommended_cap_usdc`, so a card with a
+  maximum of 0.01 and a recommended cap of 0.03 approved a 0.02 payment on the hook
+  and evaluator seats while the wrappers refused it. The policy now applies the same
+  effective ceiling (the maximum when present, else the recommended cap) everywhere;
+  the refusal on those seats names `twzrd_over_recommended_cap_*` or
+  `twzrd_unevaluated_over_cap_*`.
 New options: `routerPrivacy` and `routeTemplates` (gate config, `createBuyerFetch`, `safeFetch`).
 
 Migration: list each route you pay in `routeTemplates`, or pass
 `routerPrivacy: "off"` to keep the full URL. A `routerProfile` host that relied on
 `TWZRD_ATTRIBUTION_*` in the environment must pass `attribution` in code. A malformed
-`routeTemplates` declaration now throws at construction. A call through the MCP hook or
-the Cloudflare approval whose URL is only on the v2 envelope is now scored on that URL,
-so it can refuse where it was allowed as an unknown subject.
+`routeTemplates` declaration now throws at construction. A call through the MCP hook whose
+URL is only on the v2 envelope is scored as an unknown subject (the envelope is the
+seller's claim, F2); pass the requested resource as `context.resource`, as the
+Cloudflare approval does, to have it scored. A card's
+`maximum_recommended_spend_usdc` now also refuses on the hook and evaluator seats
+(F3), where 0.32.0 approved above it.
 
 ## 0.32.0 (2026-12-20)
 

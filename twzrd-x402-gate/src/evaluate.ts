@@ -208,9 +208,11 @@ async function evaluateResource(
     };
   }
 
+  // The caller's URL is the requested resource; the requirement's own
+  // `resource` is the seller's claim and is only a fallback (F2).
   const approval = await twzrdApprovePayment(
     {
-      resourceUrl: resource ?? resourceUrl,
+      resourceUrl: resourceUrl ?? resource,
       payTo,
       priceUsdc,
       agentIntent: "evaluate_x402_resource",

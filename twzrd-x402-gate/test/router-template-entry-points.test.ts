@@ -13,6 +13,15 @@
  * cell on the first offer and on an alternate offer, and the intelligence
  * provider the MPP seat uses. All stubs: no wallet, no network, no payment.
  *
+ * F2 (0.33.0): the 402 envelope's `resource` is the seller's claim and is
+ * never a hook's scored subject. Three seats are fed ONLY an envelope claim
+ * (the PayKit v2 seat, the install-runtime seat, the MCP v2-envelope seat):
+ * they score no subject, and the unknown-subject at-cap fallback decides
+ * (at or under the stub cap pays, above refuses) in every mode. Alternate
+ * offers name the requested resource, as a well-formed 402 does; an
+ * alternate that claims a different resource is covered by
+ * test/router-f2-f3.test.ts.
+ *
  * Run: npx tsx --test test/router-template-entry-points.test.ts
  */
 import assert from "node:assert/strict";
@@ -145,7 +154,7 @@ const SEATS: Record<string, Seat> = {
     !(await (installTwzrdAutoGate("x402-solana", cfg) as (o: unknown) => Promise<{ abort?: boolean } | void>)(
       offer(PAYTO, price, url),
     ))?.abort,
-  "PayKit hook (v2: URL on paymentRequired)": async (cfg, url, price) =>
+  "PayKit hook (envelope claim only)": async (cfg, url, price) =>
     !(await createTwzrdPayKitBeforePaymentHook(cfg)({
       selectedRequirements: offer(PAYTO, price),
       paymentRequired: { resource: { url } },
@@ -160,7 +169,7 @@ const SEATS: Record<string, Seat> = {
       { accepts: [offer(PAYTO, price)], context: { resource: url } } as never,
       resolveConfig(cfg),
     ),
-  "MCP hook (v2 context, resource on the envelope)": async (cfg, url, price) =>
+  "MCP hook (envelope claim only)": async (cfg, url, price) =>
     twzrdOnPaymentRequested(
       {
         toolName: "t",
@@ -190,7 +199,7 @@ const SEATS: Record<string, Seat> = {
   "wrapFetchWithTwzrdGate, alternate offer": async (cfg, url, price) => {
     try {
       await wrapFetchWithTwzrdGate(
-        challenge([offer(OTHER_PAYTO, 0.01, `${ORIGIN}/read`), offer(PAYTO, price, url)]) as unknown as typeof fetch,
+        challenge([offer(OTHER_PAYTO, 0.01, url), offer(PAYTO, price, url)]) as unknown as typeof fetch,
         resolveConfig(cfg),
       )(url);
       return true;
@@ -209,7 +218,7 @@ const SEATS: Record<string, Seat> = {
     } as never);
     return r.phase !== "blocked";
   },
-  "installTwzrdX402ClientHook (runtime)": async (cfg, url, price) => {
+  "installTwzrdX402ClientHook (runtime, envelope claim only)": async (cfg, url, price) => {
     let handler: ((context: unknown) => Promise<{ abort?: boolean } | void>) | undefined;
     installTwzrdX402ClientHook({ onBeforePaymentCreation: (h: never) => { handler = h; } } as never, cfg);
     return !(await handler!({ paymentRequired: { resource: { url } }, selectedRequirements: offer(PAYTO, price) }))?.abort;
@@ -223,7 +232,7 @@ const SEATS: Record<string, Seat> = {
   "withTwzrdGuard, cell on the first offer": (cfg, url, price) =>
     guarded(cfg, url, [offer(PAYTO, price, url)]),
   "withTwzrdGuard, cell on an alternate offer": (cfg, url, price) =>
-    guarded(cfg, url, [offer(OTHER_PAYTO, 0.01, `${ORIGIN}/read`), offer(PAYTO, price, url)]),
+    guarded(cfg, url, [offer(OTHER_PAYTO, 0.01, url), offer(PAYTO, price, url)]),
   "intelligence provider (MPP seat)": async (cfg, url, price) =>
     (
       await createTwzrdIntelligenceProvider(cfg)({
@@ -237,6 +246,21 @@ const SEATS: Record<string, Seat> = {
     ).decision !== "block",
 };
 
+/** Alternate-offer seats: every offer is scored at the requested subject, so
+ * the subject evidence is the whole wire, not only the PAYTO offer's entries
+ * (a refusal on the alternate short-circuits before the PAYTO offer is read). */
+const ALTERNATE_SEATS = new Set([
+  "wrapFetchWithTwzrdGate, alternate offer",
+  "withTwzrdGuard, cell on an alternate offer",
+]);
+
+/** Seats fed only a seller-claimed envelope resource: no subject is scored (F2). */
+const ENVELOPE_ONLY_SEATS = new Set([
+  "PayKit hook (envelope claim only)",
+  "MCP hook (envelope claim only)",
+  "installTwzrdX402ClientHook (runtime, envelope claim only)",
+]);
+
 for (const mode of ["template", "origin", "off"] as const) {
   test(`every seat agrees on subject and authorization: routerPrivacy "${mode}"`, async () => {
     const mismatches: string[] = [];
@@ -247,7 +271,7 @@ for (const mode of ["template", "origin", "off"] as const) {
     try {
     for (const [routeName, route] of Object.entries(ROUTES)) {
       for (const price of PRICES) {
-        const want = oracle(mode, route, price);
+        const baseWant = oracle(mode, route, price);
         for (const [seatName, seat] of Object.entries(SEATS)) {
           const { fn, wire } = stub();
           const cfg = { ...routerProfile({ failOpen: false }), routerPrivacy: mode, routeTemplates: TEMPLATES, fetch: fn };
@@ -258,15 +282,23 @@ for (const mode of ["template", "origin", "off"] as const) {
             approved = `threw ${(error as Error).message}`;
           }
           cells += 1;
+          const want = ENVELOPE_ONLY_SEATS.has(seatName)
+            ? { subject: undefined as string | undefined, approved: price <= CAP }
+            : baseWant;
           const mine = wire.filter((w) => w.seller_wallet === PAYTO);
           // "off" is the unchanged pre-#478 wire: resource_name stays whatever the seat sends
           // today (the MCP seat sends the tool name), so only the URL is the subject there.
           // "template" and "origin" replace both fields, and that is checked for every seat.
           const fields = (w: Wire) => (mode === "off" ? [w.resource_url] : [w.resource_url, w.resource_name]);
-          const subjects = [...new Set(mine.flatMap(fields))];
+          const subjectWire = ALTERNATE_SEATS.has(seatName) ? wire : mine;
+          const subjects = [...new Set(subjectWire.flatMap(fields))];
           const label = `${seatName} | ${routeName} @ ${price}`;
           if (approved !== want.approved) mismatches.push(`${label}: approved ${approved}, want ${want.approved}`);
-          if (subjects.length !== 1 || subjects[0] !== want.subject) {
+          if (want.subject === undefined) {
+            if (mine.some((w) => w.resource_url !== undefined)) {
+              mismatches.push(`${label}: sent a resource_url, want no subject`);
+            }
+          } else if (subjects.length !== 1 || subjects[0] !== want.subject) {
             mismatches.push(`${label}: sent ${JSON.stringify(subjects)}, want ${want.subject}`);
           }
         }

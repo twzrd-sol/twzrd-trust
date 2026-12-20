@@ -356,7 +356,10 @@ test("PayKit router minimizes both URL fields without mutating the signing conte
       assert.equal(aborted(await hook(context)), false);
       assert.equal(JSON.stringify(context), before);
       const body = stub.calls[0].body as Record<string, unknown>;
-      assert.equal(body.resource_url, url.startsWith("https:") ? "https://merchant.example" : undefined);
+      // F2: a resource carried on the requirement itself is the scored
+      // subject (minimized here); the envelope claim alone (nested) scores
+      // no subject at all, so nothing of it reaches the wire either way.
+      assert.equal(body.resource_url, !nested && url.startsWith("https:") ? "https://merchant.example" : undefined);
       assert.equal(body.resource_name, body.resource_url ?? "unknown_x402_resource");
       assert.equal("buyer_wallet" in body, false);
       assert.equal(JSON.stringify(stub.calls).includes("secret"), false);

@@ -251,12 +251,10 @@ export function resourceUrlFromPaymentRequired(paymentRequired: unknown): string
 }
 
 function pickReq(ctx: BeforePaymentCreationContext): X402SelectedRequirements {
-  const req = { ...(ctx.selectedRequirements ?? ctx.requirements ?? {}) };
-  if (!req.resource) {
-    const url = resourceUrlFromPaymentRequired(ctx.paymentRequired);
-    if (url) req.resource = url;
-  }
-  return req;
+  // The 402 envelope's `resource` is the seller's claim and is never stamped
+  // in as the scored subject (F2): a hook scores the selected requirement's
+  // own resource, or no subject (the profile's at-cap fallback governs).
+  return { ...(ctx.selectedRequirements ?? ctx.requirements ?? {}) };
 }
 
 /**
@@ -933,8 +931,11 @@ export function flattenDeclaredResource(
 
 /**
  * Map PayAI stock-client requirements (+ optional context) into the shared
- * evaluator input. Prefer requirement fields; fall back to challenge-declared
- * resource then the caller's request URL.
+ * evaluator input. Prefer requirement fields, then the caller's request
+ * URL; the challenge-declared resource is the seller's claim and ranks
+ * last (F2). This seat's context names the two channels separately, so
+ * the claim remains as the final fallback here; on the PayKit and MCP
+ * seats the envelope claim is not a subject at all.
  */
 export function mapX402SolanaRequirements(
   requirements: X402SelectedRequirements & Record<string, unknown>,
@@ -950,8 +951,8 @@ export function mapX402SolanaRequirements(
       : flattenDeclaredResource(reqResource as X402DeclaredResource | undefined);
   const resource =
     resourceFromReq ??
-    flattenDeclaredResource(context?.declaredResource) ??
-    context?.requestUrl;
+    context?.requestUrl ??
+    flattenDeclaredResource(context?.declaredResource);
   // Keep extra and the window on every return. Dropping extra let a caller
   // score the mapped object and never see extra.splits; dropping
   // maxTimeoutSeconds let a refused window read clean on the copy (0.30.0).
