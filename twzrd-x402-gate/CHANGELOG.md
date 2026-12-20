@@ -29,9 +29,16 @@ record client IP and other request metadata.
   headers. The preflight body is seller, resource URL and name, price,
   chain, and an intent label; it never includes `buyer_wallet` unless the
   caller set `buyerWallet`.
-- **Router preflight minimization.** The profile ignores ambient attribution and sends
-  only the HTTP(S) origin as the resource name and URL. Verify path-specific
-  scoring before enabling this profile. The original resource stays local.
+- **Router preflight minimization.** The profile ignores ambient attribution.
+  `routerPrivacy` is a mode: `"template"` (the profile default) sends origin +
+  the seller-declared route template matching the resource URL (new
+  `routeTemplates` option), falling back to the origin alone when no template
+  matches; `"origin"` sends only the HTTP(S) origin as the resource name and
+  URL; `"off"` sends the full URL. Boolean `true` reads as `"origin"`.
+  Origin-only scoring collapses path-specific evidence — an allow and a block
+  on the same host both read as unknown-subject warns (see the scoring replay
+  on PR #478) — while template mode preserves it and never discloses concrete
+  IDs or query strings. The original resource stays local.
 - **Merchant-card HTTP 401/403 is `twzrd_card_lookup_failed`.**
   `fetchMerchantCardResult` reports `{ reachable: false, lookupFailed: true,
   error: "http_401"|"http_403" }`. That is an auth/lookup failure, never an
@@ -46,7 +53,8 @@ record client IP and other request metadata.
   `twzrd_card_unseen_unknown_price`, and a price above the cap
   `twzrd_card_unseen_over_cap_<price>_gt_<cap>`. 429/5xx/timeout/bad JSON stay
   `twzrd_card_unreachable_fail_closed` unless `failOpen` is set.
-- New option: `identifyingHeaders` / `TWZRD_IDENTIFYING_HEADERS`. New reasons:
+- New options: `identifyingHeaders` / `TWZRD_IDENTIFYING_HEADERS`,
+  `routeTemplates`, and the `routerPrivacy` mode. New reasons:
   `twzrd_card_lookup_failed`, `twzrd_card_unseen_no_cap`,
   `twzrd_card_unseen_unknown_price`, `twzrd_card_unseen_over_cap_*`.
 

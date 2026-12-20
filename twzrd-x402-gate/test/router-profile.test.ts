@@ -168,7 +168,7 @@ test("the profile object is pinned, frozen, and has no failOpen default", () => 
         unsupportedNetworkMode: "observe",
         intelTimeoutMs: 2000,
         identifyingHeaders: false,
-        routerPrivacy: true,
+        routerPrivacy: "template",
       },
     );
     assert.ok(Object.isFrozen(p) && Object.isFrozen(p.blockDecisions));

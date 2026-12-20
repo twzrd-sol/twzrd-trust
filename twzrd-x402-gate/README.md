@@ -156,10 +156,14 @@ only within a known cap, and always refuses a merchant-card 401/403
 outage does. Full semantics and the case table:
 [package reference](./docs/package-reference.md#router-profile-routerprofile).
 
-**Router preflight.** The router profile ignores ambient attribution and sends only the
-HTTP(S) origin for resource name and URL. This removes exact-path catalog evidence.
-See the [scoring replay](https://github.com/twzrd-sol/twzrd-trust/pull/478) before
-enabling this profile.
+**Router preflight.** The router profile ignores ambient attribution and sends
+origin + the seller-declared route template matching the resource URL
+(`routerPrivacy: "template"`, the profile default) as resource name and URL, so
+path-class catalog evidence survives without disclosing concrete IDs or query
+strings. When no declared template matches, it sends the origin alone — the
+`"origin"` mode, under which every unlisted subject scores as unknown. See the
+[scoring replay](https://github.com/twzrd-sol/twzrd-trust/pull/478) for what
+origin-only scoring costs.
 
 ## More docs
 

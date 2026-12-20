@@ -62,7 +62,7 @@ export type TwzrdRouterProfile = Readonly<{
   unsupportedNetworkMode: "observe";
   intelTimeoutMs: 2000;
   identifyingHeaders: false;
-  routerPrivacy: true;
+  routerPrivacy: "template";
 }>;
 
 export function routerProfile(options: RouterProfileOptions): TwzrdRouterProfile {
@@ -85,7 +85,7 @@ export function routerProfile(options: RouterProfileOptions): TwzrdRouterProfile
     unsupportedNetworkMode: "observe",
     intelTimeoutMs: 2000,
     identifyingHeaders: false,
-    routerPrivacy: true,
+    routerPrivacy: "template",
   } as const;
   // Compile-time check that the profile is a gate config every seat accepts.
   const asConfig: TwzrdGateConfig = profile;
