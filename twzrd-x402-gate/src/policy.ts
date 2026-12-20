@@ -313,6 +313,8 @@ export function matchRouteTemplate(
     return undefined;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+  // A hand-built config can hold anything: a non-list is no declaration.
+  if (!Array.isArray(templates as unknown)) return undefined;
   // URL parsing percent-encodes "{id}" to "%7Bid%7D" in a path; compare
   // decoded segments on both sides. The declared template string itself
   // is what gets returned and sent, never the re-encoded form.
@@ -320,18 +322,22 @@ export function matchRouteTemplate(
   let best: { template: string; literals: number; literalChars: number } | undefined;
   for (const template of templates) {
     if (routeTemplateRefusal(url.origin, template) !== undefined) continue;
-    const tsegs = template.slice(url.origin.length + 1).split("/").map(decodePathSegment);
+    // A segment is a placeholder by how it is WRITTEN: an encoded ":id" or
+    // "{id}" is a literal that happens to decode to those characters, so it
+    // matches that text and nothing else.
+    const tsegs = template
+      .slice(url.origin.length + 1)
+      .split("/")
+      .map((raw) => ({ placeholder: isTemplatePlaceholderSegment(raw), text: decodePathSegment(raw) }));
     if (tsegs.length !== segments.length) continue;
     if (
-      !tsegs.every((ts, i) =>
-        isTemplatePlaceholderSegment(ts) ? segments[i].length > 0 : ts === segments[i],
-      )
+      !tsegs.every((ts, i) => (ts.placeholder ? segments[i].length > 0 : ts.text === segments[i]))
     ) {
       continue;
     }
-    const literalSegs = tsegs.filter((ts) => !isTemplatePlaceholderSegment(ts));
+    const literalSegs = tsegs.filter((ts) => !ts.placeholder);
     const literals = literalSegs.length;
-    const literalChars = literalSegs.reduce((n, ts) => n + ts.length, 0);
+    const literalChars = literalSegs.reduce((n, ts) => n + ts.text.length, 0);
     if (
       best === undefined ||
       literals > best.literals ||

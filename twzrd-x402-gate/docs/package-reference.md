@@ -1482,7 +1482,11 @@ backslash, an empty or trailing segment, a `.` or `..` segment (encoded or not),
 an encoded `/` or `\`, a malformed percent escape or a catch-all placeholder.
 The error names the origin and the position and never repeats the declaration.
 A config built by hand around `resolveConfig` skips a bad declaration at match
-time and sends the origin, so a malformed declaration cannot reach the wire.
+time and sends the origin, so a malformed declaration cannot reach the wire. The hooks, the
+MPP provider (router settings go in `intelligenceOptions`), `createTwzrdGate`, `withTwzrdGuard`
+and `createBuyerFetch` throw when they are built; `evaluate_x402_resource` and `safeFetch`
+resolve their config per call and throw on the call. A segment is a placeholder by how it is
+written, so an encoded `%3Aid` is the literal text `:id`.
 
 **Why not origin-only.** Origin mode is the strictest privacy setting and
 it has a measured cost: with no path, the subject is unknown, so a payable

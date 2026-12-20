@@ -1,6 +1,7 @@
 import type { ResolvedTwzrdGateConfig } from "./config.js";
 import { distinctOffers, firstRefusedOffer } from "./all-offers.js";
 import { twzrdSentinelRefusal } from "./policy.js";
+import { resourceUrlFromPaymentRequired } from "./x402-client-hook.js";
 import type { X402McpPaymentRequest, X402McpPaymentRequestedContext } from "./types.js";
 
 /**
@@ -47,7 +48,10 @@ export async function twzrdOnPaymentRequested(
     }
     const refused = await firstRefusedOffer(offers, {
       config,
-      resourceUrl: legacy.context?.resource,
+      // The v2 envelope carries the resource (`paymentRequired.resource`), the
+      // legacy flat shape carries it on `context`. An offer's own `resource`
+      // still wins inside firstRefusedOffer, as on every other seat.
+      resourceUrl: resourceUrlFromPaymentRequired(real.paymentRequired) ?? legacy.context?.resource,
       agentIntent: "x402_mcp_onPaymentRequested",
       resourceName: toolName,
       buyerWallet: (real as { buyerWallet?: string }).buyerWallet ?? (legacy.context as { buyerWallet?: string } | undefined)?.buyerWallet,

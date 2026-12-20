@@ -28,7 +28,8 @@ the full URL. Seats that do not use `routerProfile` send what they sent in 0.32.
 - **`routeTemplates` (new).** Declared per origin:
   `{ "https://seller.example": ["https://seller.example/read",
   "https://seller.example/users/:id/read"] }`. A segment is a literal or a
-  one-segment placeholder (`:id`, `{id}`, `[id]`). Matching is segment by segment: the
+  one-segment placeholder (`:id`, `{id}`, `[id]`), told apart by how it is written: an
+  encoded `%3Aid` is the literal text `:id`. Matching is segment by segment: the
   origin and the segment count are equal, literals are equal, and a placeholder faces
   one non-empty segment. The concrete URL's query and fragment are dropped first.
   Empty segments are boundaries, never noise: `//write` and `/write/` do not match a
@@ -43,15 +44,22 @@ the full URL. Seats that do not use `routerProfile` send what they sent in 0.32.
   character, backslash, empty or trailing segment, `.` or `..` segment, encoded `/` or
   `\`, malformed percent escape or catch-all placeholder. Anything else throws a
   `TypeError` that names the origin and the position and never repeats the
-  declaration, so a malformed declaration cannot reach the preflight body.
-- **One subject and one decision on every seat.** `routerPrivacy` and `routeTemplates`
-  now reach the preflight on the x402, x402-solana and PayKit hooks, the MCP hook, the
-  MPP provider, `evaluate_x402_resource` and `withTwzrdGuard` (including its
-  alternate-offer check). A replay matrix runs each of them over `/read`, `/write`, an
-  ID path and an undeclared route, below, at and above the unknown-subject cap, and
-  requires the same outbound subject and the same approve or refuse from every seat.
-
-New options: `routerPrivacy`, `routeTemplates`.
+  declaration, so a malformed declaration cannot reach the preflight body. The hooks, the
+  MPP provider, `createTwzrdGate`, `withTwzrdGuard` and `createBuyerFetch` throw when they
+  are built; `evaluate_x402_resource` and `safeFetch` resolve their config per call and
+  throw on the call.
+- **Every seat sends the same subject.** `routerPrivacy` and `routeTemplates` reach the
+  preflight on the x402, x402-solana and PayKit hooks, the MCP hook (the v2 envelope's
+  `resource` as well as the flat `context.resource`), the MPP handler (pass them in
+  `intelligenceOptions`), `evaluate_x402_resource`, `createTwzrdGate`,
+  `wrapFetchWithTwzrdGate`, `withTwzrdGuard` (including its alternate-offer check),
+  `safeFetch` and `createBuyerFetch`; the last two take both as new options. A replay
+  matrix runs these seats over `/read`, `/write`, an ID path, an undeclared route,
+  `//write` and `/write/`, below, at and above the unknown-subject cap, in every mode,
+  and requires the same outbound subject and the same approve or refuse from each.
+  `createBuyerFetch` keeps its own rule that a never-evaluated subject refuses, so it is
+  held to the same subject and to the same decision on every evaluated subject.
+New options: `routerPrivacy` and `routeTemplates` (gate config, `createBuyerFetch`, `safeFetch`).
 
 Migration: list each route you pay in `routeTemplates`, or pass
 `routerPrivacy: "off"` to keep the full URL. A `routerProfile` host that relied on

@@ -12,7 +12,7 @@
 
 import { wrapX402ClientEchoAttempt } from "./attempt-echo.js";
 import { resolveBuyerPathADefaults } from "./buyer-defaults.js";
-import { resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
+import { assertRouterPrivacyOptions, resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
 import { intelReceiptHeaders } from "./intel-headers.js";
 import { maxValidityWindowRefusal, priceUsdcFromAmountMicro, requirementAsset, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
 import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
@@ -852,6 +852,7 @@ async function evaluateHoldingSpend(
 export function createTwzrdPayKitBeforePaymentHook(
   options?: InstallX402ClientHookOptions,
 ): (context: BeforePaymentCreationContext) => Promise<BeforePaymentCreationResult> {
+  assertRouterPrivacyOptions(options);
   const pcSigner = resolvePaymentControlSigner(options?.paymentControl);
   return (context) =>
     evaluateBeforePaymentCreation(pickReq(context), options, pcSigner, context.paymentRequired);
@@ -1029,6 +1030,8 @@ export function createTwzrdBeforePaymentHook(
   requirements: X402SelectedRequirements & Record<string, unknown>,
   context?: X402SolanaBeforePaymentContext,
 ) => Promise<BeforePaymentCreationResult> {
+  // Fail fast on an invalid router-privacy option, as the PayKit hook does.
+  assertRouterPrivacyOptions(options);
   // Resolve Payment Control signer once (fail fast) — same as install path.
   const pcSigner = resolvePaymentControlSigner(options?.paymentControl);
 

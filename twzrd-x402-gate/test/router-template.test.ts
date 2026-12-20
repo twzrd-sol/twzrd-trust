@@ -377,3 +377,54 @@ test("every forwarder that carries routerPrivacy also carries routeTemplates", (
   }
   assert.deepEqual(lacking, []);
 });
+
+test("a hand-built config that holds a non-list for an origin sends the origin and never throws", async () => {
+  // Not a supported way to build a config, but it must neither fail open on a
+  // thrown TypeError nor send anything but the origin.
+  const stub = intelBySubject();
+  const base = resolveConfig({ routerPrivacy: "template", failOpen: true, fetch: stub });
+  for (const bad of [{}, "x", 7, null, { length: 1, 0: `${ORIGIN}/write` }]) {
+    const before = stub.calls.length;
+    const card = await twzrdPreflight(
+      { resource_url: `${ORIGIN}/write`, resource_name: `${ORIGIN}/write`, seller_wallet: SELLER, price_usdc: 0.03 },
+      { ...base, routeTemplates: { [ORIGIN]: bad as never } },
+    );
+    assert.equal(card?.decision, "warn", "it was scored, not treated as an outage");
+    assert.equal(stub.calls[before].body.resource_url, ORIGIN);
+    assert.equal(stub.calls[before].body.resource_name, ORIGIN);
+  }
+});
+
+test("a declaration is a placeholder by how it is written, not by what it decodes to", () => {
+  const encoded = [`${ORIGIN}/%7Bx%7D`, `${ORIGIN}/%3Aid`];
+  for (const template of encoded) {
+    assert.equal(matchRouteTemplate(`${ORIGIN}/zzz`, [template]), undefined, `${template} is a literal, not a wildcard`);
+    assert.equal(matchRouteTemplate(`${ORIGIN}/write`, [template]), undefined);
+  }
+  assert.equal(matchRouteTemplate(`${ORIGIN}/{x}`, [`${ORIGIN}/%7Bx%7D`]), `${ORIGIN}/%7Bx%7D`, "it matches the text it decodes to");
+  assert.equal(matchRouteTemplate(`${ORIGIN}/:id`, [`${ORIGIN}/%3Aid`]), `${ORIGIN}/%3Aid`);
+  // Written plainly, the same text is a placeholder.
+  assert.equal(matchRouteTemplate(`${ORIGIN}/zzz`, [`${ORIGIN}/:id`]), `${ORIGIN}/:id`);
+  assert.equal(matchRouteTemplate(`${ORIGIN}/zzz`, [`${ORIGIN}/{id}`]), `${ORIGIN}/{id}`);
+  assert.equal(matchRouteTemplate(`${ORIGIN}/zzz`, [`${ORIGIN}/[id]`]), `${ORIGIN}/[id]`);
+});
+
+test("every seat that lists config fields one by one forwards the router-privacy pair", () => {
+  // The shape that dropped routeTemplates on the evaluator and the wrapper: a
+  // resolveConfig({ ... }) literal that names identifyingHeaders but not the
+  // router options. A file may opt out only for a reason written here.
+  const EXEMPT: Record<string, string> = {
+    "paying-fetch.ts": "delivery observation after payment; it sends no preflight",
+  };
+  const missing: string[] = [];
+  const dir = new URL("../src/", import.meta.url);
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".ts") || name in EXEMPT) continue;
+    const text = readFileSync(new URL(name, dir), "utf8");
+    if (!/resolveConfig\(\{/.test(text) || !/identifyingHeaders:/.test(text)) continue;
+    for (const field of ["routerPrivacy", "routeTemplates"]) {
+      if (!new RegExp(`${field}:\\s*(?:opts\\??|options\\??|config)\\.`).test(text)) missing.push(`${name} does not forward ${field}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});

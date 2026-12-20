@@ -21,13 +21,19 @@ import { test } from "node:test";
 import { installTwzrdAutoGate } from "../src/auto-gate.js";
 import { resolveConfig } from "../src/config.js";
 import { evaluate_x402_resource } from "../src/evaluate.js";
+import { createLocalDecisionSigner } from "../src/decision-token.js";
+import { createTwzrdGate } from "../src/gate.js";
 import { createTwzrdIntelligenceProvider } from "../src/intelligence.js";
 import { twzrdOnPaymentRequested } from "../src/mcp-hook.js";
+import type { MppChallenge } from "../src/mpp-hook.js";
 import { routerProfile } from "../src/router-profile.js";
+import { safeFetch } from "../src/safe-fetch.js";
 import { withTwzrdGuard } from "../src/with-guard.js";
+import { wrapFetchWithTwzrdGate } from "../src/wrap-fetch.js";
 import {
   createTwzrdBeforePaymentHook,
   createTwzrdPayKitBeforePaymentHook,
+  installTwzrdX402ClientHook,
 } from "../src/x402-client-hook.js";
 
 const ORIGIN = "https://seller.example";
@@ -123,6 +129,14 @@ const guarded = async (cfg: NonNullable<Cfg>, url: string, accepts: unknown[]) =
   }
 };
 
+/** A merchant that answers its own origin with the 402 and sends everything else to the intel stub. */
+const merchant = (inner: typeof fetch, accepts: unknown[]) =>
+  (async (input: string | URL | Request, init?: RequestInit) => {
+    const u = String(input instanceof Request ? input.url : input);
+    if (u.startsWith(`${ORIGIN}/`)) return Response.json({ x402Version: 2, accepts }, { status: 402 });
+    return inner(input, init);
+  }) as typeof fetch;
+
 const SEATS: Record<string, Seat> = {
   "x402-solana hook": async (cfg, url, price) =>
     !(await createTwzrdBeforePaymentHook(cfg)(offer(PAYTO, price, url)))?.abort,
@@ -145,6 +159,55 @@ const SEATS: Record<string, Seat> = {
       { accepts: [offer(PAYTO, price)], context: { resource: url } } as never,
       resolveConfig(cfg),
     ),
+  "MCP hook (v2 context, resource on the envelope)": async (cfg, url, price) =>
+    twzrdOnPaymentRequested(
+      {
+        toolName: "t",
+        arguments: {},
+        paymentRequired: { x402Version: 2, resource: { url }, accepts: [offer(PAYTO, price)] },
+      } as never,
+      resolveConfig(cfg),
+    ),
+  "createTwzrdGate": async (cfg, url, price) =>
+    (
+      await createTwzrdGate(cfg).approvePayment({
+        resourceUrl: url,
+        payTo: PAYTO,
+        priceUsdc: price,
+        chain: NETWORK,
+        asset: USDC,
+      } as never)
+    ).approved,
+  "wrapFetchWithTwzrdGate, first offer": async (cfg, url, price) => {
+    try {
+      await wrapFetchWithTwzrdGate(challenge([offer(PAYTO, price)]) as unknown as typeof fetch, resolveConfig(cfg))(url);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  "wrapFetchWithTwzrdGate, alternate offer": async (cfg, url, price) => {
+    try {
+      await wrapFetchWithTwzrdGate(
+        challenge([offer(OTHER_PAYTO, 0.01, `${ORIGIN}/read`), offer(PAYTO, price, url)]) as unknown as typeof fetch,
+        resolveConfig(cfg),
+      )(url);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  "safeFetch (dry run)": async (cfg, url, price) => {
+    const r = await safeFetch({
+      ...cfg,
+      url,
+      fetch: merchant(cfg.fetch as typeof fetch, [offer(PAYTO, price)]),
+      runPayer: async () => ({ exitCode: 0, stdout: "{}", stderr: "" }),
+      deliveryCapture: false,
+      dryRun: true,
+    } as never);
+    return r.phase !== "blocked";
+  },
   "evaluate_x402_resource": async (cfg, url, price) =>
     (await evaluate_x402_resource(url, offer(PAYTO, price, url) as never, cfg)).approved,
   "withTwzrdGuard, cell on the first offer": (cfg, url, price) =>
@@ -214,4 +277,68 @@ test("the matrix is not vacuous: the oracle refuses a /write and pays an at-cap 
   assert.deepEqual(oracle("template", ROUTES.noMatch, 0.04), { subject: ORIGIN, approved: false });
   assert.deepEqual(oracle("template", ROUTES.doubleSlash, 0.04), { subject: ORIGIN, approved: false });
   assert.deepEqual(oracle("origin", ROUTES.write, 0.02), { subject: ORIGIN, approved: true });
+});
+
+test("an invalid router-privacy option fails when the seat is built, not on the first payment", () => {
+  const BAD = [
+    { routeTemplates: { [ORIGIN]: [`${ORIGIN}/write?x=1`] } },
+    { routeTemplates: { [ORIGIN]: [`${ORIGIN}//write`] } },
+    { routeTemplates: { "https://seller.example/": [`${ORIGIN}/write`] } },
+    { routerPrivacy: "junk" },
+  ];
+  const BUILD: Record<string, (o: never) => unknown> = {
+    "createTwzrdBeforePaymentHook": (o) => createTwzrdBeforePaymentHook(o),
+    "createTwzrdPayKitBeforePaymentHook": (o) => createTwzrdPayKitBeforePaymentHook(o),
+    "installTwzrdX402ClientHook": (o) => installTwzrdX402ClientHook({ onBeforePaymentCreation: () => {} } as never, o),
+    "createTwzrdIntelligenceProvider": (o) => createTwzrdIntelligenceProvider(o),
+    "createTwzrdGate": (o) => createTwzrdGate(o),
+    "withTwzrdGuard": (o) => withTwzrdGuard(fetch, o),
+  };
+  for (const [seat, build] of Object.entries(BUILD)) {
+    for (const bad of BAD) {
+      assert.throws(() => build(bad as never), TypeError, `${seat} built with ${JSON.stringify(Object.keys(bad))}`);
+    }
+    assert.doesNotThrow(
+      () => build({ routerPrivacy: "template", routeTemplates: TEMPLATES } as never),
+      `${seat} must accept a valid declaration`,
+    );
+  }
+});
+
+test("the MPP handler takes router settings through intelligenceOptions and sends the same subject", async () => {
+  const charge = (price: number): MppChallenge => ({
+    id: "ch_1",
+    realm: "seller.example",
+    method: "solana",
+    intent: "charge",
+    request: { amount: String(Math.round(price * 1e6)), currency: USDC, decimals: 6, recipient: PAYTO },
+  });
+  const mismatches: string[] = [];
+  let cells = 0;
+  for (const mode of ["template", "origin", "off"] as const) {
+    for (const name of ["read", "write", "idPath", "noMatch"] as const) {
+      const route = ROUTES[name];
+      const { fn, wire } = stub();
+      const hook = installTwzrdAutoGate("mpp", {
+        signer: createLocalDecisionSigner(),
+        resourceUrl: route.url,
+        intelligenceOptions: { ...routerProfile({ failOpen: false }), routerPrivacy: mode, routeTemplates: TEMPLATES, fetch: fn },
+      } as never) as (c: MppChallenge, h: { createCredential: () => Promise<string> }) => Promise<string | undefined>;
+      let refused = false;
+      try {
+        await hook(charge(0.02), { createCredential: async () => "cred" });
+      } catch {
+        refused = true;
+      }
+      cells += 1;
+      const want = oracle(mode, route, 0.02);
+      const fields = (w: Wire) => (mode === "off" ? [w.resource_url] : [w.resource_url, w.resource_name]);
+      const subjects = [...new Set(wire.flatMap(fields))];
+      const label = `${mode} ${name}`;
+      if (subjects.length !== 1 || subjects[0] !== want.subject) mismatches.push(`${label}: sent ${JSON.stringify(subjects)}, want ${want.subject}`);
+      if (refused === want.approved) mismatches.push(`${label}: refused ${refused}, want approved ${want.approved}`);
+    }
+  }
+  assert.equal(cells, 12);
+  assert.deepEqual(mismatches, []);
 });

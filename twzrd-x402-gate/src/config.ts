@@ -109,6 +109,19 @@ function resolveRouteTemplates(raw: unknown): Record<string, string[]> | undefin
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/**
+ * Validate the router-privacy options on their own. Factories that resolve the
+ * whole config per payment call this at construction, so an invalid mode or
+ * route template declaration fails when the hook is built, not on the first
+ * payment.
+ */
+export function assertRouterPrivacyOptions(
+  options?: Pick<TwzrdGateConfig, "routerPrivacy" | "routeTemplates">,
+): void {
+  resolveRouterPrivacyMode(options?.routerPrivacy);
+  resolveRouteTemplates(options?.routeTemplates);
+}
+
 function parseBlockDecisions(raw: string | undefined): Set<string> {
   const source = raw?.trim() || "block";
   return new Set(
