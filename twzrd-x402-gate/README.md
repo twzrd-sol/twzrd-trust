@@ -153,6 +153,11 @@ only within a known cap, and always refuses a merchant-card 401/403
 outage does. Full semantics and the case table:
 [package reference](./docs/package-reference.md#router-profile-routerprofile).
 
+**Router preflight.** The router profile ignores ambient attribution and sends only the
+HTTP(S) origin for resource name and URL. This removes exact-path catalog evidence.
+See the [scoring replay](https://github.com/twzrd-sol/twzrd-trust/pull/478) before
+enabling this profile.
+
 ## More docs
 
 | Doc | What it is |

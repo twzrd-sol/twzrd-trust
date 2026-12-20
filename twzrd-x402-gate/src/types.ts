@@ -238,6 +238,8 @@ export type TwzrdGateConfig = {
    * Attribution below is a separate opt-in.
    */
   identifyingHeaders?: boolean;
+  /** Router preflight sends at most an HTTP(S) origin and ignores attribution env vars. */
+  routerPrivacy?: boolean;
   /**
    * Optional run attribution (integration + runId). Off unless this pair is
    * set (or both `TWZRD_ATTRIBUTION_INTEGRATION` and `TWZRD_ATTRIBUTION_RUN_ID`).

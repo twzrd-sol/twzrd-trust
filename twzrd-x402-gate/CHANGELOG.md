@@ -29,6 +29,9 @@ record client IP and other request metadata.
   headers. The preflight body is seller, resource URL and name, price,
   chain, and an intent label; it never includes `buyer_wallet` unless the
   caller set `buyerWallet`.
+- **Router preflight minimization.** The profile ignores ambient attribution and sends
+  only the HTTP(S) origin as the resource name and URL. Verify path-specific
+  scoring before enabling this profile. The original resource stays local.
 - **Merchant-card HTTP 401/403 is `twzrd_card_lookup_failed`.**
   `fetchMerchantCardResult` reports `{ reachable: false, lookupFailed: true,
   error: "http_401"|"http_403" }`. That is an auth/lookup failure, never an

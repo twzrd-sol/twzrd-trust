@@ -277,6 +277,20 @@ export function buildPreflightInput(context: TwzrdApproveContext): TwzrdPrefligh
   };
 }
 
+// Only change the outbound copy. Local resource binding uses the original URL.
+function routerPreflightBody(input: TwzrdPreflightInput): TwzrdPreflightInput {
+  let origin: string | undefined;
+  if (typeof input.resource_url === "string") {
+    try {
+      const url = new URL(input.resource_url);
+      if (url.protocol === "https:" || url.protocol === "http:") origin = url.origin;
+    } catch {
+      // Malformed and relative identifiers must never fall back to the raw label.
+    }
+  }
+  return { ...input, resource_url: origin, resource_name: origin ?? "unknown_x402_resource" };
+}
+
 export async function twzrdPreflight(
   input: TwzrdPreflightInput,
   config?: ResolvedTwzrdGateConfig,
@@ -294,7 +308,7 @@ export async function twzrdPreflight(
     const resp = await cfg.fetch(`${cfg.intelBase}/v1/intel/preflight`, {
       method: "POST",
       headers,
-      body: JSON.stringify(input),
+      body: JSON.stringify(cfg.routerPrivacy ? routerPreflightBody(input) : input),
       signal,
     });
     if (!resp.ok) {
