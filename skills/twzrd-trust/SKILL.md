@@ -6,6 +6,7 @@ description: |
   ReadinessCard (allow / warn / block) from the observed Solana and Base x402 corpus. Composes
   with any x402 payer skill: discover → merchant_card wash refuse → preflight →
   gate_eval (AutoGate) when you control signing → optional pay; abort on decision=block.
+  The zero-spend buyer demo tests pre-sign refusal, not recovery after a lost paid response.
   Honesty: price_kind with price; leftover 0.05 is not a unit price; wash_flagged
   hard-stop (never soft-allow); refuse path is block / merchant refuse / refuse-fixture.
 
@@ -26,7 +27,7 @@ homepage: https://intel.twzrd.xyz
 metadata:
   version: "1.14.0"
   canonical_url: https://intel.twzrd.xyz/skill.md
-  gate_npm: twzrd-x402-gate@0.29.0
+  gate_npm: twzrd-x402-gate@0.31.0
   x402_solana_npm: x402-solana@3.0.1
   # Floor, not an exact pin: a receipt verifier should track the newest
   # signature-checking code, and an exact pin goes stale on every publish.
@@ -148,14 +149,14 @@ curl -sS -X POST https://intel.twzrd.xyz/v1/intel/preflight \
 # 2) PRIMARY seat — stock PayAI client beforePayment (x402-solana@3.0.1).
 #    Gate runs AFTER requirement selection, BEFORE signTransaction. Do not only
 #    describe the enrollment step — seat the gate on a signer path.
-npm install twzrd-x402-gate@0.29.0 x402-solana@3.0.1
+npm install twzrd-x402-gate@0.31.0 x402-solana@3.0.1
 # createX402Client({ wallet, network: "solana",
 #   beforePayment: createTwzrdBeforePaymentHook({ refuseWashFlagged: true }) })
 
 # 2b) Prove refuse-before-sign (signer=0). Published tarball has no examples/;
 #     bin/ is the proof path. Optional peers are not auto-installed, so on a
 #     cold machine run the full line first:
-# npm install twzrd-x402-gate@0.29.0 x402-solana@3.0.1 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
+# npm install twzrd-x402-gate@0.31.0 x402-solana@3.0.1 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
 # node node_modules/twzrd-x402-gate/bin/twzrd-gate-eval-refuse.js
 
 # 3) OPTIONAL Path A (paid intel) — start at 0.001 USDC /quick. Does not enforce.
@@ -216,7 +217,7 @@ exist. Correct install is `clawhub install` or `npx clawhub install` above.
 **Primary (stock PayAI `x402-solana@3.0.1`):**
 
 ```bash
-npm install twzrd-x402-gate@0.29.0 x402-solana@3.0.1
+npm install twzrd-x402-gate@0.31.0 x402-solana@3.0.1
 ```
 
 ```ts
@@ -311,7 +312,7 @@ Opt out: `requireReceipt: false` and/or `escalateOnWarn: false`.
 **Fallback CLI only** (agents that only run a script and stop do not clear W1):
 
 ```bash
-npm install twzrd-x402-gate@0.29.0 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
+npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
 node node_modules/twzrd-x402-gate/bin/twzrd-gate-eval-refuse.js
 ```
 
