@@ -196,10 +196,16 @@ test('a handshake reports the group the peer selects, including X25519 and P-256
     assert.deepEqual(got.x25519.ephemeral, { type: 'ECDH', name: 'X25519', size: 253 });
     assert.equal(got.p256.protocol, 'TLSv1.3');
     assert.deepEqual(got.p256.ephemeral, { type: 'ECDH', name: 'prime256v1', size: 256 });
-    // This Node reports a hybrid handshake as an empty ephemeral object.
-    // X25519 and P-256 above are accepted; the peer is not required to pick the hybrid.
+    // Older Node 24 builds report a hybrid handshake as an empty ephemeral
+    // object; newer ones name the group (observed on 24.19.0 and 24.22.1).
+    // Accept exactly those two shapes. X25519 and P-256 above are accepted;
+    // the peer is not required to pick the hybrid.
     assert.equal(got.hybrid.protocol, 'TLSv1.3');
-    assert.equal(Object.hasOwn(got.hybrid.ephemeral, 'name'), false);
+    if (Object.hasOwn(got.hybrid.ephemeral, 'name')) {
+      assert.deepEqual(got.hybrid.ephemeral, { type: 'TLSGroup', name: 'X25519MLKEM768' });
+    } else {
+      assert.deepEqual(got.hybrid.ephemeral, {});
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
