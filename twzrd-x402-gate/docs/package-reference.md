@@ -15,7 +15,7 @@ cannot answer. Keep the reason in a local JSONL file.
 `createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
 
 ```bash
-npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
@@ -366,7 +366,7 @@ async function quickOnWarn(card, payTo, payingFetch) {
 
 ## Demand Desk replay guard (opt-in, 0.16.1)
 
-The guard was introduced in 0.16.1 and remains opt-in in 0.32.0. The
+The guard was introduced in 0.16.1 and remains opt-in in 0.33.0. The
 [0.32.0 changelog](../CHANGELOG.md) describes the router-profile identifying-header
 opt-out and the merchant-card 401/404 fail-closed contract.
 For x402 attempt tracking, see [the outcome ledger](#outcome-ledger-outcomeledger),
@@ -466,7 +466,7 @@ refuse. Protects the **payer** from a risky **merchant** (`payTo`). Chain-neutra
 ### Default-on AutoGate (5 lines)
 
 ```bash
-npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch @x402/svm
+npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch @x402/svm
 ```
 
 ```typescript
@@ -505,7 +505,7 @@ transfer on-chain. Wash/sybil edges are primarily discounted in TWZRD scoring, n
 revenue refusal.
 
 ```bash
-npm install twzrd-x402-gate@0.32.0
+npm install twzrd-x402-gate@0.33.0
 ```
 
 ```typescript
@@ -666,7 +666,7 @@ Dogfood (one public live proof path):
 npm i twzrd-x402-gate
 ```
 
-This doc describes **0.32.0**. Check `npm view twzrd-x402-gate version` for the latest release.
+This doc describes **0.33.0**. Check `npm view twzrd-x402-gate version` for the latest release.
 
 ### CLI commands (package `bin`)
 
@@ -1466,10 +1466,23 @@ template row carries the route class's trust score and decision.
 `routeTemplates` option and matches the concrete URL segment by segment:
 equal origin, equal segment count, literals equal, a placeholder facing
 exactly one non-empty segment. Query and fragment are stripped first and
-never sent. Ties resolve deterministically — most literal segments, then
+never sent. Empty segments are boundaries, not noise: `//write` and
+`/write/` do not match a declared `/write`. Ties resolve deterministically — most literal segments, then
 most literal characters, then lexicographic order — so two seats scoring
 the same payment construct the same subject. No match falls back to the
 origin alone; the gate never invents a template.
+
+**Declarations.** `resolveConfig` validates `routeTemplates` and throws a
+`TypeError` for anything it will not send. Keys must be canonical lowercase
+HTTP(S) origins (no path, userinfo or default port) and values arrays of
+strings. A template must sit under its own origin, with segments that are
+literals or one-segment placeholders (`:id`, `{id}`, `[id]`). It may not carry
+userinfo, a query, a fragment, whitespace, a control or non-ASCII character, a
+backslash, an empty or trailing segment, a `.` or `..` segment (encoded or not),
+an encoded `/` or `\`, a malformed percent escape or a catch-all placeholder.
+The error names the origin and the position and never repeats the declaration.
+A config built by hand around `resolveConfig` skips a bad declaration at match
+time and sends the origin, so a malformed declaration cannot reach the wire.
 
 **Why not origin-only.** Origin mode is the strictest privacy setting and
 it has a measured cost: with no path, the subject is unknown, so a payable

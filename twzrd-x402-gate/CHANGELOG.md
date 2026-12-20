@@ -2,6 +2,62 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.33.0 (2026-12-20)
+
+Minor release. `routerProfile` stops sending the resource URL and path to the router
+preflight: the subject becomes the route template the seller declared, or the origin
+alone. That changes what the preflight scores, in both directions. A route with no
+declared template is scored as the origin, which has no card of its own: an
+unknown-subject warn with a null score and a small `recommended_cap_usdc`. A payment
+the full-URL card allowed then pays only within that cap and can refuse, and a route
+whose full-URL card blocked can read as that same warn and pay within the cap. Declare
+every route you pay in `routeTemplates`, or set `routerPrivacy: "off"` to keep sending
+the full URL. Seats that do not use `routerProfile` send what they sent in 0.32.0 until
+`routerPrivacy` is set.
+
+- **`routerPrivacy` mode (new; `routerProfile` pins `"template"`).** `"template"`
+  sends the origin plus the seller-declared route template that matches the resource
+  URL, as resource name and URL, and falls back to the origin alone when none
+  matches. `"origin"` sends only the HTTP(S) origin. `"off"` sends the full URL, as
+  0.32.0 did. Boolean `true` reads as `"origin"` and `false` as `"off"`. Any other
+  value throws. The original resource stays local; seller, price, chain and intent are
+  unchanged. In `"template"` and `"origin"` the gate ignores
+  `TWZRD_ATTRIBUTION_INTEGRATION` and `TWZRD_ATTRIBUTION_RUN_ID` in the environment (an
+  `attribution` option passed in code still applies), so under `routerProfile` those
+  variables no longer reach the preflight.
+- **`routeTemplates` (new).** Declared per origin:
+  `{ "https://seller.example": ["https://seller.example/read",
+  "https://seller.example/users/:id/read"] }`. A segment is a literal or a
+  one-segment placeholder (`:id`, `{id}`, `[id]`). Matching is segment by segment: the
+  origin and the segment count are equal, literals are equal, and a placeholder faces
+  one non-empty segment. The concrete URL's query and fragment are dropped first.
+  Empty segments are boundaries, never noise: `//write` and `/write/` do not match a
+  declared `/write`. When several templates match, the one with the most literal
+  segments wins, then the most literal characters, then the lexicographically first, so
+  every seat builds the same subject for the same payment. The gate only matches
+  against declared templates; it never invents one.
+- **Declarations are validated when the config resolves.** `routeTemplates` must be an
+  object keyed by canonical lowercase HTTP(S) origins (no path, userinfo or default
+  port), each holding an array of template strings. A template must sit under its own
+  origin and may carry no userinfo, query, fragment, whitespace, control or non-ASCII
+  character, backslash, empty or trailing segment, `.` or `..` segment, encoded `/` or
+  `\`, malformed percent escape or catch-all placeholder. Anything else throws a
+  `TypeError` that names the origin and the position and never repeats the
+  declaration, so a malformed declaration cannot reach the preflight body.
+- **One subject and one decision on every seat.** `routerPrivacy` and `routeTemplates`
+  now reach the preflight on the x402, x402-solana and PayKit hooks, the MCP hook, the
+  MPP provider, `evaluate_x402_resource` and `withTwzrdGuard` (including its
+  alternate-offer check). A replay matrix runs each of them over `/read`, `/write`, an
+  ID path and an undeclared route, below, at and above the unknown-subject cap, and
+  requires the same outbound subject and the same approve or refuse from every seat.
+
+New options: `routerPrivacy`, `routeTemplates`.
+
+Migration: list each route you pay in `routeTemplates`, or pass
+`routerPrivacy: "off"` to keep the full URL. A `routerProfile` host that relied on
+`TWZRD_ATTRIBUTION_*` in the environment must pass `attribution` in code. A malformed
+`routeTemplates` declaration now throws at construction.
+
 ## 0.32.0 (2026-12-20)
 
 Minor release: both changes below turn an allow into a refusal. Identifying
@@ -29,16 +85,6 @@ record client IP and other request metadata.
   headers. The preflight body is seller, resource URL and name, price,
   chain, and an intent label; it never includes `buyer_wallet` unless the
   caller set `buyerWallet`.
-- **Router preflight minimization.** The profile ignores ambient attribution.
-  `routerPrivacy` is a mode: `"template"` (the profile default) sends origin +
-  the seller-declared route template matching the resource URL (new
-  `routeTemplates` option), falling back to the origin alone when no template
-  matches; `"origin"` sends only the HTTP(S) origin as the resource name and
-  URL; `"off"` sends the full URL. Boolean `true` reads as `"origin"`.
-  Origin-only scoring collapses path-specific evidence — an allow and a block
-  on the same host both read as unknown-subject warns (see the scoring replay
-  on PR #478) — while template mode preserves it and never discloses concrete
-  IDs or query strings. The original resource stays local.
 - **Merchant-card HTTP 401/403 is `twzrd_card_lookup_failed`.**
   `fetchMerchantCardResult` reports `{ reachable: false, lookupFailed: true,
   error: "http_401"|"http_403" }`. That is an auth/lookup failure, never an
@@ -53,8 +99,7 @@ record client IP and other request metadata.
   `twzrd_card_unseen_unknown_price`, and a price above the cap
   `twzrd_card_unseen_over_cap_<price>_gt_<cap>`. 429/5xx/timeout/bad JSON stay
   `twzrd_card_unreachable_fail_closed` unless `failOpen` is set.
-- New options: `identifyingHeaders` / `TWZRD_IDENTIFYING_HEADERS`,
-  `routeTemplates`, and the `routerPrivacy` mode. New reasons:
+- New option: `identifyingHeaders` / `TWZRD_IDENTIFYING_HEADERS`. New reasons:
   `twzrd_card_lookup_failed`, `twzrd_card_unseen_no_cap`,
   `twzrd_card_unseen_unknown_price`, `twzrd_card_unseen_over_cap_*`.
 

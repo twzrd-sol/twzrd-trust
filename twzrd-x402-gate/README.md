@@ -14,7 +14,7 @@ and historical proofs live in the repository:
 ## Install
 
 ```bash
-npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
@@ -156,14 +156,14 @@ only within a known cap, and always refuses a merchant-card 401/403
 outage does. Full semantics and the case table:
 [package reference](./docs/package-reference.md#router-profile-routerprofile).
 
-**Router preflight.** The router profile ignores ambient attribution and sends
-origin + the seller-declared route template matching the resource URL
+**Router preflight (0.33.0).** The router profile ignores ambient attribution and
+sends origin + the seller-declared route template matching the resource URL
 (`routerPrivacy: "template"`, the profile default) as resource name and URL, so
 path-class catalog evidence survives without disclosing concrete IDs or query
-strings. When no declared template matches, it sends the origin alone — the
-`"origin"` mode, under which every unlisted subject scores as unknown. See the
-[scoring replay](https://github.com/twzrd-sol/twzrd-trust/pull/478) for what
-origin-only scoring costs.
+strings. A route with no declared template is sent as the origin alone, which
+scores as an unknown subject: a warn with no score and a small cap. Declare every
+route you pay in `routeTemplates` (an invalid declaration throws at construction),
+or set `routerPrivacy: "off"` to send the full URL.
 
 ## More docs
 
