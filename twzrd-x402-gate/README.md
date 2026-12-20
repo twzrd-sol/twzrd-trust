@@ -71,18 +71,11 @@ the [package reference](./docs/package-reference.md#refuse-before-you-sign-witho
 
 ## Which entry point?
 
-| You are… | Use |
-|---|---|
-| Starting a new integration | `createBuyerFetch` |
-| Already using an official `x402Client` | `installTwzrdAutoGate(client)` |
-| Using PayKit (`createPayKitClient`) | `installTwzrdAutoGate("pay-kit")` |
-| Using PayAI `createX402Client({ beforePayment })` | `installTwzrdAutoGate("x402-solana")` |
-| Using MPP (`Mppx.create({ onChallenge })`) | `installTwzrdAutoGate("mpp")` |
-| Using the `@x402/mcp` client | `twzrdOnPaymentRequested` |
-| Running a router or payment proxy that gates its users' payments | [`routerProfile({ failOpen })`](#router-profile) on a client hook or fetch wrapper |
-| Keeping an older integration | `createGuardedX402Fetch`, `withTwzrdGuard`, `wrapFetchWithTwzrdGate`, or `twzrd.safeFetch` |
-
-Seat-specific wiring, spend-ledger scope, Path A paid hops, and quote binding:
+New integrations start with `createBuyerFetch` (above). Seats already on an
+official `x402Client`, PayKit, PayAI `beforePayment`, MPP, or `@x402/mcp`,
+routers gating their users' payments ([`routerProfile`](#router-profile)),
+and the older wrappers each wire differently — the full matrix, seat-specific
+wiring, spend-ledger scope, Path A paid hops, and quote binding live in the
 [package reference](./docs/package-reference.md#which-entry-point).
 
 ## Defaults by entry point
@@ -152,27 +145,13 @@ host env cannot turn the constant client/caller tags back on for that config.
 
 ## Router profile
 
-```ts
-import { createTwzrdPayKitBeforePaymentHook, routerProfile } from "twzrd-x402-gate";
-
-client.onBeforePaymentCreation(
-  createTwzrdPayKitBeforePaymentHook(routerProfile({ failOpen: false })),
-);
-```
-
-`failOpen` has no default: choose what a 5xx/429/timeout/bad-JSON intel outage
-does. HTTP 401/403 on `/merchant_card/` is `twzrd_card_lookup_failed` and
-always refuses (`failOpen` does not open it). HTTP 404 stays unseen: pay only
-within a known preflight cap, else `twzrd_card_unseen_*`.
-
-| Case | `routerProfile` | Package defaults |
-|---|---|---|
-| Identifying / attribution headers | omitted unless you pass `attribution` or spread `identifyingHeaders: true` | omitted unless you opt in |
-| Merchant card HTTP 401/403 | refuse (`twzrd_card_lookup_failed`) | same |
-| Merchant card HTTP 404, price within a known cap | pays | refuses (`twzrd_wash_unknown`) |
-| Merchant card HTTP 404, over-cap / no cap / unknown price | refuse (`twzrd_card_unseen_*`) | refuses (`twzrd_wash_unknown`) |
-| Seller intel has never evaluated, price at or under the card cap | pays | refuses (`twzrd_unevaluated_subject_*`) |
-| Wash flagged | refuses | refuses, unless a soft `washMaxUsdc` is set |
+`routerProfile({ failOpen })` is a frozen config, not its own fetch wrapper,
+for routers and payment proxies gating their users' payments. It pins
+`identifyingHeaders: false`, pays an unevaluated seller or a 404-unseen card
+only within a known cap, and always refuses a merchant-card 401/403
+(`twzrd_card_lookup_failed`). `failOpen` has no default: choose what an intel
+outage does. Full semantics and the case table:
+[package reference](./docs/package-reference.md#router-profile-routerprofile).
 
 ## More docs
 
