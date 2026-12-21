@@ -922,7 +922,7 @@ export type X402SolanaBeforePaymentContext = {
 export function flattenDeclaredResource(
   declared?: X402DeclaredResource,
 ): string | undefined {
-  if (typeof declared === "string") return declared;
+  if (typeof declared === "string") return declared.length > 0 ? declared : undefined;
   if (declared && typeof declared.url === "string" && declared.url.length > 0) {
     return declared.url;
   }

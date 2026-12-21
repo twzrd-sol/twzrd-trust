@@ -307,7 +307,7 @@ for (const mode of ["template", "origin", "off"] as const) {
             // The MCP offers-only seat must still record its preflight:
             // an empty trace proves nothing, and the recorded name is
             // the unknown-subject marker (round-3 review note).
-            if (seatName === "MCP hook (v2 offers only, no caller route)") {
+            if (seatName === "MCP hook (v2 offers only, no caller route)" || seatName === "MCP hook (envelope claim only)") {
               if (mine.length === 0) {
                 mismatches.push(`${label}: no preflight recorded, want a recorded no-subject preflight`);
               }

@@ -500,3 +500,21 @@ test("F2 round 4: the MCP hook names a no-subject preflight in off mode too", as
   assert.equal(allowed, true);
   assert.deepEqual(names, ["unknown_x402_resource"]);
 });
+
+test("F2 round 5: an empty-string MCP resource is no subject, named unknown in off mode", async () => {
+  const seen: Array<[unknown, unknown]> = [];
+  const fn = (async (input: unknown, init?: { body?: unknown }) => {
+    const u = String(input);
+    if (u.includes("/merchant_card/")) return Response.json({ wash_flagged: false, wash_confidence: "full" });
+    const b = JSON.parse(String(init?.body)) as { resource_url?: unknown; resource_name?: unknown };
+    seen.push([b.resource_url ?? null, b.resource_name]);
+    return Response.json({ readiness_card: cardForR2(undefined) });
+  }) as unknown as typeof fetch;
+  const cfg = resolveConfig({ ...routerProfile({ failOpen: false }), routerPrivacy: "off" as const, fetch: fn });
+  const allowed = await twzrdOnPaymentRequested(
+    { accepts: [mk(undefined, 0.02)], context: { resource: "" } } as never,
+    cfg,
+  );
+  assert.equal(allowed, true);
+  assert.deepEqual(seen, [[null, "unknown_x402_resource"]]);
+});
