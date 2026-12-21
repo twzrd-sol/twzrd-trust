@@ -931,11 +931,12 @@ export function flattenDeclaredResource(
 
 /**
  * Map PayAI stock-client requirements (+ optional context) into the shared
- * evaluator input. Prefer requirement fields, then the caller's request
- * URL; the challenge-declared resource is the seller's claim and ranks
- * last (F2). This seat's context names the two channels separately, so
- * the claim remains as the final fallback here; on the PayKit and MCP
- * seats the envelope claim is not a subject at all.
+ * evaluator input. The scored resource is the buyer's requested route --
+ * the context's requestUrl -- and nothing else (F2): the requirement's
+ * own resource and the challenge-declared resource are the seller's
+ * claims, kept for comparison only, and neither is an authorization
+ * fallback on any seat. With no buyer route the mapped resource is
+ * absent and the caller's unknown-subject policy governs.
  */
 export function mapX402SolanaRequirements(
   requirements: X402SelectedRequirements & Record<string, unknown>,
@@ -944,15 +945,10 @@ export function mapX402SolanaRequirements(
   const fields = resolveRequirementFields(requirements);
   const payTo = fields.payTo;
   const amount = fields.amount;
-  const reqResource = requirements.resource;
-  const resourceFromReq =
-    typeof reqResource === "string"
-      ? reqResource
-      : flattenDeclaredResource(reqResource as X402DeclaredResource | undefined);
   const resource =
-    resourceFromReq ??
-    context?.requestUrl ??
-    flattenDeclaredResource(context?.declaredResource);
+    typeof context?.requestUrl === "string" && context.requestUrl.length > 0
+      ? context.requestUrl
+      : undefined;
   // Keep extra and the window on every return. Dropping extra let a caller
   // score the mapped object and never see extra.splits; dropping
   // maxTimeoutSeconds let a refused window read clean on the copy (0.30.0).
@@ -1045,7 +1041,13 @@ export function createTwzrdBeforePaymentHook(
       };
     }
     const mapped = mapX402SolanaRequirements(requirements, context);
-    if (mapped.resource) requirements.resource = mapped.resource;
-    return evaluateBeforePaymentCreation(requirements, options, pcSigner);
+    // Evaluate a copy whose resource is the buyer's route, or no
+    // resource at all: the caller's original requirement must not
+    // reintroduce its own (seller-claimed) resource when the mapped
+    // route is absent (F2).
+    const evalRequirements = { ...requirements };
+    if (mapped.resource) evalRequirements.resource = mapped.resource;
+    else delete evalRequirements.resource;
+    return evaluateBeforePaymentCreation(evalRequirements, options, pcSigner);
   };
 }

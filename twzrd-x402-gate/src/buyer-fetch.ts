@@ -17,7 +17,7 @@ import {
   type ApprovedRequirement,
 } from "./payment-binding.js";
 import { maxValidityWindowRefusal, isUsdcRequirement, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
-import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
+import { effectiveRecommendedCapUsdc, twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
 import type { SpendLedger } from "./policy-runtime.js";
 import { DEFAULT_SPEND_LEDGER_FILE, sharedFileSpendLedger } from "./spend-ledger-file.js";
 import type { X402ClientLike } from "./x402-client-hook.js";
@@ -459,7 +459,7 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
         const code = approval.reason.split(/[ (]/)[0];
         return refuse(attempt, code, undefined, { detail: reasonDetail(approval.reason, code), intel });
       }
-      const capUsdc = approval.card.maximum_recommended_spend_usdc ?? approval.card.recommended_cap_usdc;
+      const capUsdc = effectiveRecommendedCapUsdc(approval.card);
       if (typeof capUsdc === "number" && Number.isFinite(capUsdc) && capUsdc >= 0) {
         let capMicro: bigint;
         try { capMicro = toMicroUsd(String(capUsdc)); }

@@ -210,3 +210,146 @@ test("F2: the evaluator scores its URL argument over the offer's claim, in both 
     assert.deepEqual([...new Set(sent)], [`${ORIGIN}/read`]);
   }
 });
+
+// ---------------------------------------------------------------------------
+// F2 round 2 (founder's expanded replay on 0537390, then his GO): the
+// requirement's own resource and the declared resource are claims too.
+// The solana hook, AutoGate and createGuardedX402Fetch score the
+// buyer-requested route; with no buyer route there is no subject.
+// F3 round 2: the lower valid ceiling governs.
+// ---------------------------------------------------------------------------
+import { installTwzrdAutoGate } from "../src/auto-gate.js";
+
+const cardForR2 = (url: string | undefined) =>
+  url === `${ORIGIN}/read`
+    ? { decision: "allow", trust_score: 80, can_spend: true }
+    : url === `${ORIGIN}/write`
+      ? { decision: "block", trust_score: 32, can_spend: false }
+      : { decision: "warn", trust_score: null, null_reason: "unknown_subject", can_spend: false, recommended_cap_usdc: 0.03 };
+
+import { createGuardedX402Fetch } from "../src/guarded-x402-fetch.js";
+import { x402Client } from "@x402/fetch";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("F2 round 2: solana hook scores the buyer's route, never the requirement's claim", async () => {
+  const { fn, sent } = intel(cardForR2);
+  const hook = createTwzrdBeforePaymentHook(cfgFor(fn));
+  // Buyer asks /write; the selected requirement claims /read.
+  const refused = await hook(mk(`${ORIGIN}/read`, 0.02) as never, { requestUrl: `${ORIGIN}/write` } as never);
+  assert.equal(Boolean((refused as { abort?: boolean })?.abort), true);
+  assert.deepEqual(sent, [`${ORIGIN}/write`]);
+  // Buyer asks /read; the requirement claims /write.
+  const ok = await hook(mk(`${ORIGIN}/write`, 0.02) as never, { requestUrl: `${ORIGIN}/read` } as never);
+  assert.equal(Boolean((ok as { abort?: boolean })?.abort), false);
+  assert.deepEqual(sent, [`${ORIGIN}/write`, `${ORIGIN}/read`]);
+});
+
+test("F2 round 2: AutoGate scores the buyer's route, never the requirement's claim", async () => {
+  const { fn, sent } = intel(cardForR2);
+  const gate = installTwzrdAutoGate("x402-solana", cfgFor(fn)) as unknown as (
+    o: unknown, c?: unknown,
+  ) => Promise<{ abort?: boolean } | void>;
+  const refused = await gate(mk(`${ORIGIN}/read`, 0.02), { requestUrl: `${ORIGIN}/write` });
+  assert.equal(Boolean(refused?.abort), true);
+  assert.deepEqual(sent, [`${ORIGIN}/write`]);
+});
+
+test("F2 round 2: no buyer route -> no subject, whatever the claims say", async () => {
+  const { fn, sent } = intel(cardForR2);
+  const hook = createTwzrdBeforePaymentHook(cfgFor(fn));
+  // The requirement claims /read (allow 80) but there is no buyer route:
+  // the subject is unknown, so the at-cap fallback governs.
+  const atCap = await hook(mk(`${ORIGIN}/read`, 0.02) as never, { declaredResource: `${ORIGIN}/read` } as never);
+  assert.equal(Boolean((atCap as { abort?: boolean })?.abort), false);
+  assert.deepEqual(sent, [undefined]);
+  const overCap = await hook(mk(`${ORIGIN}/read`, 0.04) as never, {} as never);
+  assert.equal(Boolean((overCap as { abort?: boolean })?.abort), true);
+  assert.deepEqual(sent, [undefined, undefined]);
+});
+
+test("F2 round 2: guarded fetch scores the fetched URL, never the offer's claim", async (t) => {
+  const run = async (fetchUrl: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "twzrd-f2r2-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const { fn, sent } = intel(cardForR2);
+    let payloads = 0;
+    const scheme = {
+      scheme: "exact",
+      async createPaymentPayload(x402Version: number, req: Record<string, unknown>) {
+        payloads += 1;
+        return {
+          x402Version,
+          payload: {
+            authorization: {
+              from: "BuyerWa11et1111111111111111111111111111111",
+              to: req.payTo as string,
+              value: req.amount as string,
+              validAfter: "0",
+              validBefore: "9999999999",
+              nonce: "0x00",
+            },
+            signature: "0x",
+          },
+        };
+      },
+    };
+    const client = new x402Client();
+    client.setSpendControls(false);
+    client.register(NETWORK, scheme as never);
+    const offer = { ...mk(`${ORIGIN}/read`, 0.02), extra: { name: "USD Coin", version: "2" } };
+    const payment = { x402Version: 2, resource: { url: `${ORIGIN}/read` }, accepts: [offer] };
+    const transport: typeof fetch = async (input, init) => {
+      const request = new Request(input as Parameters<typeof fetch>[0], init);
+      if (request.headers.has("payment-signature")) return Response.json({ ok: true });
+      return new Response(null, {
+        status: 402,
+        headers: { "payment-required": Buffer.from(JSON.stringify(payment)).toString("base64") },
+      });
+    };
+    const pay = createGuardedX402Fetch({
+      client,
+      fetch: transport,
+      maxPricePerCall: "0.05",
+      hourlyBudgetCap: "1.00",
+      spendLedgerFile: join(dir, "spend.jsonl"),
+      twzrd: cfgFor(fn),
+    });
+    let status: number | undefined;
+    let error: unknown;
+    try {
+      status = (await pay(fetchUrl)).status;
+    } catch (e) {
+      error = e;
+    }
+    return { status, error, payloads, sent };
+  };
+
+  // The offer (and its envelope) claim /read; the buyer fetches /write.
+  const write = await run(`${ORIGIN}/write`);
+  assert.equal(write.payloads, 0, "no payment payload may be created for /write");
+  assert.ok(write.error || write.status !== 200, "the /write fetch must not complete as paid");
+  assert.deepEqual(write.sent, [`${ORIGIN}/write`]);
+
+  // Control: fetching the /read URL the offer claims pays normally.
+  const read = await run(`${ORIGIN}/read`);
+  assert.equal(read.status, 200);
+  assert.equal(read.payloads, 1);
+  assert.deepEqual(read.sent, [`${ORIGIN}/read`]);
+});
+
+test("F3 round 2: the lower valid ceiling governs on the evaluator", async () => {
+  const price = 0.02;
+  const evalWith = async (caps: Record<string, unknown>) => {
+    const { fn } = intel(() => ({ decision: "allow", trust_score: 80, can_spend: true, ...caps }));
+    return (await evaluate_x402_resource(`${ORIGIN}/read`, mk(`${ORIGIN}/read`, price) as never, cfgFor(fn))).approved;
+  };
+  assert.equal(await evalWith({ maximum_recommended_spend_usdc: 0.03, recommended_cap_usdc: 0.01 }), false, "max 0.03 over rec 0.01: the lower ceiling refuses 0.02");
+  assert.equal(await evalWith({ maximum_recommended_spend_usdc: 0.01, recommended_cap_usdc: 0.03 }), false, "max 0.01 under rec 0.03: the lower ceiling refuses 0.02");
+  assert.equal(await evalWith({ maximum_recommended_spend_usdc: 0, recommended_cap_usdc: 0.03 }), false, "a zero maximum counts: it refuses any positive price");
+  assert.equal(await evalWith({ maximum_recommended_spend_usdc: 0.03 }), true, "maximum alone still binds as before");
+  assert.equal(await evalWith({ recommended_cap_usdc: 0.01 }), false, "recommended alone still binds as before");
+  assert.equal(await evalWith({ maximum_recommended_spend_usdc: "0.03", recommended_cap_usdc: 0.01 }), false, "a malformed maximum is ignored; the valid recommended cap governs");
+  assert.equal(await evalWith({ maximum_recommended_spend_usdc: 0.03, recommended_cap_usdc: 0.03 }), true, "agreeing ceilings at 0.03 approve 0.02");
+});

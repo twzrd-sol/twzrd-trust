@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { preferHybridTlsGroups } from "./tls-groups.js";
 import { twzrdSentinelRefusal } from "./binding-plane.js";
+import { effectiveRecommendedCapUsdc } from "./policy.js";
 import { createHash, createPublicKey, randomUUID, verify as edVerify } from "node:crypto";
 import { isTwzrdAutoGateDisabled } from "./auto-gate.js";
 import { wrapFetchRecordFulfillment, type FulfillmentRecord } from "./fulfillment-record.js";
@@ -419,7 +420,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
     onApproval(approval) {
       const supplied = options.twzrd?.onApproval;
       try { supplied?.(approval); } catch { /* observer */ }
-      const cap = approval.card.maximum_recommended_spend_usdc ?? approval.card.recommended_cap_usdc;
+      const cap = effectiveRecommendedCapUsdc(approval.card);
       const activeCall = calls.getStore();
       try { if (activeCall) activeCall.recommendedCapMicro = typeof cap === "number" && Number.isFinite(cap) && cap >= 0 ? toMicroUsd(String(cap)) : undefined; }
       catch { if (activeCall) activeCall.recommendedCapMicro = undefined; }
@@ -493,12 +494,13 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
       // reputation evaluation never disables these local hard spend controls.
       if (!isTwzrdAutoGateDisabled(options.twzrd)) {
         // This fetch owns the request, so it supplies the requested resource
-        // itself: a requirement that carries none is evaluated against the
-        // URL actually being fetched, never the 402 envelope's claim (F2).
+        // itself: the requirement is evaluated against the URL actually
+        // being fetched, whether or not the selected offer claims a
+        // different one, and never against the 402 envelope's claim (F2).
         // Only the evaluation sees the stamp; the caller's context is untouched.
         const callUrl = calls.getStore()?.url;
         const selectedReq = context.selectedRequirements ?? context.requirements;
-        const evalContext = callUrl && !selectedReq?.resource
+        const evalContext = callUrl
           ? { ...context, selectedRequirements: { ...(selectedReq ?? {}), resource: callUrl } }
           : context;
         const result = await twzrdHook(evalContext);

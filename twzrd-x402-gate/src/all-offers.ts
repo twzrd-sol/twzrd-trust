@@ -8,7 +8,7 @@ import {
   resolveRequirementFields,
   isUsdcRequirement,
 } from "./payto.js";
-import { twzrdApprovePayment } from "./policy.js";
+import { effectiveRecommendedCapUsdc, twzrdApprovePayment } from "./policy.js";
 import { toMicroUsd } from "./intent.js";
 
 /**
@@ -182,8 +182,10 @@ export async function firstRefusedOffer(
     const approval = await twzrdApprovePayment(
       {
         // The caller's resource is the requested one; an offer's own
-        // `resource` is the seller's claim and is only a fallback (F2).
-        resourceUrl: opts.resourceUrl ?? (offer.resource as string | undefined),
+        // `resource` is the seller's claim and is never the scored
+        // subject (F2). No caller route -> no subject: the profile's
+        // unknown-subject policy governs the alternate offer too.
+        resourceUrl: opts.resourceUrl,
         payTo: f.payTo,
         priceUsdc: priceUsdcFromAmountMicro(f.amount, offer),
         agentIntent: opts.agentIntent,
@@ -199,7 +201,7 @@ export async function firstRefusedOffer(
     // Keep the quote-only wrappers aligned with buyerFetch: Intel's returned
     // spend ceiling is authoritative even when can_spend=false on a warn.
     if (isUsdcRequirement(offer) && f.amount !== undefined && /^\d+$/.test(f.amount)) {
-      const cap = approval.card.maximum_recommended_spend_usdc ?? approval.card.recommended_cap_usdc;
+      const cap = effectiveRecommendedCapUsdc(approval.card);
       if (typeof cap === "number" && Number.isFinite(cap) && cap >= 0 && BigInt(f.amount) > toMicroUsd(String(cap))) {
         return { offer, payTo: f.payTo, reason: "intel_recommended_cap_exceeded" };
       }

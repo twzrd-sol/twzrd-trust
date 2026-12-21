@@ -149,17 +149,21 @@ const merchant = (inner: typeof fetch, accepts: unknown[]) =>
 
 const SEATS: Record<string, Seat> = {
   "x402-solana hook": async (cfg, url, price) =>
-    !(await createTwzrdBeforePaymentHook(cfg)(offer(PAYTO, price, url)))?.abort,
-  "x402-solana via installTwzrdAutoGate": async (cfg, url, price) =>
-    !(await (installTwzrdAutoGate("x402-solana", cfg) as (o: unknown) => Promise<{ abort?: boolean } | void>)(
+    !(await createTwzrdBeforePaymentHook(cfg)(
       offer(PAYTO, price, url),
+      { requestUrl: url } as never,
+    ))?.abort,
+  "x402-solana via installTwzrdAutoGate": async (cfg, url, price) =>
+    !(await (installTwzrdAutoGate("x402-solana", cfg) as (o: unknown, c?: unknown) => Promise<{ abort?: boolean } | void>)(
+      offer(PAYTO, price, url),
+      { requestUrl: url },
     ))?.abort,
   "PayKit hook (envelope claim only)": async (cfg, url, price) =>
     !(await createTwzrdPayKitBeforePaymentHook(cfg)({
       selectedRequirements: offer(PAYTO, price),
       paymentRequired: { resource: { url } },
     }))?.abort,
-  "MCP hook (v2 context)": async (cfg, url, price) =>
+  "MCP hook (v2 offers only, no caller route)": async (cfg, url, price) =>
     twzrdOnPaymentRequested(
       { toolName: "t", arguments: {}, paymentRequired: { accepts: [offer(PAYTO, price, url)] } } as never,
       resolveConfig(cfg),
@@ -254,9 +258,11 @@ const ALTERNATE_SEATS = new Set([
   "withTwzrdGuard, cell on an alternate offer",
 ]);
 
-/** Seats fed only a seller-claimed envelope resource: no subject is scored (F2). */
+/** Seats with no trusted buyer route -- only seller-claimed resources
+ * (the envelope's, or the offers' own): no subject is scored (F2). */
 const ENVELOPE_ONLY_SEATS = new Set([
   "PayKit hook (envelope claim only)",
+  "MCP hook (v2 offers only, no caller route)",
   "MCP hook (envelope claim only)",
   "installTwzrdX402ClientHook (runtime, envelope claim only)",
 ]);

@@ -124,18 +124,25 @@ export function isUnevaluatedCard(card: TwzrdReadinessCard): boolean {
 }
 
 /**
- * The spend ceiling every seat enforces for a card: Intel's
- * `maximum_recommended_spend_usdc` when it carries a finite value, else
- * `recommended_cap_usdc`. The fetch seats have always read the card this
- * way (maximum first); since the F3 fix the pure policy reads it the same
- * way, so a hook, the evaluator and a fetch wrapper refuse the same
- * payment. Before, the policy ignored the maximum and approved above it.
+ * The spend ceiling every seat enforces for a card: the LOWER of
+ * Intel's `maximum_recommended_spend_usdc` and `recommended_cap_usdc`
+ * among the values that carry a finite, non-negative number (zero
+ * counts), else undefined. The first F3 fix made the maximum win,
+ * which made the seats agree but relaxed payments the recommended
+ * cap alone refused whenever the maximum was the larger value; the
+ * founder's ruling is that the lower valid ceiling governs, so no
+ * card can widen another field's limit. The fetch seats read the
+ * same helper, so a hook, the evaluator and a fetch wrapper refuse
+ * the same payment.
  */
 export function effectiveRecommendedCapUsdc(card: TwzrdReadinessCard): number | undefined {
+  const valid = (v: unknown): v is number =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0;
   const max = card.maximum_recommended_spend_usdc;
-  if (typeof max === "number" && Number.isFinite(max) && max >= 0) return max;
   const rec = card.recommended_cap_usdc;
-  if (typeof rec === "number" && Number.isFinite(rec) && rec >= 0) return rec;
+  if (valid(max) && valid(rec)) return Math.min(max, rec);
+  if (valid(max)) return max;
+  if (valid(rec)) return rec;
   return undefined;
 }
 

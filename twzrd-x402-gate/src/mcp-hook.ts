@@ -53,8 +53,8 @@ export async function twzrdOnPaymentRequested(
       // v2 envelope's `resource` is the seller's claim and is never the
       // scored subject on this seat (F2): with no caller-supplied resource
       // the subject is unknown and the profile's at-cap fallback governs.
-      // Inside firstRefusedOffer the caller's resource wins over an offer's
-      // own `resource`, as on every other seat.
+      // Inside firstRefusedOffer an offer's own resource field is
+      // never the scored subject, as on every other seat.
       resourceUrl: flattenDeclaredResource(legacy.context?.resource as X402DeclaredResource | undefined),
       agentIntent: "x402_mcp_onPaymentRequested",
       resourceName: toolName,

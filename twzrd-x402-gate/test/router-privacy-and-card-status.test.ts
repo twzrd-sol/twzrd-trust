@@ -87,7 +87,10 @@ const reasonOf = (r: { reason?: string } | void | undefined) => String(r?.reason
 
 test("routerProfile preflight sends no identifying headers and no buyer_wallet", async () => {
   const stub = intel(ALLOW, CLEAN);
-  const r = await createTwzrdBeforePaymentHook({ ...routerProfile({ failOpen: false }), fetch: stub })(req("10000"));
+  const r = await createTwzrdBeforePaymentHook({ ...routerProfile({ failOpen: false }), fetch: stub })(
+    req("10000"),
+    { requestUrl: "https://merchant.example/paid" } as never,
+  );
   assert.equal(aborted(r), false, reasonOf(r));
   const preflight = stub.calls.find((c) => c.url.includes("/v1/intel/preflight"));
   assert.ok(preflight, "preflight was called");

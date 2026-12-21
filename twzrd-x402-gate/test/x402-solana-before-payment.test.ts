@@ -156,7 +156,28 @@ async function run() {
         declaredResource: { url: "https://declared-loses.example/r" },
       },
     );
-    assert.equal(mappedReq.resource, "https://req.example/r");
+    // F2 round 2: the buyer's requestUrl outranks the requirement's own
+    // resource too -- both seller-side fields are claims, comparison only.
+    assert.equal(mappedReq.resource, RESOURCE);
+
+    // No buyer route: neither the requirement's resource nor the
+    // declared resource is an authorization fallback; the mapped
+    // resource is absent and the unknown-subject policy governs.
+    const mappedClaimOnly = mapX402SolanaRequirements(
+      {
+        payTo: WASH_SELLER,
+        amount: "1",
+        network: "solana",
+        resource: "https://req.example/r",
+      },
+      { declaredResource: "https://declared.example/r" },
+    );
+    assert.equal(mappedClaimOnly.resource, undefined);
+    const mappedDeclaredOnly = mapX402SolanaRequirements(
+      { payTo: WASH_SELLER, amount: "1", network: "solana" },
+      { declaredResource: { url: "https://declared.example/r" } },
+    );
+    assert.equal(mappedDeclaredOnly.resource, undefined);
 
     const mappedFallback = mapX402SolanaRequirements(
       { payTo: WASH_SELLER, amount: "1", network: "solana" },
