@@ -8,7 +8,7 @@ import {
   resolveRequirementFields,
   isUsdcRequirement,
 } from "./payto.js";
-import { effectiveRecommendedCapUsdc, twzrdApprovePayment } from "./policy.js";
+import { capUsdcToMicroUsd, effectiveRecommendedCapUsdc, twzrdApprovePayment } from "./policy.js";
 import { toMicroUsd } from "./intent.js";
 
 /**
@@ -202,7 +202,7 @@ export async function firstRefusedOffer(
     // spend ceiling is authoritative even when can_spend=false on a warn.
     if (isUsdcRequirement(offer) && f.amount !== undefined && /^\d+$/.test(f.amount)) {
       const cap = effectiveRecommendedCapUsdc(approval.card);
-      if (typeof cap === "number" && Number.isFinite(cap) && cap >= 0 && BigInt(f.amount) > toMicroUsd(String(cap))) {
+      if (typeof cap === "number" && Number.isFinite(cap) && cap >= 0 && BigInt(f.amount) > capUsdcToMicroUsd(cap)) {
         return { offer, payTo: f.payTo, reason: "intel_recommended_cap_exceeded" };
       }
     }

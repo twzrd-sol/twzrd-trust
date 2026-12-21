@@ -17,7 +17,7 @@ import {
   type ApprovedRequirement,
 } from "./payment-binding.js";
 import { maxValidityWindowRefusal, isUsdcRequirement, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
-import { effectiveRecommendedCapUsdc, twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
+import { capUsdcToMicroUsd, effectiveRecommendedCapUsdc, twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
 import type { SpendLedger } from "./policy-runtime.js";
 import { DEFAULT_SPEND_LEDGER_FILE, sharedFileSpendLedger } from "./spend-ledger-file.js";
 import type { X402ClientLike } from "./x402-client-hook.js";
@@ -462,7 +462,7 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
       const capUsdc = effectiveRecommendedCapUsdc(approval.card);
       if (typeof capUsdc === "number" && Number.isFinite(capUsdc) && capUsdc >= 0) {
         let capMicro: bigint;
-        try { capMicro = toMicroUsd(String(capUsdc)); }
+        try { capMicro = capUsdcToMicroUsd(capUsdc); }
         catch { return refuse(attempt, "intel_recommended_cap_exceeded", undefined, { detail: `intel cap ${capUsdc} unreadable`, intel }); }
         if (micro > (capMicro < max ? capMicro : max)) {
           return refuse(attempt, "intel_recommended_cap_exceeded", undefined,

@@ -135,6 +135,26 @@ export function isUnevaluatedCard(card: TwzrdReadinessCard): boolean {
  * same helper, so a hook, the evaluator and a fetch wrapper refuse
  * the same payment.
  */
+/**
+ * Convert a valid ceiling to micro-units without ever throwing: the
+ * decimal text is floored at 6 places, so a fractional ceiling like
+ * 0.0200001 becomes 20000 micro (stricter, never wider). The strict
+ * parser (toMicroUsd) throws past 6 decimals; in the alternate-offer
+ * check that throw escaped and, on the MCP seat under failOpen,
+ * approved the whole offer set unchecked (F3 round 3). A ceiling
+ * below one micro-unit floors to zero; an exponential-magnitude
+ * ceiling is effectively unbounded and converts by arithmetic.
+ */
+export function capUsdcToMicroUsd(cap: number): bigint {
+  const s = String(cap);
+  if (!/^\d+(\.\d+)?$/.test(s)) {
+    return cap < 1 ? 0n : BigInt(Math.floor(cap * 1_000_000));
+  }
+  const [whole, frac = ""] = s.split(".");
+  const frac6 = (frac + "000000").slice(0, 6);
+  return BigInt(whole) * 1_000_000n + BigInt(frac6 || "0");
+}
+
 export function effectiveRecommendedCapUsdc(card: TwzrdReadinessCard): number | undefined {
   const valid = (v: unknown): v is number =>
     typeof v === "number" && Number.isFinite(v) && v >= 0;
@@ -184,6 +204,25 @@ export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEval
     };
   }
   const recommendedCap = effectiveRecommendedCapUsdc(card);
+  // The ceiling binds here, in the pure evaluation, not only in the
+  // wrapper's post-check (F3 round 3): a price above the effective
+  // ceiling refuses with the same reason twzrdApprovePayment used to
+  // produce downstream, so a direct consumer of this evaluator gets
+  // the same answer as every seat.
+  if (
+    recommendedCap !== undefined &&
+    typeof input.priceUsdc === "number" &&
+    Number.isFinite(input.priceUsdc) &&
+    input.priceUsdc > recommendedCap
+  ) {
+    return {
+      approved: false,
+      verdict: "block",
+      score: card.trust_score ?? null,
+      card,
+      reason: `twzrd_over_recommended_cap_${input.priceUsdc}_gt_${recommendedCap}`,
+    };
+  }
   // A warn is paid only under the card's own ceiling (0.13.0): intel's can_spend
   // rule for warn, and the bound the unevaluated branch already enforces. A price
   // above a known cap is refused by twzrdApprovePayment (twzrd_over_recommended_cap_*).

@@ -304,6 +304,17 @@ for (const mode of ["template", "origin", "off"] as const) {
             if (mine.some((w) => w.resource_url !== undefined)) {
               mismatches.push(`${label}: sent a resource_url, want no subject`);
             }
+            // The MCP offers-only seat must still record its preflight:
+            // an empty trace proves nothing, and the recorded name is
+            // the unknown-subject marker (round-3 review note).
+            if (seatName === "MCP hook (v2 offers only, no caller route)") {
+              if (mine.length === 0) {
+                mismatches.push(`${label}: no preflight recorded, want a recorded no-subject preflight`);
+              }
+              if (mode !== "off" && mine.some((w) => w.resource_name !== "unknown_x402_resource")) {
+                mismatches.push(`${label}: resource_name ${JSON.stringify(mine.map((w) => w.resource_name))}, want unknown_x402_resource`);
+              }
+            }
           } else if (subjects.length !== 1 || subjects[0] !== want.subject) {
             mismatches.push(`${label}: sent ${JSON.stringify(subjects)}, want ${want.subject}`);
           }

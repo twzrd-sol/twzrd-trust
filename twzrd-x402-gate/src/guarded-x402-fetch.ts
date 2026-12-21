@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { preferHybridTlsGroups } from "./tls-groups.js";
 import { twzrdSentinelRefusal } from "./binding-plane.js";
-import { effectiveRecommendedCapUsdc } from "./policy.js";
+import { capUsdcToMicroUsd, effectiveRecommendedCapUsdc } from "./policy.js";
 import { createHash, createPublicKey, randomUUID, verify as edVerify } from "node:crypto";
 import { isTwzrdAutoGateDisabled } from "./auto-gate.js";
 import { wrapFetchRecordFulfillment, type FulfillmentRecord } from "./fulfillment-record.js";
@@ -422,7 +422,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
       try { supplied?.(approval); } catch { /* observer */ }
       const cap = effectiveRecommendedCapUsdc(approval.card);
       const activeCall = calls.getStore();
-      try { if (activeCall) activeCall.recommendedCapMicro = typeof cap === "number" && Number.isFinite(cap) && cap >= 0 ? toMicroUsd(String(cap)) : undefined; }
+      try { if (activeCall) activeCall.recommendedCapMicro = typeof cap === "number" && Number.isFinite(cap) && cap >= 0 ? capUsdcToMicroUsd(cap) : undefined; }
       catch { if (activeCall) activeCall.recommendedCapMicro = undefined; }
     },
   });
@@ -500,9 +500,24 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
         // Only the evaluation sees the stamp; the caller's context is untouched.
         const callUrl = calls.getStore()?.url;
         const selectedReq = context.selectedRequirements ?? context.requirements;
-        const evalContext = callUrl
+        const stripClaim = (r: Record<string, unknown> | undefined) => {
+          if (!r) return r;
+          const copy = { ...r };
+          delete copy.resource;
+          return copy;
+        };
+        let evalContext: BeforePaymentCreationContext = callUrl
           ? { ...context, selectedRequirements: { ...(selectedReq ?? {}), resource: callUrl } }
-          : context;
+          : { ...context };
+        if (!callUrl) {
+          // No fetched URL on this call: the requirement's own resource
+          // is the seller's claim, so the evaluation copy carries none
+          // (F2) -- the unknown-subject policy governs.
+          const strippedSel = stripClaim(selectedReq as Record<string, unknown> | undefined);
+          if (strippedSel) evalContext = { ...evalContext, selectedRequirements: strippedSel as typeof selectedReq };
+          const strippedReq = stripClaim(context.requirements as Record<string, unknown> | undefined);
+          if (strippedReq) evalContext = { ...evalContext, requirements: strippedReq as typeof context.requirements };
+        }
         const result = await twzrdHook(evalContext);
         if (result?.abort) return result;
       }

@@ -209,10 +209,11 @@ async function evaluateResource(
   }
 
   // The caller's URL is the requested resource; the requirement's own
-  // `resource` is the seller's claim and is only a fallback (F2).
+  // `resource` is the seller's claim and is never a fallback (F2): a
+  // nullish caller URL scores no subject.
   const approval = await twzrdApprovePayment(
     {
-      resourceUrl: resourceUrl ?? resource,
+      resourceUrl: resourceUrl ?? undefined,
       payTo,
       priceUsdc,
       agentIntent: "evaluate_x402_resource",

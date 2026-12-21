@@ -471,7 +471,7 @@ export async function safeFetch(opts: SafeFetchOptions): Promise<SafeFetchResult
 
   const approval = await twzrdApprovePayment(
     {
-      resourceUrl: resource ?? opts.url,
+      resourceUrl: opts.url,
       payTo,
       priceUsdc,
       agentIntent: "twzrd_safe_fetch",
@@ -528,7 +528,7 @@ export async function safeFetch(opts: SafeFetchOptions): Promise<SafeFetchResult
   const offers = distinctOffers(candidates);
   const refused = await firstRefusedOffer(offers, {
     config: cfg,
-    resourceUrl: resource ?? opts.url,
+    resourceUrl: opts.url,
     agentIntent: "twzrd_safe_fetch",
     skip: first,
   });

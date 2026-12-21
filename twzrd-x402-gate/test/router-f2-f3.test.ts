@@ -353,3 +353,86 @@ test("F3 round 2: the lower valid ceiling governs on the evaluator", async () =>
   assert.equal(await evalWith({ maximum_recommended_spend_usdc: "0.03", recommended_cap_usdc: 0.01 }), false, "a malformed maximum is ignored; the valid recommended cap governs");
   assert.equal(await evalWith({ maximum_recommended_spend_usdc: 0.03, recommended_cap_usdc: 0.03 }), true, "agreeing ceilings at 0.03 approve 0.02");
 });
+
+// ---------------------------------------------------------------------------
+// Round 3 (Codex review of 0f347f6, founder GO): safeFetch scores the
+// fetched URL only; a fractional ceiling can never throw or skip the
+// alternate-offer check; the pure policy evaluator applies the ceiling
+// itself; a nullish evaluator URL scores no subject.
+// ---------------------------------------------------------------------------
+import { safeFetch } from "../src/safe-fetch.js";
+import { evaluateReadinessCard } from "../src/policy.js";
+
+test("F2 round 3: safeFetch scores the fetched URL, never the offer's claim", async () => {
+  const { fn, sent } = intel(cardForR2);
+  const merchant = (async (input: unknown, init?: unknown) => {
+    const u = String(input instanceof Request ? input.url : input);
+    if (u.startsWith(`${ORIGIN}/`)) {
+      return Response.json(
+        { x402Version: 2, accepts: [mk(`${ORIGIN}/read`, 0.02)] },
+        { status: 402 },
+      );
+    }
+    return fn(input as never, init as never);
+  }) as unknown as typeof fetch;
+  const r = await safeFetch({
+    ...cfgFor(fn),
+    url: `${ORIGIN}/write`,
+    fetch: merchant,
+    runPayer: async () => ({ exitCode: 0, stdout: "{}", stderr: "" }),
+    deliveryCapture: false,
+    dryRun: true,
+  } as never);
+  assert.equal(r.phase, "blocked");
+  assert.ok(sent.length > 0, "a preflight was recorded");
+  assert.ok(sent.every((s) => s === `${ORIGIN}/write`), `subjects were ${JSON.stringify(sent)}`);
+});
+
+test("F3 round 3: a fractional ceiling floors to micro and never skips the alternate-offer check", async () => {
+  const fracCard = (url: string | undefined) =>
+    url === `${ORIGIN}/read`
+      ? {
+          decision: "allow", trust_score: 80, can_spend: true,
+          maximum_recommended_spend_usdc: 0.03, recommended_cap_usdc: 0.0200001,
+        }
+      : cardForR2(url);
+  const { fn } = intel(fracCard);
+  const cfg = resolveConfig({ ...routerProfile({ failOpen: true }), routerPrivacy: "off" as const, fetch: fn });
+  // First offer 0.01 (under the floored 0.020000 ceiling), alternate
+  // 0.025 (over it). Before the fix the conversion threw on the
+  // seventh decimal and the MCP catch-all approved the set unchecked.
+  const allowed = await twzrdOnPaymentRequested(
+    {
+      accepts: [mk(`${ORIGIN}/read`, 0.01), mk(`${ORIGIN}/read`, 0.025, OTHER_PAYTO)],
+      context: { resource: `${ORIGIN}/read` },
+    } as never,
+    cfg,
+  );
+  assert.equal(allowed, false);
+});
+
+test("F3 round 3: the pure policy evaluator applies the ceiling itself", () => {
+  const r = evaluateReadinessCard({
+    card: {
+      decision: "allow", trust_score: 80, can_spend: true,
+      maximum_recommended_spend_usdc: 0.01, recommended_cap_usdc: 0.03,
+    } as never,
+    priceUsdc: 0.02,
+    preflightMinScore: 40,
+    blockDecisions: new Set(["block"]),
+    gateOnCanSpend: true,
+    refuseUnevaluated: true,
+    refuseUncappedWarn: true,
+  });
+  assert.equal(r.approved, false);
+  assert.ok(r.reason.startsWith("twzrd_over_recommended_cap_"), r.reason);
+});
+
+test("F2 round 3: a nullish evaluator URL scores no subject", async () => {
+  const { fn, sent } = intel(cardForR2);
+  const over = await evaluate_x402_resource(undefined as never, mk(`${ORIGIN}/read`, 0.04) as never, cfgFor(fn));
+  assert.equal(over.approved, false);
+  const atCap = await evaluate_x402_resource(undefined as never, mk(`${ORIGIN}/read`, 0.02) as never, cfgFor(fn));
+  assert.equal(atCap.approved, true);
+  assert.deepEqual(sent, [undefined, undefined]);
+});
