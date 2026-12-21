@@ -311,7 +311,7 @@ for (const mode of ["template", "origin", "off"] as const) {
               if (mine.length === 0) {
                 mismatches.push(`${label}: no preflight recorded, want a recorded no-subject preflight`);
               }
-              if (mode !== "off" && mine.some((w) => w.resource_name !== "unknown_x402_resource")) {
+              if (mine.some((w) => w.resource_name !== "unknown_x402_resource")) {
                 mismatches.push(`${label}: resource_name ${JSON.stringify(mine.map((w) => w.resource_name))}, want unknown_x402_resource`);
               }
             }

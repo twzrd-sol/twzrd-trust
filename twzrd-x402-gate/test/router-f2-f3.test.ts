@@ -436,3 +436,67 @@ test("F2 round 3: a nullish evaluator URL scores no subject", async () => {
   assert.equal(atCap.approved, true);
   assert.deepEqual(sent, [undefined, undefined]);
 });
+
+// ---------------------------------------------------------------------------
+// Round 4 (Codex review of 5b51eb4, founder GO): the ceiling conversion
+// is exact BigInt decimal arithmetic; the MCP hook names every
+// no-subject preflight unknown_x402_resource in all modes.
+// ---------------------------------------------------------------------------
+import { capUsdcToMicroUsd } from "../src/policy.js";
+
+test("F3 round 4: cap conversion is exact at the boundaries", () => {
+  assert.equal(capUsdcToMicroUsd(0.0200001), 20000n);
+  assert.equal(capUsdcToMicroUsd(0.03), 30000n);
+  assert.equal(capUsdcToMicroUsd(2.5), 2500000n);
+  assert.equal(capUsdcToMicroUsd(1e-7), 0n);
+  assert.equal(capUsdcToMicroUsd(1e21), 10n ** 27n);
+  assert.equal(capUsdcToMicroUsd(1e303), 10n ** 309n);
+});
+
+test("F3 round 4: an astronomical ceiling cannot skip the alternate-offer check", async () => {
+  // The alternate is a different payee whose card blocks. Before the
+  // exact conversion, the first offer's 1e303 ceiling threw inside the
+  // alternate-offer loop and the MCP fail-open catch approved the set
+  // with the alternate never checked (one preflight).
+  const seen: Array<[unknown, unknown]> = [];
+  const fn = (async (input: unknown, init?: { body?: unknown }) => {
+    const u = String(input);
+    if (u.includes("/merchant_card/")) return Response.json({ wash_flagged: false, wash_confidence: "full" });
+    const b = JSON.parse(String(init?.body)) as { resource_url?: unknown; seller_wallet?: unknown };
+    seen.push([b.resource_url, b.seller_wallet]);
+    const card =
+      b.seller_wallet === OTHER_PAYTO
+        ? { decision: "block", trust_score: 32, can_spend: false }
+        : { decision: "allow", trust_score: 80, can_spend: true, maximum_recommended_spend_usdc: 1e303 };
+    return Response.json({ readiness_card: card });
+  }) as unknown as typeof fetch;
+  const cfg = resolveConfig({ ...routerProfile({ failOpen: true }), routerPrivacy: "off" as const, fetch: fn });
+  const allowed = await twzrdOnPaymentRequested(
+    {
+      accepts: [mk(`${ORIGIN}/read`, 0.01), mk(`${ORIGIN}/read`, 0.02, OTHER_PAYTO)],
+      context: { resource: `${ORIGIN}/read` },
+    } as never,
+    cfg,
+  );
+  assert.equal(allowed, false);
+  assert.deepEqual(seen, [
+    [`${ORIGIN}/read`, PAYTO],
+    [`${ORIGIN}/read`, OTHER_PAYTO],
+  ]);
+});
+
+test("F2 round 4: the MCP hook names a no-subject preflight in off mode too", async () => {
+  const names: unknown[] = [];
+  const fn = (async (input: unknown, init?: { body?: unknown }) => {
+    const u = String(input);
+    if (u.includes("/merchant_card/")) return Response.json({ wash_flagged: false, wash_confidence: "full" });
+    const b = JSON.parse(String(init?.body)) as { resource_name?: unknown; resource_url?: unknown };
+    names.push(b.resource_name);
+    const card = cardForR2(typeof b.resource_url === "string" ? b.resource_url : undefined);
+    return Response.json({ readiness_card: card });
+  }) as unknown as typeof fetch;
+  const cfg = resolveConfig({ ...routerProfile({ failOpen: false }), routerPrivacy: "off" as const, fetch: fn });
+  const allowed = await twzrdOnPaymentRequested({ accepts: [mk(undefined, 0.02)] } as never, cfg);
+  assert.equal(allowed, true);
+  assert.deepEqual(names, ["unknown_x402_resource"]);
+});

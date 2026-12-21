@@ -146,13 +146,17 @@ export function isUnevaluatedCard(card: TwzrdReadinessCard): boolean {
  * ceiling is effectively unbounded and converts by arithmetic.
  */
 export function capUsdcToMicroUsd(cap: number): bigint {
-  const s = String(cap);
-  if (!/^\d+(\.\d+)?$/.test(s)) {
-    return cap < 1 ? 0n : BigInt(Math.floor(cap * 1_000_000));
-  }
-  const [whole, frac = ""] = s.split(".");
-  const frac6 = (frac + "000000").slice(0, 6);
-  return BigInt(whole) * 1_000_000n + BigInt(frac6 || "0");
+  // Exact decimal arithmetic on the number's shortest round-trip text
+  // (plain or exponent form): micro = digits x 10^(exp - fracLen + 6),
+  // floored by BigInt division when the shift is negative. No floating
+  // point anywhere: 1e303 converts exactly instead of overflowing to
+  // Infinity, and 1e21 lands on exactly 10^27 micro, never a micro
+  // above the ceiling (round-4 review).
+  const m = /^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(String(cap));
+  if (!m) return 0n;
+  const digits = BigInt(m[1] + (m[2] ?? ""));
+  const shift = BigInt(m[3] ?? "0") - BigInt((m[2] ?? "").length) + 6n;
+  return shift >= 0n ? digits * 10n ** shift : digits / 10n ** -shift;
 }
 
 export function effectiveRecommendedCapUsdc(card: TwzrdReadinessCard): number | undefined {

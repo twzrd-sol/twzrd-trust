@@ -57,7 +57,10 @@ export async function twzrdOnPaymentRequested(
       // never the scored subject, as on every other seat.
       resourceUrl: flattenDeclaredResource(legacy.context?.resource as X402DeclaredResource | undefined),
       agentIntent: "x402_mcp_onPaymentRequested",
-      resourceName: toolName,
+      // The tool name is the resource name only when a resource is
+      // actually scored; with no subject the preflight is named
+      // unknown_x402_resource in every routerPrivacy mode.
+      resourceName: flattenDeclaredResource(legacy.context?.resource as X402DeclaredResource | undefined) ? toolName : undefined,
       buyerWallet: (real as { buyerWallet?: string }).buyerWallet ?? (legacy.context as { buyerWallet?: string } | undefined)?.buyerWallet,
     });
     if (refused) {
