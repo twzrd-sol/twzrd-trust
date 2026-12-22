@@ -2,6 +2,121 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.33.0 (2026-12-20)
+
+Minor release. `routerProfile` stops sending the resource URL and path to the router
+preflight: the subject becomes the route template the seller declared, or the origin
+alone. That changes what the preflight scores, in both directions. A route with no
+declared template is scored as the origin, which has no card of its own: an
+unknown-subject warn with a null score and a small `recommended_cap_usdc`. A payment
+the full-URL card allowed then pays only within that cap and can refuse, and a route
+whose full-URL card blocked can read as that same warn and pay within the cap. Declare
+every route you pay in `routeTemplates`, or set `routerPrivacy: "off"` to keep sending
+the full URL. Seats that do not use `routerProfile` send what they sent in 0.32.0 until
+`routerPrivacy` is set, except for the envelope fix under "Fixed" below.
+
+- **`routerPrivacy` mode (new; `routerProfile` pins `"template"`).** `"template"`
+  sends the origin plus the seller-declared route template that matches the resource
+  URL, as resource name and URL, and falls back to the origin alone when none
+  matches. `"origin"` sends only the HTTP(S) origin. `"off"` sends the full URL, as
+  0.32.0 did. Boolean `true` reads as `"origin"` and `false` as `"off"`. Any other
+  value throws. The original resource stays local; seller, price, chain and intent are
+  unchanged. In `"template"` and `"origin"` the gate ignores
+  `TWZRD_ATTRIBUTION_INTEGRATION` and `TWZRD_ATTRIBUTION_RUN_ID` in the environment (an
+  `attribution` option passed in code still applies), so under `routerProfile` those
+  variables no longer reach the preflight.
+- **`routeTemplates` (new).** Declared per origin:
+  `{ "https://seller.example": ["https://seller.example/read",
+  "https://seller.example/users/:id/read"] }`. A segment is a literal or a
+  one-segment placeholder (`:id`, `{id}`, `[id]`), told apart by how it is written: an
+  encoded `%3Aid` is the literal text `:id`. Matching is segment by segment: the
+  origin and the segment count are equal, literals are equal, and a placeholder faces
+  one non-empty segment. The concrete URL's query and fragment are dropped first.
+  Empty segments are boundaries, never noise: `//write` and `/write/` do not match a
+  declared `/write`. When several templates match, the one with the most literal
+  segments wins, then the most literal characters, then the lexicographically first, so
+  every seat builds the same subject for the same payment. The gate only matches
+  against declared templates; it never invents one.
+- **Declarations are validated when the config resolves.** `routeTemplates` must be an
+  object keyed by canonical lowercase HTTP(S) origins (no path, userinfo or default
+  port), each holding an array of template strings. A template must sit under its own
+  origin and may carry no userinfo, query, fragment, whitespace, control or non-ASCII
+  character, backslash, empty or trailing segment, `.` or `..` segment, encoded `/` or
+  `\`, malformed percent escape or catch-all placeholder. Anything else throws a
+  `TypeError` that names the origin and the position and never repeats the
+  declaration, so a malformed declaration cannot reach the preflight body. The hooks, the
+  MPP provider, `createTwzrdGate`, `withTwzrdGuard` and `createBuyerFetch` throw when they
+  are built; `evaluate_x402_resource` and `safeFetch` resolve their config per call and
+  throw on the call.
+- **The seats that read the gate config send the same subject.** `routerPrivacy` and
+  `routeTemplates` reach the preflight on the x402, x402-solana and PayKit hooks
+  (`installTwzrdX402ClientHook` included), the MCP hook (the caller's
+  `context.resource`; the Cloudflare approval forwards the resource it was
+  asked to approve there), `createTwzrdCloudflareX402Approval`, the MPP
+  handler (pass them in `intelligenceOptions`), `evaluate_x402_resource`,
+  `createTwzrdGate`, `wrapFetchWithTwzrdGate`, `withTwzrdGuard` (including its
+  alternate-offer check), `safeFetch` and `createBuyerFetch`. `safeFetch`,
+  `createBuyerFetch` and `createTwzrdPayingFetch` take both as new options. A replay
+  matrix runs these seats over `/read`, `/write`, an ID path, an undeclared route,
+  `//write` and `/write/`, below, at and above the unknown-subject cap, in every mode,
+  and requires the same outbound subject and the same approve or refuse from each, for
+  one resource and one offer per payment. A card carrying
+  `maximum_recommended_spend_usdc` is covered by the F3 fix below, proven on the
+  hook, evaluator, guard and wrapper seats by a separate regression.
+  `createBuyerFetch` keeps its own rule that a never-evaluated subject refuses, so it is
+  held to the same subject and to the same decision on every evaluated subject.
+  `twzrd-x402-gate/cloudflare-base`, the Base edge seat, has its own options, takes no
+  `routerPrivacy` and sends the offer's resource as before.
+- **The delivery observation names the same subject.** After a paid call, `safeFetch`
+  and `createTwzrdPayingFetch` post a delivery observation to Intel (on by default;
+  `deliveryCapture: false` or `TWZRD_DELIVERY_CAPTURE=0` turns it off). Where
+  `routerPrivacy` is set, its `resource` is the preflight's subject, and is left out when
+  the URL is not HTTP(S), instead of the concrete URL. Unset or `"off"`, it posts the
+  URL as before.
+- **Fixed: the resource a seat scores is the buyer's requested route, never a
+  seller-written one (F2).** A 402's `resource` — on the envelope, on the selected
+  requirement, on an offer, or in the challenge's declared resource — is whatever
+  the seller wrote. Before, seats scored those claims: the PayKit hook stamped the
+  envelope's `resource.url` into the requirement it scored, the MCP hook read the
+  envelope directly, the x402-solana hook preferred the requirement's own resource
+  and fell back to the declared one, the guard's offer check fell back to an
+  offer's own `resource`, and `createGuardedX402Fetch` let the offer's claim stand
+  whenever the requirement carried one: a claim of an allowed `/read` was approved
+  while the buyer was paying a blocked `/write`. Now every seat derives the scored
+  route from a trusted buyer target before any privacy setting applies — the
+  x402-solana hook scores only its context's `requestUrl`, the guarded fetch
+  scores the URL it is fetching, the MCP hook and the Cloudflare approval score
+  the caller's `context.resource`, and the guard and the evaluator score the URL
+  they were given. Seller-written resources are kept for comparison only and are
+  never an authorization fallback on any seat; the original requirement cannot
+  reintroduce its resource when the mapped route is absent. With no trusted
+  route a seat scores no subject, and the profile's unknown-subject fallback
+  governs. This holds with or without `routerPrivacy`.
+- **Fixed: `maximum_recommended_spend_usdc` is enforced on every seat, at the
+  lower valid ceiling (F3).** The fetch wrappers read the card's maximum as the
+  spend ceiling; the pure policy behind the hooks and the evaluator read only
+  `recommended_cap_usdc`, so a card with a maximum of 0.01 and a recommended cap
+  of 0.03 approved a 0.02 payment on the hook and evaluator seats while the
+  wrappers refused it. Every seat now applies one effective ceiling: the lower
+  of `maximum_recommended_spend_usdc` and `recommended_cap_usdc` among the
+  values that are finite and non-negative — zero counts, a malformed value is
+  ignored, and a single valid field binds as before — so no card field can widen
+  another field's limit, and a stricter buyer-side limit still applies on top.
+  The refusal names `twzrd_over_recommended_cap_*` or
+  `twzrd_unevaluated_over_cap_*`.
+New options: `routerPrivacy` and `routeTemplates` (gate config, `createBuyerFetch`, `safeFetch`).
+
+Migration: list each route you pay in `routeTemplates`, or pass
+`routerPrivacy: "off"` to keep the full URL. A `routerProfile` host that relied on
+`TWZRD_ATTRIBUTION_*` in the environment must pass `attribution` in code. A malformed
+`routeTemplates` declaration now throws at construction. A call whose only resource is seller-written — on the v2 envelope, on the
+selected requirement, on an offer, or declared by the challenge — is scored as
+an unknown subject (F2); pass the requested resource through the seat's buyer
+channel (the solana hook's `requestUrl`, the MCP hook's `context.resource`) to
+have it scored. The lower of a card's `maximum_recommended_spend_usdc` and
+`recommended_cap_usdc` now refuses on every seat (F3), where 0.32.0 approved
+above the maximum on the hook and evaluator seats.
+
 ## 0.32.0 (2026-12-20)
 
 Minor release: both changes below turn an allow into a refusal. Identifying

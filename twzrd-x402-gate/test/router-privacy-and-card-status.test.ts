@@ -17,7 +17,7 @@ import { fetchMerchantCardResult } from "../src/merchant-card.js";
 import { twzrdApprovePayment, twzrdPreflight } from "../src/policy.js";
 import { routerProfile } from "../src/router-profile.js";
 import { CLIENT_VERSION } from "../src/version.js";
-import { createTwzrdBeforePaymentHook } from "../src/x402-client-hook.js";
+import { createTwzrdBeforePaymentHook, createTwzrdPayKitBeforePaymentHook } from "../src/x402-client-hook.js";
 
 const SOL = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -87,7 +87,10 @@ const reasonOf = (r: { reason?: string } | void | undefined) => String(r?.reason
 
 test("routerProfile preflight sends no identifying headers and no buyer_wallet", async () => {
   const stub = intel(ALLOW, CLEAN);
-  const r = await createTwzrdBeforePaymentHook({ ...routerProfile({ failOpen: false }), fetch: stub })(req("10000"));
+  const r = await createTwzrdBeforePaymentHook({ ...routerProfile({ failOpen: false }), fetch: stub })(
+    req("10000"),
+    { requestUrl: "https://merchant.example/paid" } as never,
+  );
   assert.equal(aborted(r), false, reasonOf(r));
   const preflight = stub.calls.find((c) => c.url.includes("/v1/intel/preflight"));
   assert.ok(preflight, "preflight was called");
@@ -104,7 +107,7 @@ test("routerProfile preflight sends no identifying headers and no buyer_wallet",
   assert.equal("buyer_wallet" in body, false, "preflight body must not include buyer_wallet");
   assert.equal(body.buyer_wallet, undefined);
   assert.equal(body.seller_wallet, SELLER);
-  assert.equal(body.resource_url, "https://merchant.example/paid");
+  assert.equal(body.resource_url, "https://merchant.example");
   assert.equal(body.price_usdc, 0.01);
   assert.equal(body.chain, SOL);
   assert.equal(body.agent_intent, "x402_onBeforePaymentCreation");
@@ -309,4 +312,60 @@ test("card 429, 5xx, timeout and bad JSON stay fail-closed; failOpen still opens
   );
   assert.equal(timedOut.approved, false);
   assert.match(timedOut.reason, /^twzrd_card_unreachable_fail_closed/);
+});
+
+test("PayKit router ignores inherited attribution but accepts an explicit pair", async (t) => {
+  const names = ["TWZRD_ATTRIBUTION_INTEGRATION", "TWZRD_ATTRIBUTION_RUN_ID", "TWZRD_IDENTIFYING_HEADERS"];
+  for (const key of names) {
+    const saved = process.env[key];
+    t.after(() => {
+      if (saved === undefined) delete process.env[key];
+      else process.env[key] = saved;
+    });
+  }
+  process.env.TWZRD_ATTRIBUTION_INTEGRATION = "ambient";
+  process.env.TWZRD_ATTRIBUTION_RUN_ID = "ambient-run";
+  process.env.TWZRD_IDENTIFYING_HEADERS = "1";
+  for (const attribution of [undefined, { integration: "explicit", runId: "explicit-run" }]) {
+    const stub = intel(ALLOW, CLEAN);
+    const hook = createTwzrdPayKitBeforePaymentHook({
+      ...routerProfile({ failOpen: false }), fetch: stub, ...(attribution ? { attribution } : {}),
+    });
+    assert.equal(aborted(await hook({ selectedRequirements: req("10000") })), false);
+    assert.equal(stub.calls.length, 2);
+    const [preflight, merchant] = stub.calls;
+    assert.deepEqual(twzrdHeaderNames(merchant.headers), []);
+    assert.deepEqual(twzrdHeaderNames(preflight.headers), attribution
+      ? ["x-twzrd-caller", "x-twzrd-integration", "x-twzrd-run-id"] : []);
+    if (attribution) {
+      assert.equal(preflight.headers["x-twzrd-caller"], `explicit@${CLIENT_VERSION}`);
+      assert.equal(preflight.headers["x-twzrd-run-id"], attribution.runId);
+    }
+    assert.equal(JSON.stringify(stub.calls).includes("ambient"), false);
+  }
+  assert.equal(resolveConfig().attribution?.integration, "ambient");
+});
+
+test("PayKit router minimizes both URL fields without mutating the signing context", async () => {
+  for (const url of ["https://alice:secret@merchant.example/private/123?token=secret#fragment", "invalid-secret", "data:,secret"]) {
+    for (const nested of [true, false]) {
+      const stub = intel(ALLOW, CLEAN);
+      const context = {
+        selectedRequirements: { ...req("10000"), resource: nested ? undefined : url },
+        paymentRequired: { resource: { url } },
+      };
+      const before = JSON.stringify(context);
+      const hook = createTwzrdPayKitBeforePaymentHook({ ...routerProfile({ failOpen: false }), fetch: stub });
+      assert.equal(aborted(await hook(context)), false);
+      assert.equal(JSON.stringify(context), before);
+      const body = stub.calls[0].body as Record<string, unknown>;
+      // F2: a resource carried on the requirement itself is the scored
+      // subject (minimized here); the envelope claim alone (nested) scores
+      // no subject at all, so nothing of it reaches the wire either way.
+      assert.equal(body.resource_url, !nested && url.startsWith("https:") ? "https://merchant.example" : undefined);
+      assert.equal(body.resource_name, body.resource_url ?? "unknown_x402_resource");
+      assert.equal("buyer_wallet" in body, false);
+      assert.equal(JSON.stringify(stub.calls).includes("secret"), false);
+    }
+  }
 });

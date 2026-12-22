@@ -17,11 +17,12 @@ import {
   type ApprovedRequirement,
 } from "./payment-binding.js";
 import { maxValidityWindowRefusal, isUsdcRequirement, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
-import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
+import { capUsdcToMicroUsd, effectiveRecommendedCapUsdc, twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
 import type { SpendLedger } from "./policy-runtime.js";
 import { DEFAULT_SPEND_LEDGER_FILE, sharedFileSpendLedger } from "./spend-ledger-file.js";
 import type { X402ClientLike } from "./x402-client-hook.js";
 import { base64ToUtf8Strict } from "./strict-base64.js";
+import type { RouterPrivacyMode } from "./types.js";
 import { preferHybridTlsGroups } from "./tls-groups.js";
 
 type ExpectedAmountInput = { resource: string; payTo: string; network?: string; signal?: AbortSignal };
@@ -118,6 +119,14 @@ export type BuyerFetchOptions = {
    * does not read `TWZRD_IDENTIFYING_HEADERS`.
    */
   identifyingHeaders?: boolean;
+  /**
+   * Router preflight subject minimization, as on `TwzrdGateConfig.routerPrivacy`:
+   * "template", "origin" or "off" (boolean true reads as "origin", false as
+   * "off"). Default: the full resource URL.
+   */
+  routerPrivacy?: boolean | RouterPrivacyMode;
+  /** Seller-declared route templates per origin; see `TwzrdGateConfig.routeTemplates`. */
+  routeTemplates?: Record<string, string[]>;
   /**
    * Opt-in local fulfillment record for each paid call, as on
    * `createGuardedX402Fetch`. Never sent anywhere; never changes a decision.
@@ -336,6 +345,8 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
     refuseWashUnknown: true,
     unsupportedNetworkMode: "strict",
     identifyingHeaders: options.identifyingHeaders === true,
+    routerPrivacy: options.routerPrivacy,
+    routeTemplates: options.routeTemplates,
   });
   cfg.washMaxUsdc = null;
   // Opt-in only: no TWZRD_ATTRIBUTION_* variable reaches this seat.
@@ -448,10 +459,10 @@ export function createBuyerFetch(options: BuyerFetchOptions): typeof fetch {
         const code = approval.reason.split(/[ (]/)[0];
         return refuse(attempt, code, undefined, { detail: reasonDetail(approval.reason, code), intel });
       }
-      const capUsdc = approval.card.maximum_recommended_spend_usdc ?? approval.card.recommended_cap_usdc;
+      const capUsdc = effectiveRecommendedCapUsdc(approval.card);
       if (typeof capUsdc === "number" && Number.isFinite(capUsdc) && capUsdc >= 0) {
         let capMicro: bigint;
-        try { capMicro = toMicroUsd(String(capUsdc)); }
+        try { capMicro = capUsdcToMicroUsd(capUsdc); }
         catch { return refuse(attempt, "intel_recommended_cap_exceeded", undefined, { detail: `intel cap ${capUsdc} unreadable`, intel }); }
         if (micro > (capMicro < max ? capMicro : max)) {
           return refuse(attempt, "intel_recommended_cap_exceeded", undefined,

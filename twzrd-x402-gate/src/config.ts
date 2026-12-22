@@ -1,5 +1,6 @@
-import type { TwzrdGateConfig, TwzrdUpsellContext } from "./types.js";
+import type { RouterPrivacyMode, TwzrdGateConfig, TwzrdUpsellContext } from "./types.js";
 import { resolveMaxValidityWindowSeconds } from "./payto.js";
+import { isCanonicalHttpOrigin, routeTemplateRefusal } from "./route-template.js";
 
 export type ResolvedTwzrdGateConfig = {
   intelBase: string;
@@ -41,6 +42,8 @@ export type ResolvedTwzrdGateConfig = {
    * routerProfile pins false so a host env cannot turn the tags back on.
    */
   identifyingHeaders: boolean;
+  routerPrivacy?: RouterPrivacyMode;
+  routeTemplates?: Record<string, string[]>;
   /** Opt-in preflight run attribution (see TwzrdGateConfig.attribution). */
   attribution?: { integration: string; runId: string };
   stateDir?: string;
@@ -48,6 +51,76 @@ export type ResolvedTwzrdGateConfig = {
   pauseFilePath?: string;
   tripPauseOnBlockMs?: number;
 };
+
+function resolveRouterPrivacyMode(
+  raw: boolean | RouterPrivacyMode | undefined,
+): RouterPrivacyMode | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === true) return "origin";
+  if (raw === false) return "off";
+  if (raw === "template" || raw === "origin" || raw === "off") return raw;
+  throw new TypeError(
+    `[twzrd-x402-gate] routerPrivacy must be "template", "origin", "off", or a boolean; got ${JSON.stringify(raw)}`,
+  );
+}
+
+/**
+ * Validate and copy `routeTemplates`. A declaration is sent to Intel as the
+ * preflight subject, so a bad one throws here, at construction, instead of
+ * being filtered, matched or forwarded. The key must be a canonical HTTP(S)
+ * origin and every template must sit on it (see routeTemplateRefusal). The
+ * errors name the origin and the position, never the declaration: it may hold
+ * credentials. The copy means a later edit to the caller's object cannot put
+ * an unchecked declaration into a running gate.
+ */
+function resolveRouteTemplates(raw: unknown): Record<string, string[]> | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new TypeError(
+      "[twzrd-x402-gate] routeTemplates must be an object mapping an origin to an array of route templates",
+    );
+  }
+  const out: Record<string, string[]> = {};
+  let position = 0;
+  for (const [origin, templates] of Object.entries(raw as Record<string, unknown>)) {
+    position += 1;
+    if (!isCanonicalHttpOrigin(origin)) {
+      throw new TypeError(
+        `[twzrd-x402-gate] routeTemplates key #${position} is not a canonical HTTP(S) origin (scheme://host[:port], lowercase, no path, query, fragment or user information)`,
+      );
+    }
+    if (!Array.isArray(templates)) {
+      throw new TypeError(
+        `[twzrd-x402-gate] routeTemplates[${JSON.stringify(origin)}] must be an array of route template strings`,
+      );
+    }
+    const clean: string[] = [];
+    templates.forEach((template, index) => {
+      const refusal = routeTemplateRefusal(origin, template);
+      if (refusal !== undefined) {
+        throw new TypeError(
+          `[twzrd-x402-gate] routeTemplates[${JSON.stringify(origin)}] declaration #${index + 1} ${refusal}`,
+        );
+      }
+      if (!clean.includes(template as string)) clean.push(template as string);
+    });
+    if (clean.length > 0) out[origin] = clean;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Validate the router-privacy options on their own. Factories that resolve the
+ * whole config per payment call this at construction, so an invalid mode or
+ * route template declaration fails when the hook is built, not on the first
+ * payment.
+ */
+export function assertRouterPrivacyOptions(
+  options?: Pick<TwzrdGateConfig, "routerPrivacy" | "routeTemplates">,
+): void {
+  resolveRouterPrivacyMode(options?.routerPrivacy);
+  resolveRouteTemplates(options?.routeTemplates);
+}
 
 function parseBlockDecisions(raw: string | undefined): Set<string> {
   const source = raw?.trim() || "block";
@@ -234,10 +307,13 @@ export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateCon
   // Run attribution (integration + runId). Opt-in; when set, also narrows
   // X-Twzrd-Caller. X-TWZRD-Client is stamped only when identifyingHeaders is on.
   let attribution: { integration: string; runId: string } | undefined;
+  const routerPrivacyMode = resolveRouterPrivacyMode(overrides?.routerPrivacy);
+  const routeTemplates = resolveRouteTemplates(overrides?.routeTemplates);
+  const privacyMode = routerPrivacyMode === "template" || routerPrivacyMode === "origin";
   const attrIntegration =
-    overrides?.attribution?.integration ?? process.env.TWZRD_ATTRIBUTION_INTEGRATION;
+    overrides?.attribution?.integration ?? (privacyMode ? undefined : process.env.TWZRD_ATTRIBUTION_INTEGRATION);
   const attrRunId =
-    overrides?.attribution?.runId ?? process.env.TWZRD_ATTRIBUTION_RUN_ID;
+    overrides?.attribution?.runId ?? (privacyMode ? undefined : process.env.TWZRD_ATTRIBUTION_RUN_ID);
   if (attrIntegration && attrRunId) {
     attribution = { integration: attrIntegration, runId: attrRunId };
   }
@@ -274,6 +350,8 @@ export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateCon
     fetch: fetchFn,
     onWarnUpsell: overrides?.onWarnUpsell,
     identifyingHeaders,
+    ...(routerPrivacyMode !== undefined ? { routerPrivacy: routerPrivacyMode } : {}),
+    ...(routeTemplates !== undefined ? { routeTemplates } : {}),
     attribution,
     ...(stateDir !== undefined ? { stateDir } : {}),
     ...(killFilePath !== undefined ? { killFilePath } : {}),

@@ -44,7 +44,7 @@ import {
 } from "./payto.js";
 import { distinctOffers, firstRefusedOffer, sameOffer, TOO_MANY_PAYMENT_OPTIONS } from "./all-offers.js";
 import { twzrdApprovePayment } from "./policy.js";
-import type { TwzrdApprovalResult, X402PaymentRequiredBody } from "./types.js";
+import type { RouterPrivacyMode, TwzrdApprovalResult, X402PaymentRequiredBody } from "./types.js";
 
 export type SafeFetchOptions = {
   url: string;
@@ -77,6 +77,14 @@ export type SafeFetchOptions = {
   intelBase?: string;
   /** Stamp X-TWZRD-Client / X-Twzrd-Caller on intel hops. Default false. */
   identifyingHeaders?: boolean;
+  /**
+   * Router preflight subject minimization, as on `TwzrdGateConfig.routerPrivacy`:
+   * "template", "origin" or "off" (boolean true reads as "origin", false as
+   * "off"). Default: the full resource URL.
+   */
+  routerPrivacy?: boolean | RouterPrivacyMode;
+  /** Seller-declared route templates per origin; see `TwzrdGateConfig.routeTemplates`. */
+  routeTemplates?: Record<string, string[]>;
   /** If true, stop after preflight; never invoke AgentCash */
   dryRun?: boolean;
   /** Skip AgentCash; only raw+preflight (alias dryRun for clarity in some UIs) */
@@ -428,6 +436,8 @@ export async function safeFetch(opts: SafeFetchOptions): Promise<SafeFetchResult
     preflightMinScore: opts.preflightMinScore,
     maxValidityWindowSeconds: opts.maxValidityWindowSeconds,
     identifyingHeaders: opts.identifyingHeaders,
+    routerPrivacy: opts.routerPrivacy,
+    routeTemplates: opts.routeTemplates,
     fetch: fetchFn,
   });
 
@@ -461,7 +471,7 @@ export async function safeFetch(opts: SafeFetchOptions): Promise<SafeFetchResult
 
   const approval = await twzrdApprovePayment(
     {
-      resourceUrl: resource ?? opts.url,
+      resourceUrl: opts.url,
       payTo,
       priceUsdc,
       agentIntent: "twzrd_safe_fetch",
@@ -518,7 +528,7 @@ export async function safeFetch(opts: SafeFetchOptions): Promise<SafeFetchResult
   const offers = distinctOffers(candidates);
   const refused = await firstRefusedOffer(offers, {
     config: cfg,
-    resourceUrl: resource ?? opts.url,
+    resourceUrl: opts.url,
     agentIntent: "twzrd_safe_fetch",
     skip: first,
   });

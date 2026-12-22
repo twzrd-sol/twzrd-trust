@@ -25,8 +25,15 @@ import {
 import { withDeadline } from "./deadline.js";
 import { preferHybridTlsGroups } from "./tls-groups.js";
 import { QUICK_PRICE_USDC } from "./quick.js";
-import { isRouteTemplateUrl } from "./route-template.js";
+import {
+  decodePathSegment,
+  isRouteTemplateUrl,
+  isTemplatePlaceholderSegment,
+  pathSegments,
+  routeTemplateRefusal,
+} from "./route-template.js";
 import type {
+  RouterPrivacyMode,
   TwzrdApprovalResult,
   TwzrdApproveContext,
   TwzrdDecision,
@@ -116,6 +123,53 @@ export function isUnevaluatedCard(card: TwzrdReadinessCard): boolean {
   return "score" in card && card.score === null;
 }
 
+/**
+ * The spend ceiling every seat enforces for a card: the LOWER of
+ * Intel's `maximum_recommended_spend_usdc` and `recommended_cap_usdc`
+ * among the values that carry a finite, non-negative number (zero
+ * counts), else undefined. The first F3 fix made the maximum win,
+ * which made the seats agree but relaxed payments the recommended
+ * cap alone refused whenever the maximum was the larger value; the
+ * founder's ruling is that the lower valid ceiling governs, so no
+ * card can widen another field's limit. The fetch seats read the
+ * same helper, so a hook, the evaluator and a fetch wrapper refuse
+ * the same payment.
+ */
+/**
+ * Convert a valid ceiling to micro-units without ever throwing: the
+ * decimal text is floored at 6 places, so a fractional ceiling like
+ * 0.0200001 becomes 20000 micro (stricter, never wider). The strict
+ * parser (toMicroUsd) throws past 6 decimals; in the alternate-offer
+ * check that throw escaped and, on the MCP seat under failOpen,
+ * approved the whole offer set unchecked (F3 round 3). A ceiling
+ * below one micro-unit floors to zero; an exponential-magnitude
+ * ceiling is effectively unbounded and converts by arithmetic.
+ */
+export function capUsdcToMicroUsd(cap: number): bigint {
+  // Exact decimal arithmetic on the number's shortest round-trip text
+  // (plain or exponent form): micro = digits x 10^(exp - fracLen + 6),
+  // floored by BigInt division when the shift is negative. No floating
+  // point anywhere: 1e303 converts exactly instead of overflowing to
+  // Infinity, and 1e21 lands on exactly 10^27 micro, never a micro
+  // above the ceiling (round-4 review).
+  const m = /^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(String(cap));
+  if (!m) return 0n;
+  const digits = BigInt(m[1] + (m[2] ?? ""));
+  const shift = BigInt(m[3] ?? "0") - BigInt((m[2] ?? "").length) + 6n;
+  return shift >= 0n ? digits * 10n ** shift : digits / 10n ** -shift;
+}
+
+export function effectiveRecommendedCapUsdc(card: TwzrdReadinessCard): number | undefined {
+  const valid = (v: unknown): v is number =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0;
+  const max = card.maximum_recommended_spend_usdc;
+  const rec = card.recommended_cap_usdc;
+  if (valid(max) && valid(rec)) return Math.min(max, rec);
+  if (valid(max)) return max;
+  if (valid(rec)) return rec;
+  return undefined;
+}
+
 export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEvaluation {
   const { card, preflightMinScore, blockDecisions, gateOnCanSpend, refuseUnevaluated, refuseUncappedWarn } = input;
   const decision = card.decision ?? "warn";
@@ -153,12 +207,26 @@ export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEval
       reason: `twzrd_score_${score}_below_${preflightMinScore}`,
     };
   }
-  const recommendedCap =
-    typeof card.recommended_cap_usdc === "number" &&
-    Number.isFinite(card.recommended_cap_usdc) &&
-    card.recommended_cap_usdc >= 0
-      ? card.recommended_cap_usdc
-      : undefined;
+  const recommendedCap = effectiveRecommendedCapUsdc(card);
+  // The ceiling binds here, in the pure evaluation, not only in the
+  // wrapper's post-check (F3 round 3): a price above the effective
+  // ceiling refuses with the same reason twzrdApprovePayment used to
+  // produce downstream, so a direct consumer of this evaluator gets
+  // the same answer as every seat.
+  if (
+    recommendedCap !== undefined &&
+    typeof input.priceUsdc === "number" &&
+    Number.isFinite(input.priceUsdc) &&
+    input.priceUsdc > recommendedCap
+  ) {
+    return {
+      approved: false,
+      verdict: "block",
+      score: card.trust_score ?? null,
+      card,
+      reason: `twzrd_over_recommended_cap_${input.priceUsdc}_gt_${recommendedCap}`,
+    };
+  }
   // A warn is paid only under the card's own ceiling (0.13.0): intel's can_spend
   // rule for warn, and the bound the unevaluated branch already enforces. A price
   // above a known cap is refused by twzrdApprovePayment (twzrd_over_recommended_cap_*).
@@ -181,10 +249,7 @@ export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEval
     score: card.trust_score ?? null,
     card,
     reason: decision === "warn" ? "twzrd_warn_allowed" : "twzrd_allow",
-    recommendedCapUsdc:
-      typeof card.recommended_cap_usdc === "number" && Number.isFinite(card.recommended_cap_usdc)
-        ? card.recommended_cap_usdc
-        : undefined,
+    recommendedCapUsdc: effectiveRecommendedCapUsdc(card),
   };
 }
 
@@ -235,12 +300,7 @@ function evaluateUnevaluatedCard(
   }
   if (opts.gateOnCanSpend && card.can_spend === false) return refuse("twzrd_can_spend_false");
 
-  const cap =
-    typeof card.recommended_cap_usdc === "number" &&
-    Number.isFinite(card.recommended_cap_usdc) &&
-    card.recommended_cap_usdc >= 0
-      ? card.recommended_cap_usdc
-      : null;
+  const cap = effectiveRecommendedCapUsdc(card) ?? null;
   if (cap === null) return refuse(`twzrd_unevaluated_no_cap_${nullReason}`);
 
   const price =
@@ -277,6 +337,113 @@ export function buildPreflightInput(context: TwzrdApproveContext): TwzrdPrefligh
   };
 }
 
+/**
+ * Match a concrete resource URL against seller-declared route templates.
+ * A template matches when the origin is equal, the segment counts are
+ * equal, every literal segment is equal, and every placeholder segment
+ * (":name", "{name}" or "[name]") faces exactly one non-empty segment. The
+ * query and fragment never reach the path.
+ *
+ * Path boundaries are kept verbatim: "//write" has an empty first segment and
+ * "/write/" an empty last one, so neither matches "/write". Nothing is
+ * collapsed or normalized on either side, so a route never inherits another
+ * route's evidence through an unstated rewrite. A declaration the config would
+ * have refused (see routeTemplateRefusal) is skipped here too, so calling this
+ * directly never returns one. The winner is deterministic: most literal
+ * segments, then most literal characters (a placeholder's name carries no
+ * specificity), then lexicographic order. Returns undefined when nothing
+ * matches: the caller falls back to the origin alone and never guesses a
+ * template.
+ */
+export function matchRouteTemplate(
+  resourceUrl: string,
+  templates: readonly string[],
+): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(resourceUrl);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+  // A hand-built config can hold anything: a non-list is no declaration.
+  if (!Array.isArray(templates as unknown)) return undefined;
+  // URL parsing percent-encodes "{id}" to "%7Bid%7D" in a path; compare
+  // decoded segments on both sides. The declared template string itself
+  // is what gets returned and sent, never the re-encoded form.
+  const segments = pathSegments(url.pathname).map(decodePathSegment);
+  let best: { template: string; literals: number; literalChars: number } | undefined;
+  for (const template of templates) {
+    if (routeTemplateRefusal(url.origin, template) !== undefined) continue;
+    // A segment is a placeholder by how it is WRITTEN: an encoded ":id" or
+    // "{id}" is a literal that happens to decode to those characters, so it
+    // matches that text and nothing else.
+    const tsegs = template
+      .slice(url.origin.length + 1)
+      .split("/")
+      .map((raw) => ({ placeholder: isTemplatePlaceholderSegment(raw), text: decodePathSegment(raw) }));
+    if (tsegs.length !== segments.length) continue;
+    if (
+      !tsegs.every((ts, i) => (ts.placeholder ? segments[i].length > 0 : ts.text === segments[i]))
+    ) {
+      continue;
+    }
+    const literalSegs = tsegs.filter((ts) => !ts.placeholder);
+    const literals = literalSegs.length;
+    const literalChars = literalSegs.reduce((n, ts) => n + ts.text.length, 0);
+    if (
+      best === undefined ||
+      literals > best.literals ||
+      (literals === best.literals &&
+        (literalChars > best.literalChars ||
+          (literalChars === best.literalChars && template < best.template)))
+    ) {
+      best = { template, literals, literalChars };
+    }
+  }
+  return best?.template;
+}
+
+// Only change the outbound copy. Local resource binding uses the original URL.
+function routerPreflightBody(
+  input: TwzrdPreflightInput,
+  mode: RouterPrivacyMode,
+  routeTemplates?: Record<string, string[]>,
+): TwzrdPreflightInput {
+  let origin: string | undefined;
+  if (typeof input.resource_url === "string") {
+    try {
+      const url = new URL(input.resource_url);
+      if (url.protocol === "https:" || url.protocol === "http:") origin = url.origin;
+    } catch {
+      // Malformed and relative identifiers must never fall back to the raw label.
+    }
+  }
+  if (mode === "template" && origin !== undefined && typeof input.resource_url === "string") {
+    const template = matchRouteTemplate(input.resource_url, routeTemplates?.[origin] ?? []);
+    if (template !== undefined) {
+      return { ...input, resource_url: template, resource_name: template };
+    }
+  }
+  return { ...input, resource_url: origin, resource_name: origin ?? "unknown_x402_resource" };
+}
+
+/**
+ * The subject the router modes send for a concrete resource URL: the matching
+ * declared template, else the origin, else nothing (a URL that is not HTTP(S)
+ * never falls back to the raw label). "off" returns the URL unchanged. Every
+ * channel that carries the resource to Intel (the preflight, the delivery
+ * observation) takes its subject from here, so they cannot disagree.
+ */
+export function routerSubject(
+  resourceUrl: string | undefined,
+  mode: RouterPrivacyMode,
+  routeTemplates?: Record<string, string[]>,
+): string | undefined {
+  if (mode === "off") return resourceUrl;
+  return routerPreflightBody({ resource_url: resourceUrl } as TwzrdPreflightInput, mode, routeTemplates).resource_url;
+}
+
 export async function twzrdPreflight(
   input: TwzrdPreflightInput,
   config?: ResolvedTwzrdGateConfig,
@@ -294,7 +461,11 @@ export async function twzrdPreflight(
     const resp = await cfg.fetch(`${cfg.intelBase}/v1/intel/preflight`, {
       method: "POST",
       headers,
-      body: JSON.stringify(input),
+      body: JSON.stringify(
+        cfg.routerPrivacy !== undefined && cfg.routerPrivacy !== "off"
+          ? routerPreflightBody(input, cfg.routerPrivacy, cfg.routeTemplates)
+          : input,
+      ),
       signal,
     });
     if (!resp.ok) {

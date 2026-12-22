@@ -14,7 +14,7 @@ and historical proofs live in the repository:
 ## Install
 
 ```bash
-npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
@@ -155,6 +155,16 @@ only within a known cap, and always refuses a merchant-card 401/403
 (`twzrd_card_lookup_failed`). `failOpen` has no default: choose what an intel
 outage does. Full semantics and the case table:
 [package reference](./docs/package-reference.md#router-profile-routerprofile).
+
+**Router preflight (0.33.0).** The router profile ignores ambient attribution and
+sends origin + the seller-declared route template matching the resource URL
+(`routerPrivacy: "template"`, the profile default) as resource name and URL, so
+path-class catalog evidence survives without disclosing concrete IDs or query
+strings. A route with no declared template is sent as the origin alone, which
+scores as an unknown subject: a warn with no score and a small cap. Declare every
+route you pay in `routeTemplates` (an invalid declaration throws at construction),
+or set `routerPrivacy: "off"` to send the full URL. The delivery observation posted after a
+paid call names the same subject.
 
 ## More docs
 

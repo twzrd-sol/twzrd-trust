@@ -1,6 +1,7 @@
 import type { ResolvedTwzrdGateConfig } from "./config.js";
 import { distinctOffers, firstRefusedOffer } from "./all-offers.js";
 import { twzrdSentinelRefusal } from "./policy.js";
+import { flattenDeclaredResource, type X402DeclaredResource } from "./x402-client-hook.js";
 import type { X402McpPaymentRequest, X402McpPaymentRequestedContext } from "./types.js";
 
 /**
@@ -47,9 +48,19 @@ export async function twzrdOnPaymentRequested(
     }
     const refused = await firstRefusedOffer(offers, {
       config,
-      resourceUrl: legacy.context?.resource,
+      // The caller's context names the requested resource (the Cloudflare
+      // adapter forwards the resource it was asked to approve there). The
+      // v2 envelope's `resource` is the seller's claim and is never the
+      // scored subject on this seat (F2): with no caller-supplied resource
+      // the subject is unknown and the profile's at-cap fallback governs.
+      // Inside firstRefusedOffer an offer's own resource field is
+      // never the scored subject, as on every other seat.
+      resourceUrl: flattenDeclaredResource(legacy.context?.resource as X402DeclaredResource | undefined),
       agentIntent: "x402_mcp_onPaymentRequested",
-      resourceName: toolName,
+      // The tool name is the resource name only when a resource is
+      // actually scored; with no subject the preflight is named
+      // unknown_x402_resource in every routerPrivacy mode.
+      resourceName: flattenDeclaredResource(legacy.context?.resource as X402DeclaredResource | undefined) ? toolName : undefined,
       buyerWallet: (real as { buyerWallet?: string }).buyerWallet ?? (legacy.context as { buyerWallet?: string } | undefined)?.buyerWallet,
     });
     if (refused) {

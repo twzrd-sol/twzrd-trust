@@ -12,7 +12,7 @@
 
 import { wrapX402ClientEchoAttempt } from "./attempt-echo.js";
 import { resolveBuyerPathADefaults } from "./buyer-defaults.js";
-import { resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
+import { assertRouterPrivacyOptions, resolveConfig, type ResolvedTwzrdGateConfig } from "./config.js";
 import { intelReceiptHeaders } from "./intel-headers.js";
 import { maxValidityWindowRefusal, priceUsdcFromAmountMicro, requirementAsset, resolveMaxValidityWindowSeconds, resolveRequirementFields } from "./payto.js";
 import { twzrdApprovePayment, twzrdSentinelRefusal } from "./policy.js";
@@ -251,12 +251,10 @@ export function resourceUrlFromPaymentRequired(paymentRequired: unknown): string
 }
 
 function pickReq(ctx: BeforePaymentCreationContext): X402SelectedRequirements {
-  const req = { ...(ctx.selectedRequirements ?? ctx.requirements ?? {}) };
-  if (!req.resource) {
-    const url = resourceUrlFromPaymentRequired(ctx.paymentRequired);
-    if (url) req.resource = url;
-  }
-  return req;
+  // The 402 envelope's `resource` is the seller's claim and is never stamped
+  // in as the scored subject (F2): a hook scores the selected requirement's
+  // own resource, or no subject (the profile's at-cap fallback governs).
+  return { ...(ctx.selectedRequirements ?? ctx.requirements ?? {}) };
 }
 
 /**
@@ -852,6 +850,7 @@ async function evaluateHoldingSpend(
 export function createTwzrdPayKitBeforePaymentHook(
   options?: InstallX402ClientHookOptions,
 ): (context: BeforePaymentCreationContext) => Promise<BeforePaymentCreationResult> {
+  assertRouterPrivacyOptions(options);
   const pcSigner = resolvePaymentControlSigner(options?.paymentControl);
   return (context) =>
     evaluateBeforePaymentCreation(pickReq(context), options, pcSigner, context.paymentRequired);
@@ -923,7 +922,7 @@ export type X402SolanaBeforePaymentContext = {
 export function flattenDeclaredResource(
   declared?: X402DeclaredResource,
 ): string | undefined {
-  if (typeof declared === "string") return declared;
+  if (typeof declared === "string") return declared.length > 0 ? declared : undefined;
   if (declared && typeof declared.url === "string" && declared.url.length > 0) {
     return declared.url;
   }
@@ -932,8 +931,12 @@ export function flattenDeclaredResource(
 
 /**
  * Map PayAI stock-client requirements (+ optional context) into the shared
- * evaluator input. Prefer requirement fields; fall back to challenge-declared
- * resource then the caller's request URL.
+ * evaluator input. The scored resource is the buyer's requested route --
+ * the context's requestUrl -- and nothing else (F2): the requirement's
+ * own resource and the challenge-declared resource are the seller's
+ * claims, kept for comparison only, and neither is an authorization
+ * fallback on any seat. With no buyer route the mapped resource is
+ * absent and the caller's unknown-subject policy governs.
  */
 export function mapX402SolanaRequirements(
   requirements: X402SelectedRequirements & Record<string, unknown>,
@@ -942,15 +945,10 @@ export function mapX402SolanaRequirements(
   const fields = resolveRequirementFields(requirements);
   const payTo = fields.payTo;
   const amount = fields.amount;
-  const reqResource = requirements.resource;
-  const resourceFromReq =
-    typeof reqResource === "string"
-      ? reqResource
-      : flattenDeclaredResource(reqResource as X402DeclaredResource | undefined);
   const resource =
-    resourceFromReq ??
-    flattenDeclaredResource(context?.declaredResource) ??
-    context?.requestUrl;
+    typeof context?.requestUrl === "string" && context.requestUrl.length > 0
+      ? context.requestUrl
+      : undefined;
   // Keep extra and the window on every return. Dropping extra let a caller
   // score the mapped object and never see extra.splits; dropping
   // maxTimeoutSeconds let a refused window read clean on the copy (0.30.0).
@@ -1029,6 +1027,8 @@ export function createTwzrdBeforePaymentHook(
   requirements: X402SelectedRequirements & Record<string, unknown>,
   context?: X402SolanaBeforePaymentContext,
 ) => Promise<BeforePaymentCreationResult> {
+  // Fail fast on an invalid router-privacy option, as the PayKit hook does.
+  assertRouterPrivacyOptions(options);
   // Resolve Payment Control signer once (fail fast) — same as install path.
   const pcSigner = resolvePaymentControlSigner(options?.paymentControl);
 
@@ -1041,7 +1041,13 @@ export function createTwzrdBeforePaymentHook(
       };
     }
     const mapped = mapX402SolanaRequirements(requirements, context);
-    if (mapped.resource) requirements.resource = mapped.resource;
-    return evaluateBeforePaymentCreation(requirements, options, pcSigner);
+    // Evaluate a copy whose resource is the buyer's route, or no
+    // resource at all: the caller's original requirement must not
+    // reintroduce its own (seller-claimed) resource when the mapped
+    // route is absent (F2).
+    const evalRequirements = { ...requirements };
+    if (mapped.resource) evalRequirements.resource = mapped.resource;
+    else delete evalRequirements.resource;
+    return evaluateBeforePaymentCreation(evalRequirements, options, pcSigner);
   };
 }

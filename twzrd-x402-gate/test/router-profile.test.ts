@@ -168,6 +168,7 @@ test("the profile object is pinned, frozen, and has no failOpen default", () => 
         unsupportedNetworkMode: "observe",
         intelTimeoutMs: 2000,
         identifyingHeaders: false,
+        routerPrivacy: "template",
       },
     );
     assert.ok(Object.isFrozen(p) && Object.isFrozen(p.blockDecisions));
@@ -214,7 +215,7 @@ test("operator settings the profile does not pin still reach it", async () => {
     () => resolveConfig(routerProfile({ failOpen: false })),
   );
   assert.equal(resolved.intelBase, "https://intel.example");
-  assert.deepEqual(resolved.attribution, { integration: "router-x", runId: "run-1" });
+  assert.equal(resolved.attribution, undefined);
   assert.equal(resolved.tripPauseOnBlockMs, 60000);
   const plain = resolveConfig(routerProfile({ failOpen: false }));
   assert.equal(plain.attribution, undefined);

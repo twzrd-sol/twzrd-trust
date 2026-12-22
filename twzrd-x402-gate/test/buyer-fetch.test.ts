@@ -300,7 +300,10 @@ test("allowWarn defaults to true but an explicit false setting can refuse warn",
 
 test("intel maximum_recommended_spend_usdc clamps the per-call cap after seller-bound preflight", async () => {
   const h = setup({ amount: "20000", preflight: "allow", maximumRecommendedSpend: 0.01 });
-  await assert.rejects(h.run()(URL), /intel_recommended_cap_exceeded/);
+  // Since the F3 fix the policy itself refuses over the card's maximum
+  // (twzrd_over_recommended_cap_*), before this seat's own clamp is reached;
+  // the authorization outcome is the same refusal, unsigned.
+  await assert.rejects(h.run()(URL), /twzrd_over_recommended_cap/);
   assert.equal(h.state.signs, 0);
   assert.equal(h.state.preflightBodies[0]?.seller_wallet, SELLER);
   assert.equal(h.state.preflightBodies[0]?.resource_url, URL);

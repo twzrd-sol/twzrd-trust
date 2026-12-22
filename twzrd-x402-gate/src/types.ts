@@ -111,6 +111,14 @@ export type TwzrdPreflightInput = {
   chain?: string;
 };
 
+/**
+ * Router preflight subject minimization mode.
+ * "template": origin + the seller-declared route template matching the
+ * resource URL (routeTemplates), falling back to the origin alone.
+ * "origin": the origin only. "off": the full resource URL.
+ */
+export type RouterPrivacyMode = "template" | "origin" | "off";
+
 export type TwzrdGateConfig = {
   /** Base URL without trailing slash. Default: TWZRD_INTEL_BASE or https://intel.twzrd.xyz */
   intelBase?: string;
@@ -238,6 +246,30 @@ export type TwzrdGateConfig = {
    * Attribution below is a separate opt-in.
    */
   identifyingHeaders?: boolean;
+  /**
+   * Router preflight subject minimization. "template" (the routerProfile
+   * default) sends origin + the seller-declared route template matching
+   * the resource URL, falling back to the origin alone when no template
+   * matches. "origin" sends only the origin. "off" sends the full URL.
+   * Boolean true reads as "origin"; false reads as "off". The delivery observation
+   * posted after a paid call names the same subject. The "template" and "origin" modes also ignore ambient
+   * attribution env vars.
+   */
+  routerPrivacy?: boolean | RouterPrivacyMode;
+  /**
+   * Seller-declared route templates per origin, consulted by the
+   * "template" routerPrivacy mode:
+   * { "https://seller.example": ["https://seller.example/read",
+   * "https://seller.example/users/:id/read"] }. A template's path
+   * segments are literals or single-segment ":param", "{param}" or
+   * "[param]" placeholders; no query string, no concrete IDs. Templates are
+   * catalog keys the seller published — the gate only matches against them,
+   * never invents one. resolveConfig validates every declaration and throws
+   * a TypeError, without echoing it, for userinfo, a query or fragment,
+   * another origin, whitespace, a backslash, empty or dot segments, an
+   * encoded separator, a malformed escape or a catch-all.
+   */
+  routeTemplates?: Record<string, string[]>;
   /**
    * Optional run attribution (integration + runId). Off unless this pair is
    * set (or both `TWZRD_ATTRIBUTION_INTEGRATION` and `TWZRD_ATTRIBUTION_RUN_ID`).

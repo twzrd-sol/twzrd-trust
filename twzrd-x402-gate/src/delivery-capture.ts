@@ -30,6 +30,7 @@
 
 import type { ResolvedTwzrdGateConfig } from "./config.js";
 import { intelPreflightHeaders } from "./intel-headers.js";
+import { routerSubject } from "./policy.js";
 
 export const DELIVERY_OBSERVATION_PATH = "/v1/intel/delivery-observation";
 export const CAPTURE_TIMEOUT_MS = 1500;
@@ -172,6 +173,12 @@ export async function captureDeliveryObservation(
 ): Promise<DeliveryCaptureResult> {
   const advertised = extractAdvertisedOutput(args.challengeBody);
   const { schemaMatch, checkLevel } = assessSchemaMatch(args.resourceBody, advertised);
+  // Where routerPrivacy is set, the observation names the same subject the
+  // preflight did, never the concrete URL (path, query, userinfo).
+  const resource =
+    cfg.routerPrivacy !== undefined && cfg.routerPrivacy !== "off"
+      ? routerSubject(args.resource, cfg.routerPrivacy, cfg.routeTemplates)
+      : args.resource;
   const observation: DeliveryObservation = {
     merchant_wallet: args.merchantWallet,
     settlement_tx: extractSettlementTx(args.payerOutput ?? args.resourceBody),
@@ -180,7 +187,7 @@ export async function captureDeliveryObservation(
     check_level: checkLevel,
     latency_ms: args.latencyMs ?? null,
     observed_at: Math.floor(Date.now() / 1000),
-    resource: args.resource,
+    resource,
     network: args.network,
     source: "gate_post_settle",
   };

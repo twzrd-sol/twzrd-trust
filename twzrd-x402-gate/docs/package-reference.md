@@ -15,7 +15,7 @@ cannot answer. Keep the reason in a local JSONL file.
 `createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
 
 ```bash
-npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
@@ -366,7 +366,7 @@ async function quickOnWarn(card, payTo, payingFetch) {
 
 ## Demand Desk replay guard (opt-in, 0.16.1)
 
-The guard was introduced in 0.16.1 and remains opt-in in 0.32.0. The
+The guard was introduced in 0.16.1 and remains opt-in in 0.33.0. The
 [0.32.0 changelog](../CHANGELOG.md) describes the router-profile identifying-header
 opt-out and the merchant-card 401/404 fail-closed contract.
 For x402 attempt tracking, see [the outcome ledger](#outcome-ledger-outcomeledger),
@@ -466,7 +466,7 @@ refuse. Protects the **payer** from a risky **merchant** (`payTo`). Chain-neutra
 ### Default-on AutoGate (5 lines)
 
 ```bash
-npm install twzrd-x402-gate@0.32.0 @x402/core @x402/fetch @x402/svm
+npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch @x402/svm
 ```
 
 ```typescript
@@ -505,7 +505,7 @@ transfer on-chain. Wash/sybil edges are primarily discounted in TWZRD scoring, n
 revenue refusal.
 
 ```bash
-npm install twzrd-x402-gate@0.32.0
+npm install twzrd-x402-gate@0.33.0
 ```
 
 ```typescript
@@ -666,7 +666,7 @@ Dogfood (one public live proof path):
 npm i twzrd-x402-gate
 ```
 
-This doc describes **0.32.0**. Check `npm view twzrd-x402-gate version` for the latest release.
+This doc describes **0.33.0**. Check `npm view twzrd-x402-gate version` for the latest release.
 
 ### CLI commands (package `bin`)
 
@@ -1434,6 +1434,71 @@ const result = await evaluate_x402_resource(url, requirements, {
 // result.receiptTx — on-chain settlement tx
 // result.receiptFeeCaptured — true when fee landed
 ```
+
+## Router preflight subjects and catalog template rows
+
+Under `routerProfile` (and anywhere `routerPrivacy` is set), the preflight and
+the delivery observation that follows a paid call do not carry the concrete
+resource URL. What they send is decided by the mode:
+
+| `routerPrivacy` | Subject sent as `resource_url` / `resource_name`, and as the delivery observation's `resource` |
+|---|---|
+| `"template"` (routerProfile default) | Origin + the seller-declared route template matching the URL; the origin alone when no template matches |
+| `"origin"` | The origin alone |
+| `"off"` | The full URL, untouched |
+| `true` (boolean, original spelling) | Same as `"origin"` |
+
+A **route template** is a URL on the seller's origin whose path segments are
+literals or whole-segment placeholders (`:id`, `{id}`, `[id]`): no query
+string, no concrete IDs. `https://seller.example/users/:id/read` is the
+template for `https://seller.example/users/12345/read`.
+
+**Where to set them.** `routerPrivacy` and `routeTemplates` are gate config. `safeFetch`,
+`createBuyerFetch` and `createTwzrdPayingFetch` take them as options, and the MPP handler
+takes them in `intelligenceOptions`. `twzrd-x402-gate/cloudflare-base`, the Base edge seat,
+has its own options, takes neither and sends the offer's resource as before.
+
+**Catalog template rows.** On the Intel side, a template is a catalog key
+like any other: a service-catalog row whose `resource_url` is a template is
+a *template row*. A seller declares its routes by publishing them — the
+same discovery and catalog surfaces that list concrete URLs list templates,
+and ingestion marks template rows so they are scored against, never probed
+as concrete URLs (a template is not a URL anyone can call). Signal evidence
+keys on the template string exactly as it keys on a concrete URL, so a
+template row carries the route class's trust score and decision.
+
+**Matching.** The gate holds the declared templates per origin in the
+`routeTemplates` option and matches the concrete URL segment by segment:
+equal origin, equal segment count, literals equal, a placeholder facing
+exactly one non-empty segment. Query and fragment are stripped first and
+never sent. Empty segments are boundaries, not noise: `//write` and
+`/write/` do not match a declared `/write`. Ties resolve deterministically — most literal segments, then
+most literal characters, then lexicographic order — so two seats scoring
+the same payment construct the same subject. No match falls back to the
+origin alone; the gate never invents a template.
+
+**Declarations.** `resolveConfig` validates `routeTemplates` and throws a
+`TypeError` for anything it will not send. Keys must be canonical lowercase
+HTTP(S) origins (no path, userinfo or default port) and values arrays of
+strings. A template must sit under its own origin, with segments that are
+literals or one-segment placeholders (`:id`, `{id}`, `[id]`). It may not carry
+userinfo, a query, a fragment, whitespace, a control or non-ASCII character, a
+backslash, an empty or trailing segment, a `.` or `..` segment (encoded or not),
+an encoded `/` or `\`, a malformed percent escape or a catch-all placeholder.
+The error names the origin and the position and never repeats the declaration.
+A config built by hand around `resolveConfig` skips a bad declaration at match
+time and sends the origin, so a malformed declaration cannot reach the wire. The hooks, the
+MPP provider (router settings go in `intelligenceOptions`), `createTwzrdGate`, `withTwzrdGuard`
+and `createBuyerFetch` throw when they are built; `evaluate_x402_resource` and `safeFetch`
+resolve their config per call and throw on the call. A segment is a placeholder by how it is
+written, so an encoded `%3Aid` is the literal text `:id`.
+
+**Why not origin-only.** Origin mode is the strictest privacy setting and
+it has a measured cost: with no path, the subject is unknown, so a payable
+read and a blocked write on the same host both return an unknown-subject
+warn with a null score. Template mode keeps the path *class* — the one
+distinction catalog evidence keys on — while hiding every instance detail.
+Sellers who declare no templates get origin behavior for their routes.
 
 ## Fee-payer preference (multi-facilitator `accepts[]`)
 

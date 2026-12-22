@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { preferHybridTlsGroups } from "./tls-groups.js";
 import { twzrdSentinelRefusal } from "./binding-plane.js";
+import { capUsdcToMicroUsd, effectiveRecommendedCapUsdc } from "./policy.js";
 import { createHash, createPublicKey, randomUUID, verify as edVerify } from "node:crypto";
 import { isTwzrdAutoGateDisabled } from "./auto-gate.js";
 import { wrapFetchRecordFulfillment, type FulfillmentRecord } from "./fulfillment-record.js";
@@ -359,7 +360,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
   // One store per call of the returned fetch: whether the pre-sign hook ran in
   // it, and the requirement the hook approved. The approval is for one payment;
   // the transport checks the payment header against it before the request is made.
-  const calls = new AsyncLocalStorage<{ checked: boolean; approved?: ApprovedRequirement; signal?: AbortSignal; holdId?: string; maxTimeoutSeconds?: number; signed?: boolean; recommendedCapMicro?: bigint }>();
+  const calls = new AsyncLocalStorage<{ checked: boolean; approved?: ApprovedRequirement; signal?: AbortSignal; holdId?: string; maxTimeoutSeconds?: number; signed?: boolean; recommendedCapMicro?: bigint; url?: string }>();
   const spendLedger = sharedFileSpendLedger(options.spendLedgerFile ?? DEFAULT_SPEND_LEDGER_FILE);
   const bound: typeof fetch = async (input, init) => {
     const call = calls.getStore();
@@ -419,9 +420,9 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
     onApproval(approval) {
       const supplied = options.twzrd?.onApproval;
       try { supplied?.(approval); } catch { /* observer */ }
-      const cap = approval.card.maximum_recommended_spend_usdc ?? approval.card.recommended_cap_usdc;
+      const cap = effectiveRecommendedCapUsdc(approval.card);
       const activeCall = calls.getStore();
-      try { if (activeCall) activeCall.recommendedCapMicro = typeof cap === "number" && Number.isFinite(cap) && cap >= 0 ? toMicroUsd(String(cap)) : undefined; }
+      try { if (activeCall) activeCall.recommendedCapMicro = typeof cap === "number" && Number.isFinite(cap) && cap >= 0 ? capUsdcToMicroUsd(cap) : undefined; }
       catch { if (activeCall) activeCall.recommendedCapMicro = undefined; }
     },
   });
@@ -492,7 +493,32 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
       // Match installTwzrdAutoGate's switch semantics: disabling TWZRD's
       // reputation evaluation never disables these local hard spend controls.
       if (!isTwzrdAutoGateDisabled(options.twzrd)) {
-        const result = await twzrdHook(context);
+        // This fetch owns the request, so it supplies the requested resource
+        // itself: the requirement is evaluated against the URL actually
+        // being fetched, whether or not the selected offer claims a
+        // different one, and never against the 402 envelope's claim (F2).
+        // Only the evaluation sees the stamp; the caller's context is untouched.
+        const callUrl = calls.getStore()?.url;
+        const selectedReq = context.selectedRequirements ?? context.requirements;
+        const stripClaim = (r: Record<string, unknown> | undefined) => {
+          if (!r) return r;
+          const copy = { ...r };
+          delete copy.resource;
+          return copy;
+        };
+        let evalContext: BeforePaymentCreationContext = callUrl
+          ? { ...context, selectedRequirements: { ...(selectedReq ?? {}), resource: callUrl } }
+          : { ...context };
+        if (!callUrl) {
+          // No fetched URL on this call: the requirement's own resource
+          // is the seller's claim, so the evaluation copy carries none
+          // (F2) -- the unknown-subject policy governs.
+          const strippedSel = stripClaim(selectedReq as Record<string, unknown> | undefined);
+          if (strippedSel) evalContext = { ...evalContext, selectedRequirements: strippedSel as typeof selectedReq };
+          const strippedReq = stripClaim(context.requirements as Record<string, unknown> | undefined);
+          if (strippedReq) evalContext = { ...evalContext, requirements: strippedReq as typeof context.requirements };
+        }
+        const result = await twzrdHook(evalContext);
         if (result?.abort) return result;
       }
 
@@ -619,7 +645,7 @@ export function createGuardedX402Fetch(options: GuardedX402FetchOptions): typeof
     };
     // With a ledger, the caller's own {url, method, body} is bound to this call so the
     // pre-sign hook and the paid leg record the request actually being paid for.
-    const settled = calls.run({ checked: false, signal }, () =>
+    const settled = calls.run({ checked: false, signal, url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url }, () =>
       outcome ? outcome.bindCall(input, init, run) : run(),
     );
     if (!signal) return settled;

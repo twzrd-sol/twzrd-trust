@@ -167,6 +167,8 @@ export async function evaluate_x402_resource(
     intelTimeoutMs: opts.intelTimeoutMs,
     fetch: opts.fetch,
     identifyingHeaders: opts.identifyingHeaders,
+    routerPrivacy: opts.routerPrivacy,
+    routeTemplates: opts.routeTemplates,
     attribution: opts.attribution,
     // Without these a configured sentinel location was dropped here and the
     // halt was read from the environment default instead.
@@ -206,9 +208,12 @@ async function evaluateResource(
     };
   }
 
+  // The caller's URL is the requested resource; the requirement's own
+  // `resource` is the seller's claim and is never a fallback (F2): a
+  // nullish caller URL scores no subject.
   const approval = await twzrdApprovePayment(
     {
-      resourceUrl: resource ?? resourceUrl,
+      resourceUrl: resourceUrl ?? undefined,
       payTo,
       priceUsdc,
       agentIntent: "evaluate_x402_resource",

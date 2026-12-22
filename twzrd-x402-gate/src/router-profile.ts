@@ -26,18 +26,18 @@ import type { TwzrdGateConfig } from "./types.js";
  *   does: `true` pays through it, `false` refuses it. HTTP 401/403 on the
  *   merchant card is an auth/lookup failure and always refuses; failOpen
  *   does not apply. HTTP 404 is unseen: pay only within a known cap.
- * - Nothing identifying is added to what the gate sends. Package defaults and
- *   this profile both leave `identifyingHeaders` false (data minimization, not
- *   anonymity: Intel can still record client IP and request metadata). The
- *   profile pins that false so `TWZRD_IDENTIFYING_HEADERS` on the host cannot
- *   turn the constant client/caller tags back on. The preflight carries no
- *   `X-TWZRD-Client` / `X-Twzrd-Caller` unless the caller opts into
- *   `attribution` or spreads `identifyingHeaders: true`. The merchant card
- *   call carries no TWZRD header.
+ * - Preflight sends seller, price, chain, intent and the resource subject: the
+ *   seller-declared route template that matches the URL, else the HTTP(S) origin
+ *   (`routerPrivacy: "template"`, the profile default). The delivery observation
+ *   after a paid call names the same subject.
+ *   Ambient attribution variables are ignored. Supply an explicit attribution
+ *   pair in code to opt in. The profile pins `identifyingHeaders` false, so
+ *   ambient identifying-header settings cannot enable the constant tags.
+ *   Intel can still log IP and resource metadata. The merchant card call
+ *   carries no TWZRD header.
  *
  * Not pinned, so an option or env variable still reaches them: `intelBase`
- * (`TWZRD_INTEL_BASE`), `attribution` (`TWZRD_ATTRIBUTION_INTEGRATION` +
- * `TWZRD_ATTRIBUTION_RUN_ID`), the `.kill` / `.pause` sentinels (`stateDir`,
+ * (`TWZRD_INTEL_BASE`), the `.kill` / `.pause` sentinels (`stateDir`,
  * `TWZRD_STATE_DIR`) and `tripPauseOnBlockMs` (`TWZRD_TRIP_PAUSE_ON_BLOCK_MS`).
  * Each is off or inert unless the operator sets it.
  *
@@ -65,6 +65,7 @@ export type TwzrdRouterProfile = Readonly<{
   unsupportedNetworkMode: "observe";
   intelTimeoutMs: 2000;
   identifyingHeaders: false;
+  routerPrivacy: "template";
 }>;
 
 export function routerProfile(options: RouterProfileOptions): TwzrdRouterProfile {
@@ -87,6 +88,7 @@ export function routerProfile(options: RouterProfileOptions): TwzrdRouterProfile
     unsupportedNetworkMode: "observe",
     intelTimeoutMs: 2000,
     identifyingHeaders: false,
+    routerPrivacy: "template",
   } as const;
   // Compile-time check that the profile is a gate config every seat accepts.
   const asConfig: TwzrdGateConfig = profile;
