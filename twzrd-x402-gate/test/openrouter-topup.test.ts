@@ -932,3 +932,46 @@ test("a duplicate bill respects a manual paid close, but a new total reopens the
     assert.deepEqual([seller.signatures, seller.transfers], [1, 1]);
   }
 });
+
+test("the seller reports a payment while the wallet says it signed nothing: the report is kept", async () => {
+  const seller = new FakeOpenRouter();
+  // A 202 with no purchase id: the seller has seen a payment but does not name it.
+  const fetch: typeof globalThis.fetch = async (url, init) =>
+    seller.signatures > 0 ? new Response("{}", { status: 202 }) : seller.fetch(url, init);
+  const { make, topup, file } = setup({ fetch, waitMs: 0 }, seller);
+  const buyer = make({ pay: async () => { seller.signatures += 1; await topup.check("dec-25"); throw new TopupNotSignedError(); } });
+  const r = await buyer.buy(ten);
+  assert.equal(r.status, "needs_human");
+  assert.match(r.reason!, /signed nothing, but the seller/);
+  const [saved] = (JSON.parse(readFileSync(file, "utf8")) as { purchases: Array<{ sellerSawPaymentAt?: number }> }).purchases;
+  assert.ok(saved!.sellerSawPaymentAt !== undefined);
+  await assert.rejects(topup.buy({ purchase: "another", creditsUsd: "5.00" }), refuses("EARLIER_TOPUP_UNRESOLVED", true));
+});
+
+test("a quote answered with 200 and credited is recorded, not called unpaid", async () => {
+  const { seller, topup, file } = setup();
+  await topup.buy(ten);
+  const body = JSON.parse(readFileSync(file, "utf8")) as { purchases: Array<Record<string, unknown>> };
+  const { purchase, creditsUsd, idempotencyKey, keyFirstUsedAt, createdAt, updatedAt } = body.purchases[0]!;
+  writeFileSync(file, JSON.stringify({ v: 1, purchases: [{ purchase, creditsUsd, idempotencyKey, keyFirstUsedAt, createdAt, updatedAt, status: "quoted" }] }));
+  const id = [...seller.purchases.values()][0]!.id;
+  const restored = createOpenRouterTopup({
+    managementKey: TEST_KEY, pay: async () => assert.fail("asked the wallet again"), maxTotalUsd: "11.00", maxPerDayUsd: "50.00",
+    recordDir: join(file, ".."), now: seller.clock, sleep: seller.sleep,
+    fetch: async (url, init) => init?.method === "POST" ? seller.fetch(`https://openrouter.ai/api/v1/credits/purchases/${id}`, { ...init, method: "GET", body: undefined }) : seller.fetch(url, init),
+  });
+  const r = await restored.buy(ten);
+  assert.deepEqual([r.status, r.totalUsd, seller.transfers], ["credited", "10.5", 1]);
+});
+
+test("a blank record directory is refused, not taken as the current directory", async () => {
+  const seller = new FakeOpenRouter();
+  for (const recordDir of ["", "  "]) {
+    assert.throws(() => setup({ recordDir }, seller), refuses("INVALID_REQUEST"));
+    await assert.rejects(closeTopup({ purchase: "dec-25", outcome: "paid", note: "seen", recordDir }), refuses("INVALID_REQUEST"));
+    const lines: string[] = [];
+    assert.notEqual(await runTopupCli(["list", "--dir", recordDir], { print: (text) => { lines.push(text); } }), 0);
+    assert.match(lines.join("\n"), /record directory is blank/);
+  }
+  assert.equal(seller.requests.length, 0);
+});

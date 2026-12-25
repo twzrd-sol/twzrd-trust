@@ -25,14 +25,14 @@
  * is new for each purchase and so has no reputation to look up.
  */
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { readSentinelState, resolveSentinelPaths } from "./binding-plane.js";
 import { createLocalDecisionSigner, type DecisionSigner } from "./decision-token.js";
 import { canonicalJson, fromMicroUsd, toMicroUsd } from "./intent.js";
 import { parsePaymentChallenges, strictBase64UrlJson, type ParsedPaymentChallenge } from "./mpp-challenge-header.js";
 import { evaluateTwzrdMppChallenge, mppTempoChargeToIntent, refuseOnMppSentinel, TwzrdMppBlockError, type MppChallenge } from "./mpp-hook.js";
 import {
-  assertTopupName, defaultTopupDir, isUnresolved, openTopupStore, TopupError, withPaidWarning,
+  assertTopupName, isUnresolved, openTopupStore, topupDir, TopupError, withPaidWarning,
   type TopupRecord, type TopupStore,
 } from "./topup-store.js";
 
@@ -232,7 +232,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
   if (!asset) throw new TopupError("INVALID_REQUEST", 'token must be "OUSD" or "USDC.e"');
   if (typeof options.pay !== "function") throw new TopupError("INVALID_REQUEST", "pay must be a function that returns a payment credential");
   // Made absolute once, so the records and their stop files stay put if the process changes directory.
-  const recordDir = resolve(options.recordDir ?? defaultTopupDir());
+  const recordDir = topupDir(options.recordDir);
   const store: TopupStore = openTopupStore({ dir: recordDir, account: options.account });
   const signer = options.signer ?? createLocalDecisionSigner();
   const doFetch = options.fetch ?? globalThis.fetch;
@@ -286,7 +286,8 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     store.update((all) => {
       const at = all.findIndex((r) => r.purchase === purchase);
       const r = all[at];
-      if (!r || !isUnresolved(r) || r.challengeId !== challengeId || r.purchaseId) return;
+      // Any word from the seller outweighs the wallet's: keep what it said.
+      if (!r || !isUnresolved(r) || r.challengeId !== challengeId || r.purchaseId || r.sellerSawPaymentAt !== undefined) return;
       all[at] = { purchase, creditsUsd: r.creditsUsd, idempotencyKey: r.idempotencyKey, keyFirstUsedAt: r.keyFirstUsedAt, status: "quoted", createdAt: r.createdAt, updatedAt: now() };
     });
 
@@ -441,7 +442,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
   /** One unpaid request, and the single challenge we are willing to pay. Nothing here can move money. */
   const quote = async (r: TopupRecord, auth: string, at: { signing?: string }): Promise<{ record: TopupRecord; offer?: ParsedPaymentChallenge }> => {
     const reply = await post(r, auth);
-    if (reply?.status === 202 || (reply?.status === 503 && reply.purchaseId)) {
+    if (reply && (showsPayment(reply) || (reply.status === 503 && reply.purchaseId))) {
       // Paid, or possibly paid, under this key by something other than this record, e.g. a restored
       // backup. A 503 that names the purchase is how OpenRouter says it does not know. Follow it; never pay.
       at.signing = r.purchase;
@@ -635,6 +636,14 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     } catch (err) {
       if (err instanceof TopupNotSignedError) {
         await unclaim(purchase, challenge.id);
+        const left = get(purchase);
+        if (left && isUnresolved(left) && left.challengeId === challenge.id) {
+          return view(await change(purchase, (r) => {
+            if (r.challengeId !== challenge.id || !isUnresolved(r)) return;
+            r.status = "needs_human";
+            r.reason = "the wallet says it signed nothing, but the seller has answered about this purchase; check the wallet for a transfer to the recipient before buying again";
+          }));
+        }
         at.signing = undefined;
         throw new TopupError("NOT_SIGNED", "the wallet signed nothing; nothing was paid, and this purchase can be tried again");
       }

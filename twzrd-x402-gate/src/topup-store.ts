@@ -114,6 +114,17 @@ export function defaultTopupDir(): string {
   return process.env.TWZRD_TOPUP_DIR?.trim() || join(homedir(), ".twzrd", "topups");
 }
 
+/**
+ * The record directory, absolute. A blank one, e.g. from an unset variable, would
+ * mean the current directory: started elsewhere, the same purchase would be paid again.
+ */
+export function topupDir(dir?: string): string {
+  if (dir !== undefined && (typeof dir !== "string" || dir.trim() === "")) {
+    throw new TopupError("INVALID_REQUEST", "the record directory is blank; give a path, or leave it out for the default");
+  }
+  return resolve(dir ?? defaultTopupDir());
+}
+
 function parse(raw: string, file: string): TopupRecord[] {
   const bad = (): never => {
     throw new TopupError("STATE_UNREADABLE", `the top-up record ${file} is damaged; refusing to pay until a person restores or checks it`, { mayHavePaid: true });
@@ -171,7 +182,7 @@ export type TopupStore = {
 export function openTopupStore(options: { dir?: string; account?: string } = {}): TopupStore {
   const account = options.account ?? "default";
   assertTopupName("account", account);
-  const dir = resolve(options.dir ?? defaultTopupDir());
+  const dir = topupDir(options.dir);
   const file = join(dir, `${account}.json`);
   const read = (): TopupRecord[] => {
     let raw: string;

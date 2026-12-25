@@ -140,7 +140,8 @@ paid for real.
   can still pay twice.
 - Records live in `~/.twzrd/topups` (set `recordDir` or `TWZRD_TOPUP_DIR`).
   Processes must share that folder, on storage that survives a restart. Deleting
-  it forgets every purchase.
+  it forgets every purchase. Restoring an older copy forgets the purchases made
+  since, and they could be paid again: check the wallet before you buy.
 - Tempo stablecoin payments only: OUSD by default, `token: "USDC.e"` as the
   alternative. Not cards.
 - OpenRouter is identified by its HTTPS address. Each purchase has a new deposit
@@ -155,5 +156,6 @@ paid for real.
   reserves the per-purchase limit until the seller confirms the total.
 - Waiting times use this computer's clock. Setting it back during a payment is caught in
   most cases, not all: a change under a minute, or one shorter than the wallet took to
-  answer, goes unnoticed. A clock that jumps forward ends the waits early. Always check
+  answer, goes unnoticed. A clock that jumps forward ends the waits early and
+  empties the 24-hour limit by as much as it jumped. Always check
   the wallet before closing a purchase.
