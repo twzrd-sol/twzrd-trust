@@ -126,7 +126,9 @@ again. Your message is not passed on, so log the reason inside `pay` if you need
 
 One purchase, on 2026-12-25, with `mppx` 0.17.0 and `token: "USDC.e"`: 5.25 USDC.e for
 $5.00 of credits. It was credited on the first run, asking about it again signed nothing, and the chain
-shows one transfer.
+shows one transfer. That purchase was made before the daily-limit and charged-total checks
+were tightened for this release. The current code has since read the same purchase from
+OpenRouter and confirmed its total, without paying.
 
 Lost replies, crashes, several processes at once and refused offers are covered by tests
 against a stand-in for OpenRouter, not by real payments. Nor has OUSD, the default, been
