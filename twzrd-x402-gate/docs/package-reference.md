@@ -671,7 +671,7 @@ This doc describes **0.33.0**. Check `npm view twzrd-x402-gate version` for the 
 ### CLI commands (package `bin`)
 
 `twzrd-safe-fetch`, `twzrd-gate-eval-refuse`, `twzrd-gate-doctor`, `twzrd-evidence-bundle`,
-`twzrd-payment-decision`, `twzrd-bounty-preflight`, `twzrd-cold-start` (run with `npx <name>`).
+`twzrd-payment-decision`, `twzrd-bounty-preflight`, `twzrd-cold-start`, `twzrd-topup` (run with `npx <name>`).
 
 ### Pay-path behavior (0.12.4)
 
