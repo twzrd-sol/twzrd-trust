@@ -13,7 +13,8 @@
     "twzrd-evidence-bundle": "./bin/twzrd-evidence-bundle.js",
     "twzrd-payment-decision": "./bin/twzrd-payment-decision.js",
     "twzrd-bounty-preflight": "./bin/twzrd-bounty-preflight.js",
-    "twzrd-cold-start": "./bin/twzrd-cold-start.js"
+    "twzrd-cold-start": "./bin/twzrd-cold-start.js",
+    "twzrd-topup": "./bin/twzrd-topup.js"
   },
   "exports": {
     ".": {

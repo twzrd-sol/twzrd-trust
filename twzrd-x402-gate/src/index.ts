@@ -557,6 +557,19 @@ export {
   intentAmountToPriceUsd,
   type TwzrdIntelligenceOptions,
 } from "./intelligence.js";
+// Pay-once OpenRouter credit top-ups over MPP (Tempo OUSD / USDC.e).
+export {
+  closeTopup,
+  createOpenRouterTopup,
+  OPENROUTER_PURCHASES_URL,
+  TopupError,
+  TopupNotSignedError,
+  type OpenRouterTopup,
+  type OpenRouterTopupOptions,
+  type TopupErrorCode,
+  type TopupPayInput,
+  type TopupResult,
+} from "./openrouter-topup.js";
 // Optional resource-server settle guard (merchant policy on the payer).
 // Buyer preflight outage is fail-closed unless TWZRD_FAIL_OPEN is set.
 // createTwzrdSettleGuard (onBeforeSettle) stays fail-open by default. 0.9.13 is not uniformly fail-closed.

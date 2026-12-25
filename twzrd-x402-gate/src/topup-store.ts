@@ -1,0 +1,176 @@
+/**
+ * Durable record of credit top-ups: one small JSON file per account.
+ *
+ * The rule this file exists to keep: a purchase is written down as "paying"
+ * BEFORE anything is signed. If the process dies, the reply is lost, or a
+ * second process starts, the record is still there and nothing signs again.
+ *
+ * Every change is a read, edit and atomic replace under a cross-process lock.
+ * A file that does not parse is refused, never read as "no purchases".
+ */
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { runLocked } from "./spend-ledger-file.js";
+
+/**
+ * - `quoted`: nothing has been signed. Safe to retry or to leave.
+ * - `paying`: signing was started. Money may have moved, so nothing signs again.
+ * - `needs_human`: money may have moved and the seller cannot confirm it.
+ * - `credited`: the seller reports the credits on the account.
+ * - `closed_paid` / `closed_not_paid`: a person checked and closed it.
+ */
+export type TopupStatus = "quoted" | "paying" | "needs_human" | "credited" | "closed_paid" | "closed_not_paid";
+
+export type TopupRecord = {
+  purchase: string;
+  creditsUsd: string;
+  /** Sent to the seller. The same value for the life of the purchase once anything is signed. */
+  idempotencyKey: string;
+  status: TopupStatus;
+  createdAt: number;
+  /** Set together, before signing. */
+  signingAt?: number;
+  totalMicro?: string;
+  challengeId?: string;
+  recipient?: string;
+  asset?: string;
+  network?: string;
+  decisionId?: string;
+  /** The seller's id for the purchase, once known. */
+  purchaseId?: string;
+  sellerStatus?: string;
+  /** Transaction hash or payment id from the seller's receipt. */
+  paymentReference?: string;
+  reason?: string;
+  note?: string;
+  updatedAt: number;
+};
+
+export type TopupErrorCode =
+  | "INVALID_REQUEST"
+  | "STATE_UNREADABLE"
+  | "PURCHASE_NAME_REUSED"
+  | "EARLIER_TOPUP_UNRESOLVED"
+  | "QUOTE_FAILED"
+  | "QUOTE_CHANGED"
+  | "NO_SUPPORTED_OFFER"
+  | "OVER_PURCHASE_CAP"
+  | "OVER_DAILY_CAP"
+  | "BLOCKED"
+  | "NOT_SIGNED"
+  | "UNKNOWN_PURCHASE"
+  | "TOO_EARLY_TO_CLOSE"
+  | "RECORD_UNAVAILABLE";
+
+export class TopupError extends Error {
+  readonly code: TopupErrorCode;
+  /** True when money may already have moved. Never answer it with another payment. */
+  readonly mayHavePaid: boolean;
+  /** The purchase that needs attention, when it is not the one asked for. */
+  readonly purchase?: string;
+  constructor(code: TopupErrorCode, message: string, detail?: { mayHavePaid?: boolean; purchase?: string }) {
+    super(`[twzrd] ${message}`);
+    this.name = "TopupError";
+    this.code = code;
+    this.mayHavePaid = detail?.mayHavePaid ?? false;
+    if (detail?.purchase) this.purchase = detail.purchase;
+  }
+}
+
+const STATUSES: ReadonlySet<string> = new Set(["quoted", "paying", "needs_human", "credited", "closed_paid", "closed_not_paid"]);
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+export function assertTopupName(label: string, value: unknown): asserts value is string {
+  if (typeof value !== "string" || !NAME.test(value)) {
+    throw new TopupError("INVALID_REQUEST", `${label} must be 1 to 100 letters, digits, dots, dashes or underscores`);
+  }
+}
+
+/** True while a purchase stops the account from signing another one. */
+export function isUnresolved(record: TopupRecord): boolean {
+  return record.status === "paying" || record.status === "needs_human";
+}
+
+/** Home-based, not relative to the working directory: an agent restarted elsewhere must still see its purchases. */
+export function defaultTopupDir(): string {
+  return process.env.TWZRD_TOPUP_DIR?.trim() || join(homedir(), ".twzrd", "topups");
+}
+
+function parse(raw: string, file: string): TopupRecord[] {
+  const bad = (): never => {
+    throw new TopupError("STATE_UNREADABLE", `the top-up record ${file} is damaged; refusing to pay until a person restores or checks it`, { mayHavePaid: true });
+  };
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { return bad(); }
+  const body = value as { v?: unknown; purchases?: unknown } | null;
+  if (!body || typeof body !== "object" || body.v !== 1 || !Array.isArray(body.purchases)) return bad();
+  const seen = new Set<string>();
+  for (const entry of body.purchases as Array<Partial<TopupRecord> | null>) {
+    if (
+      !entry || typeof entry !== "object" ||
+      typeof entry.purchase !== "string" || !NAME.test(entry.purchase) || seen.has(entry.purchase) ||
+      typeof entry.creditsUsd !== "string" || typeof entry.idempotencyKey !== "string" || !entry.idempotencyKey ||
+      typeof entry.status !== "string" || !STATUSES.has(entry.status) ||
+      !Number.isFinite(entry.createdAt) || !Number.isFinite(entry.updatedAt)
+    ) return bad();
+    // Anything past `quoted` must say when and how much, or the daily cap would miss it.
+    if (entry.status !== "quoted" && (!Number.isFinite(entry.signingAt) || typeof entry.totalMicro !== "string" || !/^\d+$/.test(entry.totalMicro))) return bad();
+    seen.add(entry.purchase);
+  }
+  return body.purchases as TopupRecord[];
+}
+
+function replaceFile(file: string, dir: string, text: string): void {
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    const fd = openSync(temp, "wx", 0o600);
+    try {
+      const bytes = Buffer.from(text);
+      let offset = 0;
+      while (offset < bytes.length) offset += writeSync(fd, bytes, offset, bytes.length - offset);
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    renameSync(temp, file);
+  } catch (err) {
+    try { unlinkSync(temp); } catch { /* never created, or already renamed */ }
+    throw err;
+  }
+  // The rename itself must survive a power cut. Not every platform can sync a directory.
+  try { const fd = openSync(dir, "r"); try { fsyncSync(fd); } finally { closeSync(fd); } } catch { /* unsupported here */ }
+}
+
+export type TopupStore = {
+  file: string;
+  /** A snapshot. Replacement is atomic, so no lock is needed to read. */
+  read(): TopupRecord[];
+  /** Edit under the lock. The change is on disk when this resolves; if `edit` throws, nothing is written. */
+  update<T>(edit: (purchases: TopupRecord[]) => T): Promise<T>;
+};
+
+export function openTopupStore(options: { dir?: string; account?: string } = {}): TopupStore {
+  const account = options.account ?? "default";
+  assertTopupName("account", account);
+  const dir = resolve(options.dir ?? defaultTopupDir());
+  const file = join(dir, `${account}.json`);
+  const read = (): TopupRecord[] => {
+    let raw: string;
+    try { raw = readFileSync(file, "utf8"); }
+    catch (err) { if ((err as NodeJS.ErrnoException).code === "ENOENT") return []; throw err; }
+    return parse(raw, file);
+  };
+  return {
+    file,
+    read,
+    async update(edit) {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      return runLocked(`${file}.lock`, () => {
+        const purchases = read();
+        const result = edit(purchases);
+        replaceFile(file, dir, `${JSON.stringify({ v: 1, purchases }, null, 2)}\n`);
+        return result;
+      });
+    },
+  };
+}
