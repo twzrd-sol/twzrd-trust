@@ -2,6 +2,41 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.34.1 (2026-12-25)
+
+Fixes to the OpenRouter top-ups added in 0.34.0. Nothing else changes. If you use
+`createOpenRouterTopup`, upgrade.
+
+- **"Nothing was paid" could be wrong.** If the wallet callback threw
+  `TopupNotSignedError` after OpenRouter had already reported a payment for that
+  purchase, or after a person had closed it, `buy` could throw `NOT_SIGNED` with
+  `mayHavePaid: false`. An agent that believed it could buy again under a new name. `buy`
+  now returns the recorded state, and keeps a payment the seller has reported. An ordinary
+  refusal, such as no funds, still throws `NOT_SIGNED` and can be tried again.
+- **A quote answered with a sign of an earlier payment** is recorded and followed: a
+  payment receipt, readable or not, or a purchase that is processing, credited, failed or
+  in a state this version does not know. These could be reported as unpaid, and the next
+  call could pay again. It takes a payment the records do not have, such as after
+  restoring an older copy of them. A successful answer that cannot be read now says the
+  purchase may have been paid.
+- **An old request key is asked about before it is replaced.** After 20 hours `buy` took a
+  new key without asking, though OpenRouter remembers one for 24. A copy of the records
+  restored in between could lead to a second payment.
+- **A signed payment is no longer sent once the seller has reported one**, or named a
+  purchase, for the same top-up while the wallet was open. It stops for a person to
+  check. 0.34.0 could send it.
+- **A payment receipt counts as a payment seen** wherever it arrives, including for a
+  purchase closed as not paid, which is opened again.
+- **The daily limit** counts a purchase closed as paid until its quote has run out plus 24
+  hours. It could stop counting up to 15 minutes early if the payment landed after the
+  purchase was closed. A recovered payment counts at the
+  price the seller reports or, if it reports none, at least the last price quoted for it.
+- **A blank record directory is refused**, as is an empty or relative home directory. Both
+  meant the current directory, so the same purchase started from two places could be paid
+  twice. If you ran 0.34.0 that way, the records are in the directory you started it from.
+- The guide says what restoring an older copy of the records and a clock that jumps
+  forward do.
+
 ## 0.34.0 (2026-12-25)
 
 Minor release. Both new entry points are opt-in. The gate also tightens

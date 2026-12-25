@@ -10,7 +10,7 @@
  */
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { runLocked } from "./spend-ledger-file.js";
 
@@ -32,7 +32,7 @@ export type TopupRecord = {
   keyFirstUsedAt: number;
   status: TopupStatus;
   createdAt: number;
-  /** Set together, before signing. */
+  /** Set together, before signing. A purchase put back to "quoted" keeps its last quoted total. */
   signingAt?: number;
   totalMicro?: string;
   /** A recovered payment with no quote or seller total reserves the cap until confirmed. */
@@ -111,7 +111,21 @@ export function isUnresolved(record: TopupRecord): boolean {
 
 /** Home-based, not relative to the working directory: an agent restarted elsewhere must still see its purchases. */
 export function defaultTopupDir(): string {
-  return process.env.TWZRD_TOPUP_DIR?.trim() || join(homedir(), ".twzrd", "topups");
+  const named = process.env.TWZRD_TOPUP_DIR?.trim();
+  if (named) return named;
+  if (!isAbsolute(homedir())) throw new TopupError("INVALID_REQUEST", "there is no usable home directory; set TWZRD_TOPUP_DIR");
+  return join(homedir(), ".twzrd", "topups");
+}
+
+/**
+ * The record directory, absolute. A blank one, e.g. from an unset variable, would
+ * mean the current directory: started elsewhere, the same purchase would be paid again.
+ */
+export function topupDir(dir?: string | null): string {
+  if (dir != null && (typeof dir !== "string" || dir.trim() === "")) {
+    throw new TopupError("INVALID_REQUEST", "the record directory is blank; give a path, or leave it out for the default. If this worked before, the records are in the directory it was started from: give that path");
+  }
+  return resolve(dir ?? defaultTopupDir());
 }
 
 function parse(raw: string, file: string): TopupRecord[] {
@@ -171,7 +185,7 @@ export type TopupStore = {
 export function openTopupStore(options: { dir?: string; account?: string } = {}): TopupStore {
   const account = options.account ?? "default";
   assertTopupName("account", account);
-  const dir = resolve(options.dir ?? defaultTopupDir());
+  const dir = topupDir(options.dir);
   const file = join(dir, `${account}.json`);
   const read = (): TopupRecord[] => {
     let raw: string;

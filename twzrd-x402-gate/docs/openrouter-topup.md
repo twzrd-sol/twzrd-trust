@@ -120,13 +120,17 @@ const pay = async ({ challenge, response }: TopupPayInput) => {
 ```
 
 `buy` then throws a `TopupError` with the code `NOT_SIGNED`, and the purchase can be tried
-again. Your message is not passed on, so log the reason inside `pay` if you need it.
+again. Your message is not passed on, so log the reason inside `pay` if you need it. If
+OpenRouter has already reported a payment for this purchase, or a person has closed it,
+`buy` returns that state instead.
 
 ## What has been tried for real
 
 One purchase, on 2026-12-25, with `mppx` 0.17.0 and `token: "USDC.e"`: 5.25 USDC.e for
 $5.00 of credits. It was credited on the first run, asking about it again signed nothing, and the chain
-shows one transfer.
+shows one transfer. That purchase was made before the daily-limit and charged-total checks
+were tightened for 0.34.0. The code of 0.34.1 has since read the same purchase from
+OpenRouter and confirmed its total, without paying; it has not made a new purchase.
 
 Lost replies, crashes, several processes at once and refused offers are covered by tests
 against a stand-in for OpenRouter, not by real payments. Nor has OUSD, the default, been
@@ -138,7 +142,12 @@ paid for real.
   can still pay twice.
 - Records live in `~/.twzrd/topups` (set `recordDir` or `TWZRD_TOPUP_DIR`).
   Processes must share that folder, on storage that survives a restart. Deleting
-  it forgets every purchase.
+  it forgets every purchase. Restoring an older copy forgets the purchases made
+  since, and they could be paid again: check the wallet before you buy. OpenRouter is
+  asked first, but that finds only a purchase the copy still names, for a day, and only
+  once OpenRouter has seen the transfer. If its answer cannot be read, `buy` says the
+  purchase may have been paid, but `list` still shows it as not started: call `buy`
+  again with the same name before buying anything else.
 - Tempo stablecoin payments only: OUSD by default, `token: "USDC.e"` as the
   alternative. Not cards.
 - OpenRouter is identified by its HTTPS address. Each purchase has a new deposit
@@ -153,5 +162,6 @@ paid for real.
   reserves the per-purchase limit until the seller confirms the total.
 - Waiting times use this computer's clock. Setting it back during a payment is caught in
   most cases, not all: a change under a minute, or one shorter than the wallet took to
-  answer, goes unnoticed. A clock that jumps forward ends the waits early. Always check
+  answer, goes unnoticed. A clock that jumps forward ends the waits early and
+  empties the 24-hour limit by as much as it jumped. Always check
   the wallet before closing a purchase.

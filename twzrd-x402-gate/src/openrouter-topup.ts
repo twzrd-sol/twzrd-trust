@@ -25,14 +25,14 @@
  * is new for each purchase and so has no reputation to look up.
  */
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { readSentinelState, resolveSentinelPaths } from "./binding-plane.js";
 import { createLocalDecisionSigner, type DecisionSigner } from "./decision-token.js";
 import { canonicalJson, fromMicroUsd, toMicroUsd } from "./intent.js";
 import { parsePaymentChallenges, strictBase64UrlJson, type ParsedPaymentChallenge } from "./mpp-challenge-header.js";
 import { evaluateTwzrdMppChallenge, mppTempoChargeToIntent, refuseOnMppSentinel, TwzrdMppBlockError, type MppChallenge } from "./mpp-hook.js";
 import {
-  assertTopupName, defaultTopupDir, isUnresolved, openTopupStore, TopupError, withPaidWarning,
+  assertTopupName, isUnresolved, openTopupStore, topupDir, TopupError, withPaidWarning,
   type TopupRecord, type TopupStore,
 } from "./topup-store.js";
 
@@ -143,7 +143,7 @@ function view(r: TopupRecord, signedNow = false): TopupResult {
     purchase: r.purchase,
     status,
     creditsUsd: r.creditsUsd,
-    ...(r.totalMicro !== undefined && !r.provisionalTotal ? { totalUsd: fromMicroUsd(BigInt(r.totalMicro)) } : {}),
+    ...(r.status !== "quoted" && r.totalMicro !== undefined && !r.provisionalTotal ? { totalUsd: fromMicroUsd(BigInt(r.totalMicro)) } : {}),
     signedNow,
     ...(r.purchaseId ? { purchaseId: r.purchaseId } : {}),
     ...(r.paymentReference ? { paymentReference: r.paymentReference } : {}),
@@ -169,7 +169,7 @@ function creditsText(value: unknown): string {
 }
 
 /** What a response tells us, with everything the seller controls checked before use. */
-type Reply = { status: number; purchaseId?: string; sellerStatus?: string; creditsUsd?: string; totalUsd?: string; reference?: string; challenges: ParsedPaymentChallenge[] };
+type Reply = { status: number; purchaseId?: string; sellerStatus?: string; creditsUsd?: string; totalUsd?: string; reference?: string; receipt: boolean; challenges: ParsedPaymentChallenge[] };
 
 function asPurchaseId(value: unknown): string | undefined {
   return typeof value === "string" && /^pi_[A-Za-z0-9]{1,64}$/.test(value) ? value : undefined;
@@ -188,8 +188,10 @@ function receiptReference(raw: string | null): string | undefined {
 
 async function readReply(response: Response): Promise<Reply> {
   const { status } = response;
-  const reply: Reply = { status, challenges: parsePaymentChallenges(response.headers.get("www-authenticate")) };
-  reply.reference = receiptReference(response.headers.get("payment-receipt"));
+  const receipt = response.headers.get("payment-receipt");
+  // A receipt we cannot read is still the seller saying it was paid.
+  const reply: Reply = { status, receipt: Boolean(receipt), challenges: parsePaymentChallenges(response.headers.get("www-authenticate")) };
+  reply.reference = receiptReference(receipt);
   const location = response.headers.get("location");
   if (location && (status === 202 || status === 503)) {
     const path = location.startsWith("https://openrouter.ai/") ? location.slice("https://openrouter.ai".length) : location;
@@ -218,7 +220,27 @@ async function readReply(response: Response): Promise<Reply> {
 
 /** The seller says it has seen a payment for this purchase. */
 function showsPayment(reply: Reply | undefined): boolean {
-  return reply?.status === 202 || reply?.sellerStatus === "processing" || reply?.sellerStatus === "credited";
+  return reply !== undefined && (reply.status === 202 || reply.receipt || reply.sellerStatus === "processing" || reply.sellerStatus === "credited");
+}
+
+/**
+ * A payment may exist for a purchase nothing is recorded as signed for, e.g. after a restored
+ * backup. Besides a payment the seller has seen, that is any purchase it names that is not simply
+ * waiting for payment: failed, a state we do not know, or a 503, which is how OpenRouter says it
+ * does not know either.
+ */
+function mayShowPayment(reply: Reply | undefined): boolean {
+  return showsPayment(reply) || (reply?.purchaseId !== undefined && reply.sellerStatus !== "awaiting_payment");
+}
+
+/**
+ * The same question, asked of the record. Only fields that are never cleared count: the seller's
+ * latest status can go back to "awaiting_payment" after a "failed". Any purchase id is enough,
+ * since an unpaid request is answered with an offer, not an id. 0.34.0 could keep a receipt
+ * without the time.
+ */
+function mayBePaid(r: TopupRecord): boolean {
+  return r.sellerSawPaymentAt !== undefined || r.paymentReference !== undefined || r.purchaseId !== undefined;
 }
 
 function microOrUndefined(value: string | undefined): bigint | undefined {
@@ -232,7 +254,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
   if (!asset) throw new TopupError("INVALID_REQUEST", 'token must be "OUSD" or "USDC.e"');
   if (typeof options.pay !== "function") throw new TopupError("INVALID_REQUEST", "pay must be a function that returns a payment credential");
   // Made absolute once, so the records and their stop files stay put if the process changes directory.
-  const recordDir = resolve(options.recordDir ?? defaultTopupDir());
+  const recordDir = topupDir(options.recordDir);
   const store: TopupStore = openTopupStore({ dir: recordDir, account: options.account });
   const signer = options.signer ?? createLocalDecisionSigner();
   const doFetch = options.fetch ?? globalThis.fetch;
@@ -281,13 +303,21 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       return structuredClone(r);
     });
 
-  /** Back to "quoted": only for a purchase whose wallet certainly signed nothing. */
-  const unclaim = (purchase: string, challengeId: string) =>
+  /**
+   * Back to "quoted": only for a purchase whose wallet says it signed nothing. If it is in any
+   * other state after that, the seller or a person has said more: that state is the answer.
+   */
+  const unclaim = (purchase: string, challengeId: string): Promise<TopupRecord | undefined> =>
     store.update((all) => {
       const at = all.findIndex((r) => r.purchase === purchase);
       const r = all[at];
-      if (!r || !isUnresolved(r) || r.challengeId !== challengeId || r.purchaseId) return;
-      all[at] = { purchase, creditsUsd: r.creditsUsd, idempotencyKey: r.idempotencyKey, keyFirstUsedAt: r.keyFirstUsedAt, status: "quoted", createdAt: r.createdAt, updatedAt: now() };
+      if (!r) throw vanished(purchase);
+      if (r.status === "quoted") return undefined;
+      // Any word from the seller outweighs the wallet's: keep what it said.
+      if (!isUnresolved(r) || r.challengeId !== challengeId || mayBePaid(r)) return structuredClone(r);
+      // The quoted total stays: if a payment is reported after all, it is what the daily limit must count.
+      all[at] = { purchase, creditsUsd: r.creditsUsd, idempotencyKey: r.idempotencyKey, keyFirstUsedAt: r.keyFirstUsedAt, status: "quoted", createdAt: r.createdAt, updatedAt: now(), totalMicro: r.totalMicro };
+      return undefined;
     });
 
   /** Only ever for a purchase nothing was signed for. */
@@ -341,7 +371,9 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     let spent = 0n;
     for (const r of all) {
       if (r.purchase === purchase || r.status === "quoted" || r.status === "closed_not_paid") continue;
-      const last = Math.max(startedAt(r), r.updatedAt, r.sellerSawPaymentAt ?? 0);
+      // Closed as paid before it landed: it can still land until its quote runs out.
+      const canLand = r.status === "closed_paid" ? r.challengeExpiresAt ?? 0 : 0;
+      const last = Math.max(startedAt(r), r.updatedAt, r.sellerSawPaymentAt ?? 0, canLand);
       if (last <= at - DAY_MS) continue;
       const quoted = BigInt(r.totalMicro!);
       const disputed = BigInt(r.disputedTotalMicro ?? "0");
@@ -353,6 +385,22 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
   /** Fold one seller answer into the record. Never makes a purchase payable again. */
   const applyReply = (r: TopupRecord, reply: Reply | undefined): void => {
     const stop = (reason: string) => { r.status = "needs_human"; r.reason = reason; };
+    if (r.status === "quoted" && mayShowPayment(reply)) {
+      // Recorded even if another top-up is unresolved: nothing is signed here, and the evidence must not be lost.
+      r.status = "paying";
+      r.signingAt = now();
+      // When it was signed is unknown, so allow for the longest quote.
+      r.challengeExpiresAt = now() + MAX_CHALLENGE_LIFE_MS;
+      const reported = microOrUndefined(reply?.totalUsd);
+      if (reported === undefined || reported < toMicroUsd(r.creditsUsd)) {
+        r.provisionalTotal = true;
+        // This caller's limit may be lower than the buyer's: `twzrd-topup check` has almost none.
+        const least = [toMicroUsd(r.creditsUsd), BigInt(r.totalMicro ?? "0")];
+        r.totalMicro = least.reduce((a, b) => (b > a ? b : a), capMicro).toString();
+      } else {
+        r.totalMicro = reported.toString();
+      }
+    }
     const sawPayment = showsPayment(reply);
     if (sawPayment && (isUnresolved(r) || r.status === "closed_not_paid")) r.sellerSawPaymentAt ??= now();
     if (r.status === "closed_not_paid") {
@@ -441,26 +489,10 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
   /** One unpaid request, and the single challenge we are willing to pay. Nothing here can move money. */
   const quote = async (r: TopupRecord, auth: string, at: { signing?: string }): Promise<{ record: TopupRecord; offer?: ParsedPaymentChallenge }> => {
     const reply = await post(r, auth);
-    if (reply?.status === 202 || (reply?.status === 503 && reply.purchaseId)) {
-      // Paid, or possibly paid, under this key by something other than this record, e.g. a restored
-      // backup. A 503 that names the purchase is how OpenRouter says it does not know. Follow it; never pay.
+    if (mayShowPayment(reply)) {
+      // Paid, or possibly paid, under this key by something other than this record. Follow it; never pay.
       at.signing = r.purchase;
-      // Recorded even if another top-up is unresolved: nothing is signed here, and the evidence must not be lost.
-      const record = await change(r.purchase, (current) => {
-        if (current.status === "quoted") {
-          current.status = "paying";
-          current.signingAt = now();
-          const reported = microOrUndefined(reply.totalUsd);
-          if (reported === undefined || reported < toMicroUsd(current.creditsUsd)) {
-            current.provisionalTotal = true;
-            current.totalMicro = capMicro.toString();
-          } else {
-            current.totalMicro = reported.toString();
-          }
-        }
-        applyReply(current, reply);
-      });
-      return { record };
+      return { record: await change(r.purchase, (current) => applyReply(current, reply)) };
     }
     if (reply?.status === 409) {
       // Nothing was ever signed for this record, so a new key is safe. Any later 409 is not handled here.
@@ -468,6 +500,18 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
         if (current.status === "quoted" && current.idempotencyKey === r.idempotencyKey) newKey(current);
       });
       throw new TopupError("QUOTE_CHANGED", "the seller's price changed; nothing was paid, call buy again for a new quote");
+    }
+    if (reply && reply.status >= 200 && reply.status < 300 && reply.sellerStatus !== "awaiting_payment") {
+      // A success, but for what? Not recorded as paid, so a stray page cannot block every purchase; asking again settles it.
+      throw new TopupError("QUOTE_FAILED", `OpenRouter's answer (HTTP ${reply.status}) could not be read, so this may already have been paid; call buy again with the same name`, { mayHavePaid: true, purchase: r.purchase });
+    }
+    if (reply?.status === 402 && Math.abs(now() - r.keyFirstUsedAt) > KEY_FRESH_MS) {
+      // Unpaid, but the seller will soon forget this key, or has, and then a lost reply could not be
+      // looked up. Renewed only after asking, so a payment made under the old key is found first.
+      const renewed = await change(r.purchase, (current) => {
+        if (current.status === "quoted" && current.idempotencyKey === r.idempotencyKey) newKey(current);
+      });
+      return renewed.status === "quoted" ? quote(renewed, auth, at) : { record: renewed };
     }
     if (reply?.status !== 402) {
       throw new TopupError("QUOTE_FAILED", `no quote from OpenRouter (${reply ? `HTTP ${reply.status}` : "no answer"}); nothing was paid`);
@@ -518,6 +562,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       };
       if (r.status === "closed_not_paid") return hold("the wallet signed after this was closed as not paid");
       if (r.status !== "paying") return;
+      if (mayBePaid(r)) return hold("the seller reported a purchase or a payment for this while the wallet was signing");
       stopped ??= stopReason();
       if (stopped) return hold(`a stop file was set while the wallet was signing (${stopped})`);
       // Another purchase can come back to life while this wallet request is open: closed as not paid, then seen by the seller.
@@ -562,11 +607,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       const found = all.find((r) => r.purchase === purchase);
       if (found) {
         sameAmount(found);
-        if (found.status === "quoted") {
-          refuseIfBlocked(all, purchase);
-          // Pay only under a key the seller will remember for hours yet, or a lost reply could not be looked up.
-          if (Math.abs(now() - found.keyFirstUsedAt) > KEY_FRESH_MS) newKey(found);
-        }
+        if (found.status === "quoted") refuseIfBlocked(all, purchase);
         return structuredClone(found);
       }
       refuseIfBlocked(all, purchase);
@@ -620,7 +661,8 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     // A .kill or .pause that landed while the claim was written still stops the signature.
     try { await refuseIfStopped(challenge); }
     catch (err) {
-      await unclaim(purchase, challenge.id);
+      const left = await unclaim(purchase, challenge.id);
+      if (left) return view(left);
       at.signing = undefined;
       throw new TopupError("BLOCKED", `${blockReason(err)}: refused before signing; nothing was paid`);
     }
@@ -634,7 +676,8 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       assertCredential(credential, challenge);
     } catch (err) {
       if (err instanceof TopupNotSignedError) {
-        await unclaim(purchase, challenge.id);
+        const left = await unclaim(purchase, challenge.id);
+        if (left) return view(left, true);
         at.signing = undefined;
         throw new TopupError("NOT_SIGNED", "the wallet signed nothing; nothing was paid, and this purchase can be tried again");
       }
