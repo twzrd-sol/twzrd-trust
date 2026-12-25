@@ -799,3 +799,81 @@ test("the clock is set back on a purchase the seller reports as failed: it can s
   seller.now += minutes(17);
   assert.equal((await closeTopup({ purchase: "dec-25", outcome: "not_paid", note: "refunded", overrideSeller: true, recordDir, now: seller.clock })).status, "closed_not_paid");
 });
+
+test("a slow wallet cannot shorten the 24-hour window", async () => {
+  const s = setup({ maxPerDayUsd: "10.50" });
+  const slow = s.make({ pay: async (input) => {
+    s.seller.now += minutes(5);
+    return s.seller.pay(input);
+  } });
+  assert.equal((await slow.buy(ten)).status, "credited");
+  const sent = s.seller.now;
+  const second = { purchase: "second", creditsUsd: "10.00" };
+  s.seller.now = sent + minutes(24 * 60 - 4);
+  await assert.rejects(s.make().buy(second), refuses("OVER_DAILY_CAP"));
+  assert.deepEqual([s.seller.signatures, s.seller.transfers], [1, 1]);
+  s.seller.now = sent + minutes(24 * 60);
+  assert.equal((await s.make().buy(second)).status, "credited");
+});
+
+test("a late credit counts against the daily limit under the final send lock", async () => {
+  const s = setup({ waitMs: 0, maxPerDayUsd: "10.50" });
+  await closedAsUnpaid(s);
+  const later = s.make({ pay: async (input) => {
+    for (const p of s.seller.purchases.values()) p.paid = true;
+    await s.topup.check("a");
+    assert.equal((await s.topup.check("a")).status, "credited");
+    return s.seller.pay(input);
+  } });
+  const result = await later.buy({ purchase: "b", creditsUsd: "10.00" });
+  assert.equal(result.status, "needs_human");
+  assert.match(result.reason!, /daily limit/);
+  assert.equal(s.seller.requests.filter((r) => r.paid).length, 1);
+  assert.equal(s.seller.transfers, 0);
+});
+
+test("a credited reply must substantiate the quoted fee-inclusive total", async () => {
+  for (const total of ["11.50", "9.50", "unknown", null, undefined]) {
+    const { seller, topup, make } = setup();
+    seller.afterPaid = () => new Response(JSON.stringify({ data: {
+      id: [...seller.purchases.values()][0]!.id, status: "credited",
+      credit_amount_usd: "10.00", total_charged_usd: total,
+    } }));
+    const result = await topup.buy(ten);
+    assert.equal(result.status, "needs_human", String(total));
+    assert.match(result.reason!, /total/);
+    assert.equal((await make().check(ten.purchase)).status, "needs_human");
+    await assert.rejects(make().buy({ ...ten, purchase: "other" }), refuses("EARLIER_TOPUP_UNRESOLVED", true));
+    assert.deepEqual([seller.transfers, seller.signatures], [1, 1]);
+  }
+});
+
+test("a manual paid close retains the higher disputed total in the day budget", async () => {
+  const { seller, topup, make, recordDir } = setup({ maxPerDayUsd: "21" });
+  seller.afterPaid = () => new Response(JSON.stringify({ data: {
+    id: [...seller.purchases.values()][0]!.id, status: "credited",
+    credit_amount_usd: "10.00", total_charged_usd: "11.50",
+  } }));
+  assert.equal((await topup.buy(ten)).status, "needs_human");
+  seller.afterPaid = undefined;
+  await closeTopup({ purchase: ten.purchase, outcome: "paid", note: "checked transfer", recordDir, now: seller.clock });
+  await assert.rejects(make().buy({ ...ten, purchase: "other" }), refuses("OVER_DAILY_CAP"));
+  assert.deepEqual([seller.transfers, seller.signatures], [1, 1]);
+});
+
+test("a recovery after a named 503 replaces the provisional cap with the confirmed total", async () => {
+  const { seller, make } = setup({ waitMs: 0 });
+  let visible = false;
+  const client = make({ fetch: (async (_url: string, init: RequestInit) => {
+    if (init.method === "GET" && !visible) return new Response("{}", { status: 503 });
+    if (init.method === "GET") return new Response(JSON.stringify({ data: {
+      id: "pi_restored", status: "credited", credit_amount_usd: "10.00", total_charged_usd: "10.500000",
+    } }));
+    return new Response(JSON.stringify({ error: { metadata: { purchase_id: "pi_restored" } } }), { status: 503 });
+  }) as typeof globalThis.fetch });
+  const pending = await client.buy(ten);
+  assert.deepEqual([pending.status, pending.totalUsd], ["pending", undefined]);
+  visible = true;
+  const r = await client.check(ten.purchase);
+  assert.deepEqual([r.status, r.totalUsd, seller.signatures], ["credited", "10.5", 0]);
+});

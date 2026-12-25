@@ -35,6 +35,10 @@ export type TopupRecord = {
   /** Set together, before signing. */
   signingAt?: number;
   totalMicro?: string;
+  /** A recovered payment with no quote or seller total reserves the cap until confirmed. */
+  provisionalTotal?: true;
+  /** Highest conflicting seller total. Keep the original quote intact for reconciliation. */
+  disputedTotalMicro?: string;
   challengeId?: string;
   /** After this the signed payment is no longer valid. */
   challengeExpiresAt?: number;
@@ -129,6 +133,8 @@ function parse(raw: string, file: string): TopupRecord[] {
     ) return bad();
     // Anything past `quoted` must say when and how much, or the daily cap would miss it.
     if (entry.status !== "quoted" && (!Number.isFinite(entry.signingAt) || typeof entry.totalMicro !== "string" || !/^\d+$/.test(entry.totalMicro))) return bad();
+    if (entry.disputedTotalMicro !== undefined && (typeof entry.disputedTotalMicro !== "string" || !/^\d+$/.test(entry.disputedTotalMicro))) return bad();
+    if (entry.provisionalTotal !== undefined && (entry.provisionalTotal !== true || entry.challengeId !== undefined || entry.sentAt !== undefined)) return bad();
     for (const time of [entry.challengeExpiresAt, entry.walletReturnedAt, entry.sentAt, entry.sellerSawPaymentAt]) if (time !== undefined && !Number.isFinite(time)) return bad();
     seen.add(entry.purchase);
   }

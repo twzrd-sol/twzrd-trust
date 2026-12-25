@@ -49,8 +49,8 @@ about, and `err.purchase` names it when it is known. Do not buy again by any oth
    minutes, or a `.kill` or `.pause` file is active.
 3. Records the purchase as paying, on disk, before the wallet is asked to sign.
 4. Asks the wallet to sign once. When it answers, checks the stop files, the
-   quote's expiry and the record again, then sends one paid request. If anything
-   changed while the wallet was signing, nothing is sent and a person is needed.
+   quote's expiry, the record and the daily limit again. A late credit for a
+   different purchase can still stop the signed request before it leaves.
 5. Waits for the credits. If the outcome is unknown, it asks again without a
    payment. After 10 minutes with no sign of the payment, or 30 without the
    credits, it stops for a person.
@@ -143,7 +143,14 @@ paid for real.
   alternative. Not cards.
 - OpenRouter is identified by its HTTPS address. Each purchase has a new deposit
   address, so there is no seller history to check.
-- The daily limit counts top-ups made through this record only.
+- The rolling limit covers this account's records. It reserves the total before
+  signing and counts it for at least 24 hours after sending. Later confirmation
+  or manual closure as paid can extend that window.
+- A credited reply must confirm both the credits and the fee-inclusive total.
+  A missing or conflicting total stops new purchases for reconciliation. If you
+  close a disputed purchase as paid, the daily limit counts the higher of the
+  quote and the reported charge. A recovered payment without a known price
+  reserves the per-purchase limit until the seller confirms the total.
 - Waiting times use this computer's clock. Setting it back during a payment is caught in
   most cases, not all: a change under a minute, or one shorter than the wallet took to
   answer, goes unnoticed. A clock that jumps forward ends the waits early. Always check

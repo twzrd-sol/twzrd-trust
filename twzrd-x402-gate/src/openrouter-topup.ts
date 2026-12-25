@@ -143,7 +143,7 @@ function view(r: TopupRecord, signedNow = false): TopupResult {
     purchase: r.purchase,
     status,
     creditsUsd: r.creditsUsd,
-    ...(r.totalMicro !== undefined ? { totalUsd: fromMicroUsd(BigInt(r.totalMicro)) } : {}),
+    ...(r.totalMicro !== undefined && !r.provisionalTotal ? { totalUsd: fromMicroUsd(BigInt(r.totalMicro)) } : {}),
     signedNow,
     ...(r.purchaseId ? { purchaseId: r.purchaseId } : {}),
     ...(r.paymentReference ? { paymentReference: r.paymentReference } : {}),
@@ -334,6 +334,22 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     }
   };
 
+  // Reserve through the latest evidence of payment. A wallet can take minutes to
+  // return, and a previously closed record may be confirmed by the seller later.
+  // Called under the record lock at both reservation and final send.
+  const spentByOthers = (all: TopupRecord[], purchase: string, at: number): bigint => {
+    let spent = 0n;
+    for (const r of all) {
+      if (r.purchase === purchase || r.status === "quoted" || r.status === "closed_not_paid") continue;
+      const last = Math.max(startedAt(r), r.updatedAt, r.sellerSawPaymentAt ?? 0);
+      if (last <= at - DAY_MS) continue;
+      const quoted = BigInt(r.totalMicro!);
+      const disputed = BigInt(r.disputedTotalMicro ?? "0");
+      spent += disputed > quoted ? disputed : quoted;
+    }
+    return spent;
+  };
+
   /** Fold one seller answer into the record. Never makes a purchase payable again. */
   const applyReply = (r: TopupRecord, reply: Reply | undefined): void => {
     const stop = (reason: string) => { r.status = "needs_human"; r.reason = reason; };
@@ -361,6 +377,18 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     if (reply?.reference) r.paymentReference ??= reply.reference;
     if (reply?.sellerStatus) r.sellerStatus = reply.sellerStatus;
     if (reply?.sellerStatus === "credited") {
+      const charged = microOrUndefined(reply.totalUsd);
+      if (charged === undefined) return stop("the seller did not confirm a valid charged total");
+      if (r.provisionalTotal && charged >= toMicroUsd(r.creditsUsd)) {
+        r.totalMicro = charged.toString();
+        delete r.provisionalTotal;
+      }
+      if (charged !== BigInt(r.totalMicro!) && (r.disputedTotalMicro === undefined || charged > BigInt(r.disputedTotalMicro))) {
+        r.disputedTotalMicro = charged.toString();
+      }
+      if (r.disputedTotalMicro !== undefined || charged < toMicroUsd(r.creditsUsd)) {
+        return stop("the seller reported a different charged total from the purchase record");
+      }
       if (microOrUndefined(reply.creditsUsd) !== toMicroUsd(r.creditsUsd)) return stop("the seller credited a different amount than was asked for");
       r.status = "credited";
       delete r.reason;
@@ -412,7 +440,13 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
         if (current.status === "quoted") {
           current.status = "paying";
           current.signingAt = now();
-          current.totalMicro = (microOrUndefined(reply.totalUsd) ?? capMicro).toString();
+          const reported = microOrUndefined(reply.totalUsd);
+          if (reported === undefined || reported < toMicroUsd(current.creditsUsd)) {
+            current.provisionalTotal = true;
+            current.totalMicro = capMicro.toString();
+          } else {
+            current.totalMicro = reported.toString();
+          }
         }
         applyReply(current, reply);
       });
@@ -479,9 +513,13 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       // Another purchase can come back to life while this wallet request is open: closed as not paid, then seen by the seller.
       const other = all.find((x) => x.purchase !== purchase && isUnresolved(x));
       if (other) return hold(`top-up ${other.purchase} turned out to be unconfirmed while the wallet was signing`);
-      if (clockWentBack(r, now())) return hold("this computer's clock moved back while the wallet was signing");
-      if (now() >= expiresAt) return hold("the quote ran out while the wallet was signing");
-      r.sentAt = now();
+      const at = now();
+      if (clockWentBack(r, at)) return hold("this computer's clock moved back while the wallet was signing");
+      if (at >= expiresAt) return hold("the quote ran out while the wallet was signing");
+      if (spentByOthers(all, purchase, at) + BigInt(r.totalMicro!) > dayCapMicro) {
+        return hold("the purchase would now exceed the daily limit");
+      }
+      r.sentAt = at;
       send = true;
     });
     return { record, send };
@@ -556,8 +594,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     record = await change(purchase, (r, all) => {
       if (r.status !== "quoted" || r.idempotencyKey !== quotedKey) return;
       refuseIfBlocked(all, purchase);
-      const since = now() - DAY_MS;
-      const spent = all.reduce((sum, x) => x.signingAt !== undefined && x.signingAt > since && x.status !== "closed_not_paid" ? sum + BigInt(x.totalMicro ?? "0") : sum, 0n);
+      const spent = spentByOthers(all, purchase, now());
       if (spent + total > dayCapMicro) {
         throw new TopupError("OVER_DAILY_CAP", `$${fromMicroUsd(spent)} was already spent in 24 hours and this costs $${intent.amount}, over the $${options.maxPerDayUsd} daily limit; nothing was paid`);
       }
