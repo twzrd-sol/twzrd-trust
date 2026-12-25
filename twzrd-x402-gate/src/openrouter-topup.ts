@@ -275,7 +275,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
   const change = (purchase: string, edit: (r: TopupRecord, all: TopupRecord[]) => void): Promise<TopupRecord> =>
     store.update((all) => {
       const r = all.find((x) => x.purchase === purchase);
-      if (!r) throw new TopupError("UNKNOWN_PURCHASE", `no top-up named ${purchase} is recorded`);
+      if (!r) throw vanished(purchase);
       edit(r, all);
       r.updatedAt = now();
       return structuredClone(r);
@@ -339,7 +339,6 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     const stop = (reason: string) => { r.status = "needs_human"; r.reason = reason; };
     const sawPayment = showsPayment(reply);
     if (sawPayment && (isUnresolved(r) || r.status === "closed_not_paid")) r.sellerSawPaymentAt ??= now();
-    let reopened = false;
     if (r.status === "closed_not_paid") {
       // Closed as unpaid, but the seller has the money after all: a person must know.
       if (!sawPayment) {
@@ -348,9 +347,15 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
         return;
       }
       stop("this was closed as not paid, but the seller has since seen a payment");
-      reopened = true;
     }
     if (!isUnresolved(r)) return;
+    const clockMoved = clockWentBack(r, now());
+    if (clockMoved) {
+      // Count from now, or closing this would have to wait for the old time to come round again.
+      r.signingAt = now();
+      if (r.sentAt !== undefined) r.sentAt = now();
+      r.challengeExpiresAt = now() + MAX_CHALLENGE_LIFE_MS;
+    }
     if (reply?.purchaseId && r.purchaseId && reply.purchaseId !== r.purchaseId) return stop("the seller answered with a different purchase id");
     if (reply?.purchaseId) r.purchaseId = reply.purchaseId;
     if (reply?.reference) r.paymentReference ??= reply.reference;
@@ -362,17 +367,12 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       return;
     }
     if (reply?.sellerStatus === "failed") return stop("the seller reports the payment failed; check the wallet for a transfer to the recipient before buying again");
-    if (reopened) return;
+    // Already waiting for a person: keep the reason it was flagged for, which says more than the time passed.
+    if (r.status === "needs_human") return;
     const age = now() - startedAt(r);
-    if (clockWentBack(r, now())) {
-      // The clock was corrected backwards. Count from now, or this would wait for the old time to come round again.
-      r.signingAt = now();
-      if (r.sentAt !== undefined) r.sentAt = now();
-      r.challengeExpiresAt = now() + MAX_CHALLENGE_LIFE_MS;
-      return stop("this computer's clock moved back, so the wait cannot be measured; check the wallet for a transfer to the recipient");
-    }
+    if (clockMoved) return stop("this computer's clock moved back, so the wait cannot be measured; check the wallet for a transfer to the recipient");
     const unseen = !r.purchaseId || r.sellerStatus === undefined || r.sellerStatus === "awaiting_payment";
-    if (unseen && age >= UNSEEN_MS) stop("the seller has seen no payment after 10 minutes; check the wallet for a transfer to the recipient");
+    if (unseen && age >= UNSEEN_MS) stop(`the seller ${r.sellerSawPaymentAt === undefined ? "has seen no payment" : "accepted the payment but has not seen the transfer"} after 10 minutes; check the wallet for a transfer to the recipient`);
     else if (age >= UNCONFIRMED_MS) stop("the payment is still not confirmed after 30 minutes; contact the seller with the purchase id");
   };
 
@@ -407,12 +407,13 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       // Paid, or possibly paid, under this key by something other than this record, e.g. a restored
       // backup. A 503 that names the purchase is how OpenRouter says it does not know. Follow it; never pay.
       at.signing = r.purchase;
-      const record = await change(r.purchase, (current, all) => {
-        if (current.status !== "quoted") return;
-        refuseIfBlocked(all, r.purchase);
-        current.status = "paying";
-        current.signingAt = now();
-        current.totalMicro = (microOrUndefined(reply.totalUsd) ?? capMicro).toString();
+      // Recorded even if another top-up is unresolved: nothing is signed here, and the evidence must not be lost.
+      const record = await change(r.purchase, (current) => {
+        if (current.status === "quoted") {
+          current.status = "paying";
+          current.signingAt = now();
+          current.totalMicro = (microOrUndefined(reply.totalUsd) ?? capMicro).toString();
+        }
         applyReply(current, reply);
       });
       return { record };
@@ -538,7 +539,8 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       // Another caller may have paid for this same name since the record was read. Then its state is
       // the answer, not "nothing was paid".
       const current = get(purchase);
-      if (current && current.status !== "quoted" && !(err instanceof TopupError && err.mayHavePaid)) return follow(current, auth);
+      if (!current) throw vanished(purchase);
+      if (current.status !== "quoted" && !(err instanceof TopupError && err.mayHavePaid)) return follow(current, auth);
       if (err instanceof TwzrdMppBlockError) throw new TopupError("BLOCKED", `${blockReason(err)}: the offer was refused; nothing was paid`);
       throw err;
     }
@@ -622,6 +624,10 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
   };
 }
 
+/** The record was there when this call began, so whatever it said about a payment is lost. */
+const vanished = (purchase: string): TopupError =>
+  new TopupError("RECORD_UNAVAILABLE", `the record of top-up ${purchase} disappeared while it was in use; it may already have been paid, so check the wallet and do not buy it another way`, { mayHavePaid: true, purchase });
+
 /** When the payment last could have left: at sending, or at signing if nothing was sent. */
 const startedAt = (r: TopupRecord): number => r.sentAt ?? r.signingAt ?? r.createdAt;
 
@@ -690,7 +696,7 @@ export async function closeTopup(input: {
       if (r.walletReturnedAt === undefined && input.walletRequestCancelled !== true) {
         throw new TopupError("WALLET_NOT_ANSWERED", "the wallet never gave an answer, so its payment request may still be open; cancel it there first, then confirm that");
       }
-      const seen = r.paymentReference !== undefined || (r.sellerSawPaymentAt !== undefined && r.sellerStatus !== "failed");
+      const seen = r.paymentReference !== undefined || r.sellerSawPaymentAt !== undefined;
       if (seen && input.overrideSeller !== true) {
         throw new TopupError("SELLER_SAW_PAYMENT", `the seller has reported a payment for this${r.paymentReference ? ` (${r.paymentReference})` : ""}; look that up before closing it as not paid`);
       }

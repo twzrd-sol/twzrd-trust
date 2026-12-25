@@ -464,7 +464,7 @@ test("while a purchase is unresolved, every error says money may have moved", as
 
 test("the record disappears while the wallet signs: nothing is sent and the error says it may be paid", async () => {
   const s = slowWallet(({ recordDir }) => rmSync(join(recordDir, "default.json")));
-  await assert.rejects(s.topup.buy(ten), (err: TopupError) => refuses("UNKNOWN_PURCHASE", true)(err) && err.purchase === "dec-25");
+  await assert.rejects(s.topup.buy(ten), (err: TopupError) => refuses("RECORD_UNAVAILABLE", true)(err) && err.purchase === "dec-25");
   assert.equal(paidRequests(s.seller), 0);
 });
 
@@ -633,7 +633,8 @@ test("closing as unpaid against the seller's word needs an explicit override", a
   await failed.topup.check("dec-25");
   await failed.topup.check("dec-25");
   failed.seller.now += minutes(12);
-  assert.equal((await closeTopup({ ...close, recordDir: failed.recordDir, now: failed.seller.clock })).status, "closed_not_paid", "a payment the seller reports as failed needs no override");
+  assert.match(failed.topup.list()[0]!.reason!, /payment failed/);
+  await assert.rejects(closeTopup({ ...close, recordDir: failed.recordDir, now: failed.seller.clock }), refuses("SELLER_SAW_PAYMENT", true), "seen, then failed, still needs the override");
 });
 
 test("a .kill that lands while the send waits for the record's lock still stops it", async () => {
@@ -715,6 +716,15 @@ test("the seller has a payment but the record cannot be saved: the error says so
   restored.seller.quoteStatus = undefined;
   restored.seller.purchases.set(restored.topup.list()[0]!.idempotencyKey, { id: "pi_restored", credits: "10.00", status: "x", paid: true, charge: "10500000" });
   await sealed(restored, (client) => client.buy(ten));
+
+  // Closed by a person while the wallet was signing, and then the record cannot be written.
+  const signing = slowWallet(async ({ seller, recordDir }) => {
+    seller.now += minutes(12);
+    await closeTopup({ purchase: "dec-25", outcome: "not_paid", note: "no transfer", walletRequestCancelled: true, recordDir, now: seller.clock });
+    chmodSync(recordDir, 0o500);
+  });
+  try { await assert.rejects(signing.topup.buy(ten), refuses("RECORD_UNAVAILABLE", true)); } finally { chmodSync(signing.recordDir, 0o700); }
+  assert.equal(paidRequests(signing.seller), 0);
 });
 
 test("a 503 that names the purchase is followed, not taken as a failed quote", async () => {
@@ -745,4 +755,47 @@ test("an offer that names the chain only where wallets do not look is refused", 
     await assert.rejects(topup.buy(ten), refuses("NO_SUPPORTED_OFFER"));
     assert.equal(seller.signatures, 0);
   }
+});
+
+test("the record is deleted while another caller's payment is unknown to this one: never \"nothing was paid\"", async () => {
+  for (const status of [429, 402]) {
+    const { seller, topup, make, file } = setup();
+    const slow = make({ fetch: (async (url: string, init: RequestInit) => {
+      assert.equal((await topup.buy(ten)).status, "credited");
+      rmSync(file);
+      return status === 402 ? new FakeOpenRouter().fetch(url, { ...init }) : new Response("{}", { status });
+    }) as typeof globalThis.fetch });
+    await assert.rejects(slow.buy(ten), refuses("RECORD_UNAVAILABLE", true));
+    assert.deepEqual([seller.signatures, seller.transfers], [1, 1]);
+  }
+});
+
+test("a quote that comes back as paid is recorded, whatever happened to the record meanwhile", async () => {
+  const accepted = () => new Response("{}", { status: 202, headers: { Location: "/api/v1/credits/purchases/pi_late" } });
+  const s = setup({ waitMs: 0 });
+  const slow = s.make({ fetch: (async () => { await closedAsUnpaid(s, "dec-25"); return accepted(); }) as typeof globalThis.fetch });
+  const r = await slow.buy(ten);
+  assert.equal(r.status, "needs_human");
+  assert.match(r.reason!, /closed as not paid, but the seller/);
+
+  const t = setup({ waitMs: 0 });
+  const restored = t.make({ fetch: (async () => {
+    t.seller.paidReply = "never_arrives";
+    await t.topup.buy({ purchase: "y", creditsUsd: "10.00" });
+    return accepted();
+  }) as typeof globalThis.fetch });
+  const x = await restored.buy({ purchase: "x", creditsUsd: "10.00" });
+  assert.deepEqual([x.status, x.purchaseId, x.signedNow], ["pending", "pi_late", false]);
+  assert.deepEqual(t.topup.list().map((p) => p.status), ["pending", "pending"]);
+});
+
+test("the clock is set back on a purchase the seller reports as failed: it can still be closed", async () => {
+  const { seller, topup, recordDir } = setup({ waitMs: 0 });
+  seller.settledStatus = "failed";
+  await topup.buy(ten);
+  await topup.check("dec-25");
+  seller.now -= minutes(60);
+  assert.equal((await topup.check("dec-25")).status, "needs_human");
+  seller.now += minutes(17);
+  assert.equal((await closeTopup({ purchase: "dec-25", outcome: "not_paid", note: "refunded", overrideSeller: true, recordDir, now: seller.clock })).status, "closed_not_paid");
 });

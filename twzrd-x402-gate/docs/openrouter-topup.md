@@ -83,7 +83,7 @@ Look in the wallet for a transfer to the recipient shown. `close` asks you to
 type the name and needs a terminal. It will not mark a purchase unpaid until 10
 minutes after it was sent and a minute after the quote ran out. If the wallet never
 answered, cancel its request in the wallet first; `close` asks you to confirm that.
-If OpenRouter has reported a payment, `close` says so and asks again.
+If OpenRouter has ever reported a payment for it, `close` says so and asks again.
 
 You can still run `check` on a purchase closed as unpaid. If OpenRouter turns out to
 have the money, the purchase is reopened.
@@ -109,5 +109,7 @@ be tried again.
 - OpenRouter is identified by its HTTPS address. Each purchase has a new deposit
   address, so there is no seller history to check.
 - The daily limit counts top-ups made through this record only.
-- Waiting times use this computer's clock. A clock set back is noticed. A clock that
-  jumps forward ends the waits early, so check the wallet before closing a purchase.
+- Waiting times use this computer's clock. Setting it back during a payment is caught in
+  most cases, not all: a change under a minute, or one shorter than the wallet took to
+  answer, goes unnoticed. A clock that jumps forward ends the waits early. Always check
+  the wallet before closing a purchase.
