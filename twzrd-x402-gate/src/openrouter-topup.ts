@@ -383,6 +383,11 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     if (reply?.sellerStatus === "credited") {
       const charged = microOrUndefined(reply.totalUsd);
       if (charged === undefined) return stop("the seller did not confirm a valid charged total");
+      const creditsMatch = microOrUndefined(reply.creditsUsd) === toMicroUsd(r.creditsUsd);
+      // The operator has already resolved these two amounts. A different bill
+      // still needs review, even if a previous reply reported a larger total.
+      if (r.status === "closed_paid" && r.disputedTotalMicro !== undefined && creditsMatch &&
+        (charged === BigInt(r.totalMicro!) || charged === BigInt(r.disputedTotalMicro))) return;
       if (r.provisionalTotal && charged >= toMicroUsd(r.creditsUsd)) {
         r.totalMicro = charged.toString();
         delete r.provisionalTotal;
@@ -393,7 +398,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       if (r.disputedTotalMicro !== undefined || charged < toMicroUsd(r.creditsUsd)) {
         return stop("the seller reported a different charged total from the purchase record");
       }
-      if (microOrUndefined(reply.creditsUsd) !== toMicroUsd(r.creditsUsd)) return stop("the seller credited a different amount than was asked for");
+      if (!creditsMatch) return stop("the seller credited a different amount than was asked for");
       if (alreadyPaid) return;
       r.status = "credited";
       delete r.reason;

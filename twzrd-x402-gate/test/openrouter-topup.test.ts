@@ -913,3 +913,22 @@ test("a concurrent confirmation cannot erase a later charge dispute or reopen a 
     }
   }
 });
+
+test("a duplicate bill respects a manual paid close, but a new total reopens the dispute", async () => {
+  for (const total of ["10.50", "11.50", "12.50"]) {
+    const { seller, make, topup, recordDir } = setup({ waitMs: 0 });
+    const first = await topup.buy(ten);
+    const bill = (amount: string) => new Response(JSON.stringify({ data: {
+      id: first.purchaseId, status: "credited", credit_amount_usd: "10.00", total_charged_usd: amount,
+    } }));
+    seller.afterPaid = () => bill("11.50");
+    assert.equal((await topup.check(ten.purchase)).status, "needs_human");
+    const checker = make({ fetch: (async () => {
+      await closeTopup({ purchase: ten.purchase, outcome: "paid", recordDir, note: "checked first dispute", now: seller.clock });
+      return bill(total);
+    }) as typeof globalThis.fetch });
+    const answer = await checker.check(ten.purchase);
+    assert.equal(answer.status, total === "12.50" ? "needs_human" : "closed_paid");
+    assert.deepEqual([seller.signatures, seller.transfers], [1, 1]);
+  }
+});
