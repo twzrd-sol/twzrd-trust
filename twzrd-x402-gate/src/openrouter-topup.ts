@@ -281,15 +281,22 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       return structuredClone(r);
     });
 
-  /** Back to "quoted": only for a purchase whose wallet certainly signed nothing. */
-  const unclaim = (purchase: string, challengeId: string) =>
-    store.update((all) => {
+  /**
+   * Back to "quoted": only for a purchase whose wallet says it signed nothing. If it is in any
+   * other state after that, the seller or a person has said more: that state is the answer.
+   */
+  const unclaim = async (purchase: string, challengeId: string): Promise<TopupRecord | undefined> => {
+    await store.update((all) => {
       const at = all.findIndex((r) => r.purchase === purchase);
       const r = all[at];
       // Any word from the seller outweighs the wallet's: keep what it said.
       if (!r || !isUnresolved(r) || r.challengeId !== challengeId || r.purchaseId || r.sellerSawPaymentAt !== undefined) return;
       all[at] = { purchase, creditsUsd: r.creditsUsd, idempotencyKey: r.idempotencyKey, keyFirstUsedAt: r.keyFirstUsedAt, status: "quoted", createdAt: r.createdAt, updatedAt: now() };
     });
+    const left = get(purchase);
+    if (!left) throw vanished(purchase);
+    return left.status === "quoted" ? undefined : left;
+  };
 
   /** Only ever for a purchase nothing was signed for. */
   const newKey = (r: TopupRecord): void => { r.idempotencyKey = randomUUID(); r.keyFirstUsedAt = now(); };
@@ -621,7 +628,8 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     // A .kill or .pause that landed while the claim was written still stops the signature.
     try { await refuseIfStopped(challenge); }
     catch (err) {
-      await unclaim(purchase, challenge.id);
+      const left = await unclaim(purchase, challenge.id);
+      if (left) return view(left);
       at.signing = undefined;
       throw new TopupError("BLOCKED", `${blockReason(err)}: refused before signing; nothing was paid`);
     }
@@ -635,15 +643,8 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       assertCredential(credential, challenge);
     } catch (err) {
       if (err instanceof TopupNotSignedError) {
-        await unclaim(purchase, challenge.id);
-        const left = get(purchase);
-        if (left && isUnresolved(left) && left.challengeId === challenge.id) {
-          return view(await change(purchase, (r) => {
-            if (r.challengeId !== challenge.id || !isUnresolved(r)) return;
-            r.status = "needs_human";
-            r.reason = "the wallet says it signed nothing, but the seller has answered about this purchase; check the wallet for a transfer to the recipient before buying again";
-          }));
-        }
+        const left = await unclaim(purchase, challenge.id);
+        if (left) return view(left, true);
         at.signing = undefined;
         throw new TopupError("NOT_SIGNED", "the wallet signed nothing; nothing was paid, and this purchase can be tried again");
       }

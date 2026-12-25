@@ -933,19 +933,40 @@ test("a duplicate bill respects a manual paid close, but a new total reopens the
   }
 });
 
-test("the seller reports a payment while the wallet says it signed nothing: the report is kept", async () => {
-  const seller = new FakeOpenRouter();
-  // A 202 with no purchase id: the seller has seen a payment but does not name it.
-  const fetch: typeof globalThis.fetch = async (url, init) =>
-    seller.signatures > 0 ? new Response("{}", { status: 202 }) : seller.fetch(url, init);
-  const { make, topup, file } = setup({ fetch, waitMs: 0 }, seller);
-  const buyer = make({ pay: async () => { seller.signatures += 1; await topup.check("dec-25"); throw new TopupNotSignedError(); } });
-  const r = await buyer.buy(ten);
-  assert.equal(r.status, "needs_human");
-  assert.match(r.reason!, /signed nothing, but the seller/);
-  const [saved] = (JSON.parse(readFileSync(file, "utf8")) as { purchases: Array<{ sellerSawPaymentAt?: number }> }).purchases;
-  assert.ok(saved!.sellerSawPaymentAt !== undefined);
-  await assert.rejects(topup.buy({ purchase: "another", creditsUsd: "5.00" }), refuses("EARLIER_TOPUP_UNRESOLVED", true));
+for (const told of ["seen", "credited", "closed_paid", "closed_not_paid"] as const) {
+  test(`the wallet says it signed nothing, but the purchase is already ${told}: its state is returned, never "nothing was paid"`, async () => {
+    const { seller, make, topup, recordDir } = setup({ waitMs: 0 });
+    seller.settledStatus = told === "credited" ? "credited" : "processing";
+    const buyer = make({
+      pay: async () => {
+        seller.signatures += 1;
+        if (told !== "closed_not_paid") {
+          for (const p of seller.purchases.values()) p.paid = true;
+          await topup.check("dec-25");
+          await topup.check("dec-25");
+        } else seller.now += 20 * 60 * 1000;
+        if (told === "closed_paid" || told === "closed_not_paid") {
+          await closeTopup({ purchase: "dec-25", outcome: told === "closed_paid" ? "paid" : "not_paid", note: "looked", walletRequestCancelled: true, recordDir, now: seller.clock });
+        }
+        throw new TopupNotSignedError();
+      },
+    });
+    const r = await buyer.buy(ten);
+    assert.deepEqual([r.status, r.signedNow], [told === "seen" ? "pending" : told, true]);
+    assert.equal(topup.list()[0]!.status, r.status);
+    assert.equal(seller.transfers, 0);
+  });
+}
+
+test("an unusable home directory is refused, not taken as the current directory", async () => {
+  const saved = { HOME: process.env.HOME, TWZRD_TOPUP_DIR: process.env.TWZRD_TOPUP_DIR };
+  try {
+    delete process.env.TWZRD_TOPUP_DIR;
+    process.env.HOME = "";
+    await assert.rejects(closeTopup({ purchase: "dec-25", outcome: "paid", note: "seen" }), refuses("INVALID_REQUEST"));
+  } finally {
+    for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  }
 });
 
 test("a quote answered with 200 and credited is recorded, not called unpaid", async () => {

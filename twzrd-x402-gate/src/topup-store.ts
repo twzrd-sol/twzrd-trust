@@ -10,7 +10,7 @@
  */
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { runLocked } from "./spend-ledger-file.js";
 
@@ -111,7 +111,10 @@ export function isUnresolved(record: TopupRecord): boolean {
 
 /** Home-based, not relative to the working directory: an agent restarted elsewhere must still see its purchases. */
 export function defaultTopupDir(): string {
-  return process.env.TWZRD_TOPUP_DIR?.trim() || join(homedir(), ".twzrd", "topups");
+  const named = process.env.TWZRD_TOPUP_DIR?.trim();
+  if (named) return named;
+  if (!isAbsolute(homedir())) throw new TopupError("INVALID_REQUEST", "there is no usable home directory; set TWZRD_TOPUP_DIR");
+  return join(homedir(), ".twzrd", "topups");
 }
 
 /**

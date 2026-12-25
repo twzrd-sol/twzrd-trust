@@ -180,13 +180,18 @@ export class TopupWorld {
         if (this.chance(0.35)) await this.meanwhile(`while the wallet signs ${name}`);
         if (this.chance(0.5)) this.seller.now += this.pick([5 * SECOND, 4 * MINUTE, 9 * MINUTE, 9 * MINUTE + 50 * SECOND, 11 * MINUTE, 3 * HOUR]);
         if (this.chance(0.06)) throw new TopupNotSignedError();
+        if (this.chance(0.05) && !this.truthOf(name).settled && this.clock() < mine.challengeExpiresAt!) {
+          // A wallet that breaks its promise: it paid, and says it signed nothing. Only fair once the seller has told us.
+          this.walletPays(name, mine, cost);
+          await this.check(name);
+          if (this.chance(0.7)) await this.check(name);
+          if (this.truthOf(name).known) { this.note(`the wallet denies signing ${name}`); throw new TopupNotSignedError(); }
+          throw new Error("socket closed");
+        }
         if (this.chance(0.1)) {
           // Some wallets send the transfer themselves, then fail to say so.
           if (this.chance(0.5) && !this.truthOf(name).settled && this.clock() < mine.challengeExpiresAt!) {
-            this.note(`the wallet pays for ${name} itself, then fails`);
-            Object.assign(this.truthOf(name), { sentAt: this.seller.now, expiresAt: mine.challengeExpiresAt! + this.skew, cost, quoted: cost });
-            this.seller.purchases.get(mine.idempotencyKey)!.paid = true;
-            this.land(name);
+            this.walletPays(name, mine, cost);
           }
           throw new Error("socket closed");
         }
@@ -216,6 +221,25 @@ export class TopupWorld {
       return undefined;
     });
     return Promise.race([call, dead, hanging]);
+  }
+
+  private walletPays(name: string, record: TopupRecord, cost: bigint): void {
+    this.note(`the wallet pays for ${name} itself`);
+    Object.assign(this.truthOf(name), { sentAt: this.seller.now, expiresAt: record.challengeExpiresAt! + this.skew, cost, quoted: cost });
+    this.seller.purchases.get(record.idempotencyKey)!.paid = true;
+    this.land(name);
+  }
+
+  private async check(name: string): Promise<void> {
+    const client = createOpenRouterTopup({
+      managementKey: TEST_KEY, maxTotalUsd: `${MAX_TOTAL}`, maxPerDayUsd: `${MAX_DAY}`, recordDir: this.dir, now: this.clock, sleep: this.seller.sleep,
+      fetch: this.fetchFor(() => {}), pay: async () => assert.fail("check asked the wallet to pay"),
+    });
+    try {
+      const r = await client.check(name);
+      this.note(`check ${name}: ${r.status}`);
+      this.checkCredited(r);
+    } catch (err) { assert.ok(err instanceof TopupError, String((err as Error)?.stack ?? err)); }
   }
 
   private async close(name: string, outcome: "paid" | "not_paid"): Promise<void> {
@@ -250,15 +274,7 @@ export class TopupWorld {
       if (known.length === 0) return;
       const doubtful = known.filter((r) => r.status === "closed_not_paid");
       const name = this.pick(doubtful.length > 0 && this.chance(0.5) ? doubtful : known).purchase;
-      const client = createOpenRouterTopup({
-        managementKey: TEST_KEY, maxTotalUsd: `${MAX_TOTAL}`, maxPerDayUsd: `${MAX_DAY}`, recordDir: this.dir, now: this.clock, sleep: this.seller.sleep,
-        fetch: this.fetchFor(() => {}), pay: async () => assert.fail("check asked the wallet to pay"),
-      });
-      try {
-        const r = await client.check(name);
-        this.note(`check ${name}: ${r.status}`);
-        this.checkCredited(r);
-      } catch (err) { assert.ok(err instanceof TopupError, String((err as Error)?.stack ?? err)); }
+      await this.check(name);
       return;
     }
     if (roll < 0.68) {
