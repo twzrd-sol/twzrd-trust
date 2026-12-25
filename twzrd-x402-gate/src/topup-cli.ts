@@ -90,17 +90,22 @@ export async function runTopupCli(argv: string[], io: TopupCliIo = {}): Promise<
       const answer = await (io.ask ?? askInTerminal)(`${effect}. Type the purchase name to confirm: `);
       if (answer.trim() !== purchase) { print("not confirmed; nothing changed"); return 1; }
       const close = { ...where, purchase, outcome: paid ? "paid" as const : "not_paid" as const, note: values.get("--note") ?? "" };
-      let closed: TopupResult;
-      try { closed = await closeTopup(close); }
-      catch (err) {
-        if (!(err instanceof TopupError) || err.code !== "WALLET_NOT_ANSWERED") throw err;
-        print("The wallet never gave an answer. If its payment request is still open, someone could approve it later.");
-        const cancelled = await (io.ask ?? askInTerminal)("Type cancelled once you have checked in the wallet that no request is open: ");
-        if (cancelled.trim().toLowerCase() !== "cancelled") { print("not confirmed; nothing changed"); return 1; }
-        closed = await closeTopup({ ...close, walletRequestCancelled: true });
+      // Each extra question answers one refusal, so a person is asked only what applies.
+      const questions = new Map([
+        ["WALLET_NOT_ANSWERED", { flag: "walletRequestCancelled", word: "cancelled", ask: "The wallet never gave an answer. If its payment request is still open, someone could approve it later.\nType cancelled once you have checked in the wallet that no request is open: " }],
+        ["SELLER_SAW_PAYMENT", { flag: "overrideSeller", word: "not paid", ask: "OpenRouter has reported a payment for this. Closing it as not paid lets another top-up be bought.\nType not paid if the wallet really shows no transfer: " }],
+      ]);
+      const answers: Record<string, boolean> = {};
+      for (;;) {
+        try { print(describe(await closeTopup({ ...close, ...answers }))); return 0; }
+        catch (err) {
+          const question = err instanceof TopupError ? questions.get(err.code) : undefined;
+          if (!question || answers[question.flag]) throw err;
+          const reply = await (io.ask ?? askInTerminal)(question.ask);
+          if (reply.trim().toLowerCase() !== question.word) { print("not confirmed; nothing changed"); return 1; }
+          answers[question.flag] = true;
+        }
       }
-      print(describe(closed));
-      return 0;
     }
   } catch (err) {
     print(err instanceof Error ? err.message : "failed");

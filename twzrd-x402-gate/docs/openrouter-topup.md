@@ -37,9 +37,9 @@ name is how a retry is recognised after the credits have arrived.
 | `not_started` | Nothing was signed | Safe to call `buy` again |
 | `closed_paid`, `closed_not_paid` | A person closed it | For another top-up, use a new name |
 
-Refusals throw a `TopupError` with a `code`. `err.mayHavePaid` is true whenever a
-top-up on the account is unconfirmed, whatever the error itself is about, and
-`err.purchase` names it. Do not buy again by any other route while it is true.
+`buy` and `check` refuse by throwing a `TopupError` with a `code`. `err.mayHavePaid`
+is true whenever a top-up on the account is unconfirmed, whatever the error itself is
+about, and `err.purchase` names it when it is known. Do not buy again by any other route while it is true.
 
 ## What it does
 
@@ -83,6 +83,7 @@ Look in the wallet for a transfer to the recipient shown. `close` asks you to
 type the name and needs a terminal. It will not mark a purchase unpaid until 10
 minutes after it was sent and a minute after the quote ran out. If the wallet never
 answered, cancel its request in the wallet first; `close` asks you to confirm that.
+If OpenRouter has reported a payment, `close` says so and asks again.
 
 You can still run `check` on a purchase closed as unpaid. If OpenRouter turns out to
 have the money, the purchase is reopened.
@@ -108,3 +109,5 @@ be tried again.
 - OpenRouter is identified by its HTTPS address. Each purchase has a new deposit
   address, so there is no seller history to check.
 - The daily limit counts top-ups made through this record only.
+- Waiting times use this computer's clock. A clock set back is noticed. A clock that
+  jumps forward ends the waits early, so check the wallet before closing a purchase.

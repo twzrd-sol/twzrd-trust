@@ -26,6 +26,8 @@ export class FakeOpenRouter {
   settledStatus = "credited";
   feeBps = 500;
   chainId = 4217;
+  /** Where the offer names the chain. Wallets read only methodDetails.chainId. */
+  chainIn: "details" | "request" | "network" = "details";
   currencies = [OUSD, USDCE];
   lifeMs = 10 * 60 * 1000;
   creditedAmount?: string;
@@ -44,7 +46,7 @@ export class FakeOpenRouter {
   challengeHeader(key: string, p: Purchase): string {
     return this.currencies.map((currency, i) =>
       `Payment id="ch_${key.slice(0, 8)}_${i}_${this.requests.length}", realm="openrouter.ai", method="tempo", intent="charge", ` +
-      `request="${b64({ amount: p.charge, currency, recipient: `0x${p.id.slice(3).padStart(40, "a").slice(-40)}`, methodDetails: { chainId: this.chainId, supportedModes: this.supportedModes } })}", ` +
+      `request="${b64({ amount: p.charge, currency, recipient: `0x${p.id.slice(3).padStart(40, "a").slice(-40)}`, ...(this.chainIn === "request" ? { chainId: this.chainId } : {}), methodDetails: { ...(this.chainIn === "details" ? { chainId: this.chainId } : this.chainIn === "network" ? { network: `eip155:${this.chainId}` } : {}), supportedModes: this.supportedModes } })}", ` +
       `description="$${p.credits} of credits, plus fee", expires="${new Date(this.now + this.lifeMs).toISOString()}"`,
     ).concat(`Payment id="card", realm="openrouter.ai", method="stripe", intent="charge", request="${b64({ amount: "1080", currency: "usd" })}"`).join(", ");
   }

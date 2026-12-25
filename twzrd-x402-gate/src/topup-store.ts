@@ -49,6 +49,8 @@ export type TopupRecord = {
   /** The seller's id for the purchase, once known. */
   purchaseId?: string;
   sellerStatus?: string;
+  /** The seller has said, at least once, that it saw a payment for this purchase. */
+  sellerSawPaymentAt?: number;
   /** Transaction hash or payment id from the seller's receipt. */
   paymentReference?: string;
   reason?: string;
@@ -71,6 +73,7 @@ export type TopupErrorCode =
   | "UNKNOWN_PURCHASE"
   | "TOO_EARLY_TO_CLOSE"
   | "WALLET_NOT_ANSWERED"
+  | "SELLER_SAW_PAYMENT"
   | "RECORD_UNAVAILABLE";
 
 export class TopupError extends Error {
@@ -126,7 +129,7 @@ function parse(raw: string, file: string): TopupRecord[] {
     ) return bad();
     // Anything past `quoted` must say when and how much, or the daily cap would miss it.
     if (entry.status !== "quoted" && (!Number.isFinite(entry.signingAt) || typeof entry.totalMicro !== "string" || !/^\d+$/.test(entry.totalMicro))) return bad();
-    for (const time of [entry.challengeExpiresAt, entry.walletReturnedAt, entry.sentAt]) if (time !== undefined && !Number.isFinite(time)) return bad();
+    for (const time of [entry.challengeExpiresAt, entry.walletReturnedAt, entry.sentAt, entry.sellerSawPaymentAt]) if (time !== undefined && !Number.isFinite(time)) return bad();
     seen.add(entry.purchase);
   }
   return body.purchases as TopupRecord[];
