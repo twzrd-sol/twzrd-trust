@@ -233,9 +233,14 @@ function mayShowPayment(reply: Reply | undefined): boolean {
   return showsPayment(reply) || (reply?.purchaseId !== undefined && reply.sellerStatus !== "awaiting_payment");
 }
 
-/** The same question, asked of what the seller's answers have left in the record. 0.34.0 could keep a receipt without the time. */
+/**
+ * The same question, asked of the record. Only fields that are never cleared count: the seller's
+ * latest status can go back to "awaiting_payment" after a "failed". Any purchase id is enough,
+ * since an unpaid request is answered with an offer, not an id. 0.34.0 could keep a receipt
+ * without the time.
+ */
 function mayBePaid(r: TopupRecord): boolean {
-  return r.sellerSawPaymentAt !== undefined || r.paymentReference !== undefined || (r.purchaseId !== undefined && r.sellerStatus !== "awaiting_payment");
+  return r.sellerSawPaymentAt !== undefined || r.paymentReference !== undefined || r.purchaseId !== undefined;
 }
 
 function microOrUndefined(value: string | undefined): bigint | undefined {
@@ -496,6 +501,18 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       });
       throw new TopupError("QUOTE_CHANGED", "the seller's price changed; nothing was paid, call buy again for a new quote");
     }
+    if (reply && reply.status >= 200 && reply.status < 300 && reply.sellerStatus !== "awaiting_payment") {
+      // A success, but for what? Not recorded as paid, so a stray page cannot block every purchase; asking again settles it.
+      throw new TopupError("QUOTE_FAILED", `OpenRouter's answer (HTTP ${reply.status}) could not be read, so this may already have been paid; call buy again with the same name`, { mayHavePaid: true, purchase: r.purchase });
+    }
+    if (reply?.status === 402 && Math.abs(now() - r.keyFirstUsedAt) > KEY_FRESH_MS) {
+      // Unpaid, but the seller will soon forget this key, or has, and then a lost reply could not be
+      // looked up. Renewed only after asking, so a payment made under the old key is found first.
+      const renewed = await change(r.purchase, (current) => {
+        if (current.status === "quoted" && current.idempotencyKey === r.idempotencyKey) newKey(current);
+      });
+      return renewed.status === "quoted" ? quote(renewed, auth, at) : { record: renewed };
+    }
     if (reply?.status !== 402) {
       throw new TopupError("QUOTE_FAILED", `no quote from OpenRouter (${reply ? `HTTP ${reply.status}` : "no answer"}); nothing was paid`);
     }
@@ -545,7 +562,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       };
       if (r.status === "closed_not_paid") return hold("the wallet signed after this was closed as not paid");
       if (r.status !== "paying") return;
-      if (mayBePaid(r)) return hold("the seller reported a payment for this while the wallet was signing");
+      if (mayBePaid(r)) return hold("the seller reported a purchase or a payment for this while the wallet was signing");
       stopped ??= stopReason();
       if (stopped) return hold(`a stop file was set while the wallet was signing (${stopped})`);
       // Another purchase can come back to life while this wallet request is open: closed as not paid, then seen by the seller.
@@ -590,11 +607,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       const found = all.find((r) => r.purchase === purchase);
       if (found) {
         sameAmount(found);
-        if (found.status === "quoted") {
-          refuseIfBlocked(all, purchase);
-          // Pay only under a key the seller will remember for hours yet, or a lost reply could not be looked up.
-          if (Math.abs(now() - found.keyFirstUsedAt) > KEY_FRESH_MS) newKey(found);
-        }
+        if (found.status === "quoted") refuseIfBlocked(all, purchase);
         return structuredClone(found);
       }
       refuseIfBlocked(all, purchase);

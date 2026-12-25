@@ -129,8 +129,8 @@ OpenRouter has already reported a payment for this purchase, or a person has clo
 One purchase, on 2026-12-25, with `mppx` 0.17.0 and `token: "USDC.e"`: 5.25 USDC.e for
 $5.00 of credits. It was credited on the first run, asking about it again signed nothing, and the chain
 shows one transfer. That purchase was made before the daily-limit and charged-total checks
-were tightened for this release. The current code has since read the same purchase from
-OpenRouter and confirmed its total, without paying.
+were tightened for 0.34.0. The code of 0.34.1 has since read the same purchase from
+OpenRouter and confirmed its total, without paying; it has not made a new purchase.
 
 Lost replies, crashes, several processes at once and refused offers are covered by tests
 against a stand-in for OpenRouter, not by real payments. Nor has OUSD, the default, been
@@ -143,7 +143,8 @@ paid for real.
 - Records live in `~/.twzrd/topups` (set `recordDir` or `TWZRD_TOPUP_DIR`).
   Processes must share that folder, on storage that survives a restart. Deleting
   it forgets every purchase. Restoring an older copy forgets the purchases made
-  since, and they could be paid again: check the wallet before you buy.
+  since, and they could be paid again: check the wallet before you buy. OpenRouter is
+  asked first and remembers a purchase for a day, but only one the copy still names.
 - Tempo stablecoin payments only: OUSD by default, `token: "USDC.e"` as the
   alternative. Not cards.
 - OpenRouter is identified by its HTTPS address. Each purchase has a new deposit

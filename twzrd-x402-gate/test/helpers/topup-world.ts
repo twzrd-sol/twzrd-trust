@@ -15,6 +15,7 @@ const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const MAX_TOTAL = 11, MAX_DAY = 16;
 const NAMES = ["a", "b", "c", "d", "e"];
 const CREDITS = ["5.00", "10.00"];
+const STATES = ["credited", "credited", "processing", "failed", "awaiting_payment", "refunded"];
 const micro = (usd: number) => BigInt(usd * 1e6);
 
 /** What really happened to one purchase, kept apart from the guard's own record. */
@@ -22,6 +23,8 @@ type Truth = {
   sentAt?: number; expiresAt?: number; landedAt?: number; quoted?: bigint; cost: bigint;
   /** The guard has been told of a payment, or a person said it was paid. */
   known: boolean;
+  /** The guard has been given any sign that a payment may exist, even a failed or unknown one. Never taken back. */
+  told?: boolean;
   /** Credited in a reply the guard got, or closed by a person. */
   settled: boolean;
   closedNotPaid?: boolean;
@@ -97,7 +100,7 @@ export class TopupWorld {
     this.note(`SEND ${name} ${cost}`);
     assert.equal(mine.sentAt, undefined, `${name} was sent twice`);
     assert.equal(mine.settled, false, `${name} was sent after it was settled`);
-    assert.equal(mine.known, false, `${name} was sent after the seller had reported a payment for it`);
+    assert.ok(!mine.known && !mine.told, `${name} was sent after the seller had reported a purchase or payment for it`);
     assert.ok(this.clock() < record.challengeExpiresAt!, `${name} was sent after its quote ran out`);
     this.checkRoom("sending", name, cost);
     Object.assign(mine, { sentAt: now, expiresAt: record.challengeExpiresAt! + this.skew, cost, quoted: cost });
@@ -135,6 +138,12 @@ export class TopupWorld {
       const sold = record && [...this.seller.purchases].find(([k, p]) => k === record.idempotencyKey || p.id === record.purchaseId)?.[1];
       if (sold?.paid && reply.ok) {
         const t = this.truthOf(record!.purchase);
+        if (reply.status === 202 && this.chance(0.1)) {
+          // OpenRouter's way of saying it does not know.
+          this.note("  503, naming the purchase");
+          t.told = true;
+          return new Response(JSON.stringify({ error: { metadata: { purchase_id: sold.id } } }), { status: 503 });
+        }
         // Some replies lose their body on the way, and some carry a receipt, not always one that can be read.
         const garbled = this.chance(0.15);
         const receipt = this.chance(0.3) ? this.pick([`0x${"cd".repeat(32)}`, "not a receipt"]) : undefined;
@@ -144,6 +153,7 @@ export class TopupWorld {
           reply = new Response(garbled ? "<html>" : await reply.text(), { status: reply.status, headers });
           this.note(`  ${garbled ? "no readable body" : "full reply"}, ${receipt ? "with" : "without"} a receipt`);
         }
+        if (reply.status === 202 || receipt || reply.headers.has("payment-receipt") || !garbled) t.told = true;
         const credited = init.method === "GET" && this.seller.settledStatus === "credited" && !garbled;
         if (reply.status === 202 || reply.headers.has("payment-receipt") || credited || (this.seller.settledStatus === "processing" && !garbled)) {
           t.known = true;
@@ -188,7 +198,7 @@ export class TopupWorld {
         const cost = BigInt(mine.totalMicro!);
         try {
           assert.equal(this.truthOf(name).sentAt, undefined, `the wallet was asked again for ${name}, which was already sent`);
-          assert.equal(this.truthOf(name).known, false, `the wallet was asked for ${name} after the seller had reported a payment for it`);
+          assert.ok(!this.truthOf(name).known && !this.truthOf(name).told, `the wallet was asked for ${name} after the seller had reported a purchase or payment for it`);
           this.checkRoom("signing", name, cost);
         } catch (err) { this.broken ??= err; }
         if (this.chance(0.35)) await this.meanwhile(`while the wallet signs ${name}`);
@@ -198,8 +208,9 @@ export class TopupWorld {
           // A wallet that breaks its promise: it paid, and says it signed nothing. Only fair once the seller has told us.
           this.walletPays(name, mine, cost);
           await this.check(name);
+          if (this.chance(0.5)) this.seller.settledStatus = this.pick(STATES);
           if (this.chance(0.7)) await this.check(name);
-          if (this.truthOf(name).known) {
+          if (this.truthOf(name).told) {
             if (this.chance(0.5)) { this.note(`the wallet hands over a second payment for ${name}`); return credentialFor(response); }
             this.note(`the wallet denies signing ${name}`);
             throw new TopupNotSignedError();
@@ -254,7 +265,7 @@ export class TopupWorld {
    */
   private async restore(): Promise<boolean> {
     const all = this.records();
-    const r = all.find((x) => (x.status === "paying" || x.status === "needs_human") && this.truthOf(x.purchase).landedAt !== undefined && Math.abs(this.clock() - x.keyFirstUsedAt) < 11 * HOUR);
+    const r = all.find((x) => (x.status === "paying" || x.status === "needs_human") && this.truthOf(x.purchase).landedAt !== undefined && Math.abs(this.clock() - x.keyFirstUsedAt) < 23.9 * HOUR);
     // With another one open the guard refuses to buy anything, so it would not get to ask.
     if (!r || this.unresolved().length > 1 || this.depth > 0 || this.hung.length > 0) return false;
     this.note(`an older copy of the records is restored, without the payment for ${r.purchase}`);
@@ -344,7 +355,7 @@ export class TopupWorld {
       }
       return;
     }
-    if (roll < 0.91) { this.seller.settledStatus = this.pick(["credited", "credited", "processing", "failed", "awaiting_payment"]); return; }
+    if (roll < 0.91) { this.seller.settledStatus = this.pick(STATES); return; }
     if (roll < 0.94) {
       if (existsSync(this.kill)) rmSync(this.kill); else writeFileSync(this.kill, "");
       this.note(`stop file ${existsSync(this.kill) ? "set" : "removed"}`);
