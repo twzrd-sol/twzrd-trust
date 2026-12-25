@@ -1048,6 +1048,71 @@ test("a receipt for a purchase closed as not paid opens it again", async () => {
   }
 });
 
+test("the seller reports a payment while the wallet is open: the signed payment is not sent", async () => {
+  const sold = (status: string) => JSON.stringify({ data: { id: "pi_sold", status } });
+  const news: Array<[string, () => Response]> = [
+    ["202", () => new Response("not json", { status: 202 })],
+    ["a receipt", () => new Response("not json", { status: 200, headers: { "Payment-Receipt": "not a receipt" } })],
+    ["processing", () => new Response(sold("processing"), { status: 200 })],
+    ["an unknown state", () => new Response(sold("refunded"), { status: 200 })],
+    ["a 503 that names it", () => new Response(JSON.stringify({ error: { metadata: { purchase_id: "pi_sold" } } }), { status: 503 })],
+  ];
+  for (const [what, reply] of news) {
+    const { seller, make } = setup({ waitMs: 0 });
+    const checker = make({ fetch: async () => reply() });
+    const r = await make({ pay: async (input) => { await checker.check("dec-25"); return seller.pay(input); } }).buy(ten);
+    assert.deepEqual([r.status, r.signedNow], ["needs_human", true], what);
+    assert.match(r.reason!, /the signed payment was not sent/, what);
+    assert.equal(seller.requests.filter((q) => q.paid).length, 0, what);
+  }
+  // Nothing in these says a payment was seen, so the purchase goes ahead.
+  for (const reply of [() => new Response(sold("awaiting_payment"), { status: 200 }), () => new Response("{}", { status: 500 })]) {
+    const { seller, make } = setup();
+    const checker = make({ fetch: async () => reply() });
+    const r = await make({ pay: async (input) => { await checker.check("dec-25"); return seller.pay(input); } }).buy(ten);
+    assert.equal(seller.transfers, 1);
+    assert.notEqual(r.status, "not_started");
+  }
+});
+
+test("a receipt kept by 0.34.0, which did not note when it came, still stops the payment", async () => {
+  const { seller, make, file } = setup({ waitMs: 0 });
+  const r = await make({ pay: async (input) => {
+    const body = JSON.parse(readFileSync(file, "utf8")) as { purchases: Array<Record<string, unknown>> };
+    body.purchases[0]!.paymentReference = `0x${"cd".repeat(32)}`;
+    writeFileSync(file, JSON.stringify(body));
+    return seller.pay(input);
+  } }).buy(ten);
+  assert.deepEqual([r.status, seller.transfers], ["needs_human", 0]);
+});
+
+test("a late report on a purchase the wallet refused is counted at its quoted price, whatever limits the checker has", async () => {
+  // Room for two at $10.00 and $10.50, not for two at $10.50: the fee must be counted too.
+  const { seller, make, recordDir } = setup({ maxPerDayUsd: "20.75", waitMs: 0 });
+  let checking!: Promise<unknown>;
+  let answer!: () => void;
+  const held = new Promise<void>((done) => { answer = done; });
+  // The limits `twzrd-topup check` uses.
+  const checker = make({ maxTotalUsd: "0.01", maxPerDayUsd: "0.01", fetch: async () => { await held; return new Response("not json", { status: 202 }); } });
+  const refusing = make({ pay: async () => {
+    checking = checker.check("dec-25");
+    await new Promise((done) => setTimeout(done, 20));
+    throw new TopupNotSignedError();
+  } });
+  await assert.rejects(refusing.buy(ten), refuses("NOT_SIGNED"));
+  assert.deepEqual([make().list()[0]!.status, make().list()[0]!.totalUsd], ["not_started", undefined]);
+  answer();
+  await checking;
+  await closeTopup({ purchase: "dec-25", outcome: "paid", note: "seen in the wallet", recordDir, now: seller.clock });
+  const next = { purchase: "b", creditsUsd: "10.00" };
+  await assert.rejects(make().buy(next), refuses("OVER_DAILY_CAP"));
+  // With no quote on record, it could have landed up to 15 minutes later.
+  seller.now += 24 * 60 * 60 * 1000 + 14 * 60 * 1000;
+  await assert.rejects(make().buy(next), refuses("OVER_DAILY_CAP"));
+  seller.now += 2 * 60 * 1000;
+  assert.equal((await make().buy(next)).status, "pending");
+});
+
 test("closed as paid before it landed: it counts toward the day until its quote has run out", async () => {
   const { seller, topup, recordDir } = setup({ maxPerDayUsd: "11.00", waitMs: 0 });
   seller.paidReply = "never_arrives";

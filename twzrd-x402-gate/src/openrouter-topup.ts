@@ -143,7 +143,7 @@ function view(r: TopupRecord, signedNow = false): TopupResult {
     purchase: r.purchase,
     status,
     creditsUsd: r.creditsUsd,
-    ...(r.totalMicro !== undefined && !r.provisionalTotal ? { totalUsd: fromMicroUsd(BigInt(r.totalMicro)) } : {}),
+    ...(r.status !== "quoted" && r.totalMicro !== undefined && !r.provisionalTotal ? { totalUsd: fromMicroUsd(BigInt(r.totalMicro)) } : {}),
     signedNow,
     ...(r.purchaseId ? { purchaseId: r.purchaseId } : {}),
     ...(r.paymentReference ? { paymentReference: r.paymentReference } : {}),
@@ -233,6 +233,11 @@ function mayShowPayment(reply: Reply | undefined): boolean {
   return showsPayment(reply) || (reply?.purchaseId !== undefined && reply.sellerStatus !== "awaiting_payment");
 }
 
+/** The same question, asked of what the seller's answers have left in the record. 0.34.0 could keep a receipt without the time. */
+function mayBePaid(r: TopupRecord): boolean {
+  return r.sellerSawPaymentAt !== undefined || r.paymentReference !== undefined || (r.purchaseId !== undefined && r.sellerStatus !== "awaiting_payment");
+}
+
 function microOrUndefined(value: string | undefined): bigint | undefined {
   try { return value === undefined ? undefined : toMicroUsd(value); } catch { return undefined; }
 }
@@ -304,8 +309,9 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       if (!r) throw vanished(purchase);
       if (r.status === "quoted") return undefined;
       // Any word from the seller outweighs the wallet's: keep what it said.
-      if (!isUnresolved(r) || r.challengeId !== challengeId || r.purchaseId || r.paymentReference !== undefined || r.sellerSawPaymentAt !== undefined) return structuredClone(r);
-      all[at] = { purchase, creditsUsd: r.creditsUsd, idempotencyKey: r.idempotencyKey, keyFirstUsedAt: r.keyFirstUsedAt, status: "quoted", createdAt: r.createdAt, updatedAt: now() };
+      if (!isUnresolved(r) || r.challengeId !== challengeId || mayBePaid(r)) return structuredClone(r);
+      // The quoted total stays: if a payment is reported after all, it is what the daily limit must count.
+      all[at] = { purchase, creditsUsd: r.creditsUsd, idempotencyKey: r.idempotencyKey, keyFirstUsedAt: r.keyFirstUsedAt, status: "quoted", createdAt: r.createdAt, updatedAt: now(), totalMicro: r.totalMicro };
       return undefined;
     });
 
@@ -378,10 +384,14 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       // Recorded even if another top-up is unresolved: nothing is signed here, and the evidence must not be lost.
       r.status = "paying";
       r.signingAt = now();
+      // When it was signed is unknown, so allow for the longest quote.
+      r.challengeExpiresAt = now() + MAX_CHALLENGE_LIFE_MS;
       const reported = microOrUndefined(reply?.totalUsd);
       if (reported === undefined || reported < toMicroUsd(r.creditsUsd)) {
         r.provisionalTotal = true;
-        r.totalMicro = capMicro.toString();
+        // This caller's limit may be lower than the buyer's: `twzrd-topup check` has almost none.
+        const least = [toMicroUsd(r.creditsUsd), BigInt(r.totalMicro ?? "0")];
+        r.totalMicro = least.reduce((a, b) => (b > a ? b : a), capMicro).toString();
       } else {
         r.totalMicro = reported.toString();
       }
@@ -535,6 +545,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       };
       if (r.status === "closed_not_paid") return hold("the wallet signed after this was closed as not paid");
       if (r.status !== "paying") return;
+      if (mayBePaid(r)) return hold("the seller reported a payment for this while the wallet was signing");
       stopped ??= stopReason();
       if (stopped) return hold(`a stop file was set while the wallet was signing (${stopped})`);
       // Another purchase can come back to life while this wallet request is open: closed as not paid, then seen by the seller.

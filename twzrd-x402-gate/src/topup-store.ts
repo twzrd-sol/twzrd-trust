@@ -32,7 +32,7 @@ export type TopupRecord = {
   keyFirstUsedAt: number;
   status: TopupStatus;
   createdAt: number;
-  /** Set together, before signing. */
+  /** Set together, before signing. A purchase put back to "quoted" keeps its last quoted total. */
   signingAt?: number;
   totalMicro?: string;
   /** A recovered payment with no quote or seller total reserves the cap until confirmed. */

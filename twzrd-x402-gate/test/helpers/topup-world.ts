@@ -32,6 +32,7 @@ export class TopupWorld {
   readonly trace: string[] = [];
   readonly truth = new Map<string, Truth>();
   sends = 0;
+  restores = 0;
   /** Kept here because the guard catches errors from the seller and the wallet, which would hide a failed check. */
   private broken?: unknown;
   private readonly file: string;
@@ -42,6 +43,8 @@ export class TopupWorld {
   private state: number;
   private hung: Array<{ name: string; answer: () => Promise<void> }> = [];
   private calm = false;
+  /** The next answers arrive at once: used where the guard can only be as good as the seller's reply. */
+  private steady = false;
 
   constructor(readonly seed: number, private readonly dir: string) {
     this.state = seed;
@@ -94,6 +97,7 @@ export class TopupWorld {
     this.note(`SEND ${name} ${cost}`);
     assert.equal(mine.sentAt, undefined, `${name} was sent twice`);
     assert.equal(mine.settled, false, `${name} was sent after it was settled`);
+    assert.equal(mine.known, false, `${name} was sent after the seller had reported a payment for it`);
     assert.ok(this.clock() < record.challengeExpiresAt!, `${name} was sent after its quote ran out`);
     this.checkRoom("sending", name, cost);
     Object.assign(mine, { sentAt: now, expiresAt: record.challengeExpiresAt! + this.skew, cost, quoted: cost });
@@ -103,7 +107,7 @@ export class TopupWorld {
     if (r.status !== "credited") return;
     const t = this.truthOf(r.purchase);
     assert.ok(t.landedAt !== undefined, `${r.purchase} is called credited but no money moved`);
-    assert.equal(t.cost, t.quoted, `${r.purchase} is called credited though the bill was higher than the quote`);
+    if (t.quoted !== undefined) assert.equal(t.cost, t.quoted, `${r.purchase} is called credited though the bill was higher than the quote`);
   }
 
   private land(name: string): void {
@@ -124,8 +128,8 @@ export class TopupWorld {
       } catch (err) { this.broken ??= err; throw err; }
       this.seller.paidReply = this.calm ? "ok" : this.pick(["ok", "ok", "ok", "lost", "never_arrives", "503_named", "503_blank", "400"] as const);
       this.note(`  reply: ${this.seller.paidReply}`);
-    } else if (this.chance(0.1)) await this.meanwhile("while asking the seller");
-    if (this.chance(0.08) && !paying) throw new TypeError("fetch failed");
+    } else if (!this.steady && this.chance(0.1)) await this.meanwhile("while asking the seller");
+    if (!this.steady && this.chance(0.08) && !paying) throw new TypeError("fetch failed");
     try {
       let reply = await this.seller.fetch(url, init);
       const sold = record && [...this.seller.purchases].find(([k, p]) => k === record.idempotencyKey || p.id === record.purchaseId)?.[1];
@@ -184,6 +188,7 @@ export class TopupWorld {
         const cost = BigInt(mine.totalMicro!);
         try {
           assert.equal(this.truthOf(name).sentAt, undefined, `the wallet was asked again for ${name}, which was already sent`);
+          assert.equal(this.truthOf(name).known, false, `the wallet was asked for ${name} after the seller had reported a payment for it`);
           this.checkRoom("signing", name, cost);
         } catch (err) { this.broken ??= err; }
         if (this.chance(0.35)) await this.meanwhile(`while the wallet signs ${name}`);
@@ -194,7 +199,11 @@ export class TopupWorld {
           this.walletPays(name, mine, cost);
           await this.check(name);
           if (this.chance(0.7)) await this.check(name);
-          if (this.truthOf(name).known) { this.note(`the wallet denies signing ${name}`); throw new TopupNotSignedError(); }
+          if (this.truthOf(name).known) {
+            if (this.chance(0.5)) { this.note(`the wallet hands over a second payment for ${name}`); return credentialFor(response); }
+            this.note(`the wallet denies signing ${name}`);
+            throw new TopupNotSignedError();
+          }
           throw new Error("socket closed");
         }
         if (this.chance(0.1)) {
@@ -239,9 +248,32 @@ export class TopupWorld {
     this.land(name);
   }
 
+  /**
+   * The records come back from an older copy that does not know of a payment, and the same purchase
+   * is asked for again. While the seller remembers the key, it must be found, not paid again.
+   */
+  private async restore(): Promise<boolean> {
+    const all = this.records();
+    const r = all.find((x) => (x.status === "paying" || x.status === "needs_human") && this.truthOf(x.purchase).landedAt !== undefined && Math.abs(this.clock() - x.keyFirstUsedAt) < 11 * HOUR);
+    // With another one open the guard refuses to buy anything, so it would not get to ask.
+    if (!r || this.unresolved().length > 1 || this.depth > 0 || this.hung.length > 0) return false;
+    this.note(`an older copy of the records is restored, without the payment for ${r.purchase}`);
+    const { purchase, creditsUsd, idempotencyKey, keyFirstUsedAt, createdAt } = r;
+    all[all.indexOf(r)] = { purchase, creditsUsd, idempotencyKey, keyFirstUsedAt, createdAt, updatedAt: createdAt, status: "quoted" };
+    writeFileSync(this.file, JSON.stringify({ v: 1, purchases: all }));
+    // The quote went with the payment, so a higher bill cannot be noticed any more.
+    this.truthOf(purchase).quoted = undefined;
+    this.steady = true;
+    try { await this.buy(purchase, creditsUsd); } finally { this.steady = false; }
+    this.restores += 1;
+    assert.ok(this.records().find((x) => x.purchase === purchase)!.status !== "quoted", `the payment for ${purchase} was not found again`);
+    return true;
+  }
+
   private async check(name: string): Promise<void> {
     const client = createOpenRouterTopup({
-      managementKey: TEST_KEY, maxTotalUsd: `${MAX_TOTAL}`, maxPerDayUsd: `${MAX_DAY}`, recordDir: this.dir, now: this.clock, sleep: this.seller.sleep,
+      // The limits the command line checks with.
+      managementKey: TEST_KEY, maxTotalUsd: "0.01", maxPerDayUsd: "0.01", recordDir: this.dir, now: this.clock, sleep: this.seller.sleep,
       fetch: this.fetchFor(() => {}), pay: async () => assert.fail("check asked the wallet to pay"),
     });
     try {
@@ -277,6 +309,7 @@ export class TopupWorld {
   private async act(): Promise<void> {
     // While someone waits, news about earlier purchases is what matters, so it comes more often.
     const roll = this.depth > 0 && this.chance(0.5) ? 0.36 + this.random() * 0.32 : this.random();
+    if (roll < 0.04 && await this.restore()) return;
     if (roll < 0.36) { await this.buy(this.pick(NAMES), this.pick(CREDITS)); return; }
     if (roll < 0.52) {
       const known = this.records();
