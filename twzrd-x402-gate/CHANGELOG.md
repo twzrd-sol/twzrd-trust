@@ -7,8 +7,9 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 - **`createOpenRouterTopup` (new).** Buys OpenRouter credits over MPP on Tempo at most
   once per named purchase. The purchase is recorded before the wallet signs, so a lost
   reply, a crash or a second process cannot pay again; an unconfirmed purchase stops
-  new ones on that account until it settles or a person closes it. Per-purchase and
-  24-hour limits, fees included. See `docs/openrouter-topup.md`.
+  new ones on that account until it settles or a person closes it. The record, the
+  quote's expiry and the stop files are checked again after the wallet signs and before
+  anything is sent. Per-purchase and 24-hour limits, fees included. See `docs/openrouter-topup.md`.
 - **`twzrd-topup` (new command).** Lists, checks and closes recorded top-ups. Never pays.
 
 ## 0.33.0 (2026-12-20)

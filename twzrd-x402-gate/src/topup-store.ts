@@ -28,12 +28,20 @@ export type TopupRecord = {
   creditsUsd: string;
   /** Sent to the seller. The same value for the life of the purchase once anything is signed. */
   idempotencyKey: string;
+  /** When the seller first saw the key. It forgets a key a day after that. */
+  keyFirstUsedAt: number;
   status: TopupStatus;
   createdAt: number;
   /** Set together, before signing. */
   signingAt?: number;
   totalMicro?: string;
   challengeId?: string;
+  /** After this the signed payment is no longer valid. */
+  challengeExpiresAt?: number;
+  /** The wallet handed back a credential. Unset means its request may still be open. */
+  walletReturnedAt?: number;
+  /** Written just before the paid request leaves. Unset means this module sent no payment. */
+  sentAt?: number;
   recipient?: string;
   asset?: string;
   network?: string;
@@ -62,16 +70,17 @@ export type TopupErrorCode =
   | "NOT_SIGNED"
   | "UNKNOWN_PURCHASE"
   | "TOO_EARLY_TO_CLOSE"
+  | "WALLET_NOT_ANSWERED"
   | "RECORD_UNAVAILABLE";
 
 export class TopupError extends Error {
   readonly code: TopupErrorCode;
   /** True when money may already have moved. Never answer it with another payment. */
   readonly mayHavePaid: boolean;
-  /** The purchase that needs attention, when it is not the one asked for. */
+  /** The purchase that may have been paid, when one is known. */
   readonly purchase?: string;
-  constructor(code: TopupErrorCode, message: string, detail?: { mayHavePaid?: boolean; purchase?: string }) {
-    super(`[twzrd] ${message}`);
+  constructor(code: TopupErrorCode, message: string, detail?: { mayHavePaid?: boolean; purchase?: string; cause?: unknown }) {
+    super(`[twzrd] ${message}`, detail?.cause === undefined ? undefined : { cause: detail.cause });
     this.name = "TopupError";
     this.code = code;
     this.mayHavePaid = detail?.mayHavePaid ?? false;
@@ -113,10 +122,11 @@ function parse(raw: string, file: string): TopupRecord[] {
       typeof entry.purchase !== "string" || !NAME.test(entry.purchase) || seen.has(entry.purchase) ||
       typeof entry.creditsUsd !== "string" || typeof entry.idempotencyKey !== "string" || !entry.idempotencyKey ||
       typeof entry.status !== "string" || !STATUSES.has(entry.status) ||
-      !Number.isFinite(entry.createdAt) || !Number.isFinite(entry.updatedAt)
+      !Number.isFinite(entry.createdAt) || !Number.isFinite(entry.updatedAt) || !Number.isFinite(entry.keyFirstUsedAt)
     ) return bad();
     // Anything past `quoted` must say when and how much, or the daily cap would miss it.
     if (entry.status !== "quoted" && (!Number.isFinite(entry.signingAt) || typeof entry.totalMicro !== "string" || !/^\d+$/.test(entry.totalMicro))) return bad();
+    for (const time of [entry.challengeExpiresAt, entry.walletReturnedAt, entry.sentAt]) if (time !== undefined && !Number.isFinite(time)) return bad();
     seen.add(entry.purchase);
   }
   return body.purchases as TopupRecord[];
@@ -157,7 +167,10 @@ export function openTopupStore(options: { dir?: string; account?: string } = {})
   const read = (): TopupRecord[] => {
     let raw: string;
     try { raw = readFileSync(file, "utf8"); }
-    catch (err) { if ((err as NodeJS.ErrnoException).code === "ENOENT") return []; throw err; }
+    catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw new TopupError("RECORD_UNAVAILABLE", `the top-up record ${file} could not be read; an earlier top-up may already have been paid`, { mayHavePaid: true, cause: err });
+    }
     return parse(raw, file);
   };
   return {
@@ -173,4 +186,26 @@ export function openTopupStore(options: { dir?: string; account?: string } = {})
       });
     },
   };
+}
+
+/**
+ * Every error a caller sees passes through here, so `mayHavePaid` is right
+ * whatever failed. It is true while any purchase on the account is unresolved,
+ * when the record cannot be read to find out, and whenever `step` had named a
+ * purchase in `at` as possibly signed, even if its record has since vanished.
+ */
+export async function withPaidWarning<T>(store: TopupStore, step: (at: { signing?: string }) => Promise<T>): Promise<T> {
+  const at: { signing?: string } = {};
+  try { return await step(at); }
+  catch (err) {
+    if (err instanceof TopupError && err.mayHavePaid) throw err;
+    let suspect = at.signing;
+    let unreadable = false;
+    try { suspect ??= store.read().find(isUnresolved)?.purchase; } catch { unreadable = true; }
+    if (err instanceof TopupError && !suspect && !unreadable) throw err;
+    const what = err instanceof TopupError ? err.message.replace("[twzrd] ", "") : "the top-up record could not be read or changed";
+    const warning = suspect ? `. Top-up ${suspect} may already have been paid; check it, and do not buy it another way`
+      : unreadable ? ". An earlier top-up may already have been paid; do not buy it another way" : "";
+    throw new TopupError(err instanceof TopupError ? err.code : "RECORD_UNAVAILABLE", what + warning, { mayHavePaid: Boolean(suspect) || unreadable, purchase: suspect, cause: err });
+  }
 }

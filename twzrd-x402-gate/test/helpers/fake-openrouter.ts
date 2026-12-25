@@ -11,7 +11,7 @@ export const TEST_KEY = "sk-or-test-not-a-real-key";
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 type Purchase = { id: string; credits: string; status: string; paid: boolean; charge: string };
-export type Seen = { method: string; url: string; headers: Headers; body?: string; paid: boolean };
+export type Seen = { method: string; url: string; headers: Headers; body?: string; paid: boolean; redirect?: string };
 
 export class FakeOpenRouter {
   now = Date.parse("2026-12-25T12:00:00Z");
@@ -32,6 +32,11 @@ export class FakeOpenRouter {
   location?: string;
   amountOverride?: string;
   quoteStatus?: number;
+  supportedModes: string[] | undefined = ["pull"];
+  /** Rewrites the WWW-Authenticate value, for a seller that sends something odd. */
+  editHeader = (header: string): string => header;
+  /** Answers every request once the payment has been sent, e.g. an outage. */
+  afterPaid?: () => Response;
 
   clock = () => this.now;
   sleep = async (ms: number) => { this.now += ms; };
@@ -39,7 +44,7 @@ export class FakeOpenRouter {
   challengeHeader(key: string, p: Purchase): string {
     return this.currencies.map((currency, i) =>
       `Payment id="ch_${key.slice(0, 8)}_${i}_${this.requests.length}", realm="openrouter.ai", method="tempo", intent="charge", ` +
-      `request="${b64({ amount: p.charge, currency, recipient: `0x${p.id.slice(3).padStart(40, "a").slice(-40)}`, methodDetails: { chainId: this.chainId, supportedModes: ["pull"] } })}", ` +
+      `request="${b64({ amount: p.charge, currency, recipient: `0x${p.id.slice(3).padStart(40, "a").slice(-40)}`, methodDetails: { chainId: this.chainId, supportedModes: this.supportedModes } })}", ` +
       `description="$${p.credits} of credits, plus fee", expires="${new Date(this.now + this.lifeMs).toISOString()}"`,
     ).concat(`Payment id="card", realm="openrouter.ai", method="stripe", intent="charge", request="${b64({ amount: "1080", currency: "usd" })}"`).join(", ");
   }
@@ -59,8 +64,9 @@ export class FakeOpenRouter {
     const url = String(input);
     const headers = new Headers(init.headers);
     const credential = headers.get("payment-authorization");
-    this.requests.push({ method: init.method ?? "GET", url, headers, body: init.body as string | undefined, paid: credential !== null });
+    this.requests.push({ method: init.method ?? "GET", url, headers, body: init.body as string | undefined, paid: credential !== null, redirect: init.redirect });
     if (headers.get("authorization") !== `Bearer ${TEST_KEY}`) return new Response("{}", { status: 401 });
+    if (this.afterPaid && this.transfers > 0 && !credential) return this.afterPaid();
     if (init.method === "GET") {
       const p = [...this.purchases.values()].find((x) => url.endsWith(`/${x.id}`));
       return p ? new Response(this.body(p, p.paid ? this.settledStatus : "awaiting_payment"), { status: 200 }) : new Response("{}", { status: 404 });
@@ -86,7 +92,7 @@ export class FakeOpenRouter {
       return this.accepted(p, `0x${"ab".repeat(32)}`);
     }
     if (p.paid) return this.accepted(p);
-    return new Response(JSON.stringify({ type: "x", title: "Payment required", status: 402, setup: "x" }), { status: 402, headers: { "WWW-Authenticate": this.challengeHeader(key, p) } });
+    return new Response(JSON.stringify({ type: "x", title: "Payment required", status: 402, setup: "x" }), { status: 402, headers: { "WWW-Authenticate": this.editHeader(this.challengeHeader(key, p)) } });
   }) as typeof globalThis.fetch;
 
   /** Stand-in wallet: echoes the challenge it was handed, as mppx does. */

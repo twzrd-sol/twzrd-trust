@@ -89,7 +89,17 @@ export async function runTopupCli(argv: string[], io: TopupCliIo = {}): Promise<
       const effect = paid ? "Record this as PAID" : "Record this as NOT paid, so another top-up can be bought";
       const answer = await (io.ask ?? askInTerminal)(`${effect}. Type the purchase name to confirm: `);
       if (answer.trim() !== purchase) { print("not confirmed; nothing changed"); return 1; }
-      print(describe(await closeTopup({ ...where, purchase, outcome: paid ? "paid" : "not_paid", note: values.get("--note") ?? "" })));
+      const close = { ...where, purchase, outcome: paid ? "paid" as const : "not_paid" as const, note: values.get("--note") ?? "" };
+      let closed: TopupResult;
+      try { closed = await closeTopup(close); }
+      catch (err) {
+        if (!(err instanceof TopupError) || err.code !== "WALLET_NOT_ANSWERED") throw err;
+        print("The wallet never gave an answer. If its payment request is still open, someone could approve it later.");
+        const cancelled = await (io.ask ?? askInTerminal)("Type cancelled once you have checked in the wallet that no request is open: ");
+        if (cancelled.trim().toLowerCase() !== "cancelled") { print("not confirmed; nothing changed"); return 1; }
+        closed = await closeTopup({ ...close, walletRequestCancelled: true });
+      }
+      print(describe(closed));
       return 0;
     }
   } catch (err) {

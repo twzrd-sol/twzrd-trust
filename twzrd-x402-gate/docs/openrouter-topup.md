@@ -2,14 +2,14 @@
 
 An agent buys $10 of OpenRouter credit. The payment goes through, the reply is
 lost, the agent tries again, and pays twice. OpenRouter's guide says not to pay
-again in that case. `createOpenRouterTopup` makes sure of it, across retries,
-crashes, restarts and several processes at once.
+again in that case. `createOpenRouterTopup` enforces that for payments made through
+it, across retries, crashes, restarts and several processes at once.
 
 ```ts
 import { Mppx, tempo } from "mppx/client";
 import { createOpenRouterTopup } from "twzrd-x402-gate";
 
-const mppx = Mppx.create({ polyfill: false, methods: [tempo.charge({ account })] });
+const mppx = Mppx.create({ polyfill: false, methods: [tempo.charge({ account, mode: "pull" })] });
 
 const topup = createOpenRouterTopup({
   managementKey: () => process.env.OPENROUTER_MANAGEMENT_KEY!,
@@ -20,6 +20,10 @@ const topup = createOpenRouterTopup({
 
 const r = await topup.buy({ purchase: "2026-12-25", creditsUsd: "10.00" });
 ```
+
+Keep `mode: "pull"`. The wallet then only signs and OpenRouter sends the transfer, so
+a signature that is never sent moves no money. In push mode the wallet sends the
+transfer itself, and the checks between signing and sending cannot stop it.
 
 `purchase` is your name for this top-up. Use the same name to retry and a new
 name only for a new purchase. Do not generate a fresh name on each attempt: the
@@ -33,22 +37,39 @@ name is how a retry is recognised after the credits have arrived.
 | `not_started` | Nothing was signed | Safe to call `buy` again |
 | `closed_paid`, `closed_not_paid` | A person closed it | For another top-up, use a new name |
 
-Refusals throw a `TopupError` with a `code`. If `err.mayHavePaid` is true, do not
-buy again by any other route.
+Refusals throw a `TopupError` with a `code`. `err.mayHavePaid` is true whenever a
+top-up on the account is unconfirmed, whatever the error itself is about, and
+`err.purchase` names it. Do not buy again by any other route while it is true.
 
 ## What it does
 
 1. Asks for a quote. This costs nothing.
 2. Refuses if the total is over either limit, the offer is not the expected
-   dollar token on Tempo mainnet, or a `.kill` or `.pause` file is active.
+   dollar token on Tempo mainnet in pull mode, the quote lasts longer than 15
+   minutes, or a `.kill` or `.pause` file is active.
 3. Records the purchase as paying, on disk, before the wallet is asked to sign.
-4. Asks the wallet to sign once and sends one paid request.
+4. Asks the wallet to sign once. When it answers, checks the stop files, the
+   quote's expiry and the record again, then sends one paid request. If anything
+   changed while the wallet was signing, nothing is sent and a person is needed.
 5. Waits for the credits. If the outcome is unknown, it asks again without a
    payment. After 10 minutes with no sign of the payment, or 30 without the
    credits, it stops for a person.
 
 While one purchase is unconfirmed, no other purchase on the same `account`
 starts. Other accounts carry on.
+
+Nothing runs in the background. A purchase is only looked at when something calls
+`buy` or `check`, so call `check` on a schedule, and pass `needs_human` on to a
+person yourself.
+
+## Stop files
+
+An empty `.kill` file stops new payments. The guard looks in the record folder
+(`~/.twzrd/topups` by default) and where the rest of this package looks: `stateDir`,
+`killFilePath` and `pauseFilePath`, then `TWZRD_STATE_DIR`, `KILLSWITCH_KILL_FILE`
+and `KILLSWITCH_PAUSE_FILE`, then `./data` under the working directory. The record
+folder is the safer choice, because it does not depend on where the agent was started.
+A stop file cannot recall a payment that has already been sent.
 
 ## When a person is needed
 
@@ -59,8 +80,14 @@ npx twzrd-topup close 2026-12-25 --not-paid --note "no transfer to the recipient
 ```
 
 Look in the wallet for a transfer to the recipient shown. `close` asks you to
-type the name, needs a terminal, and will not mark a purchase unpaid until 10
-minutes after signing.
+type the name and needs a terminal. It will not mark a purchase unpaid until 10
+minutes after it was sent and a minute after the quote ran out. If the wallet never
+answered, cancel its request in the wallet first; `close` asks you to confirm that.
+
+You can still run `check` on a purchase closed as unpaid. If OpenRouter turns out to
+have the money, the purchase is reopened.
+If the listing shows no purchase id, this
+works only for a day after the purchase began: OpenRouter forgets the key after that.
 
 ## If the wallet refuses
 
