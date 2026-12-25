@@ -9,11 +9,9 @@
  * Run: npx tsx --test test/blank-payto.test.ts
  */
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 
+import { tempDir } from "./helpers/tmpdir.js";
 import { resolveConfig } from "../src/config.js";
 import { x402RequirementsToIntent } from "../src/intent-adapters.js";
 import { createTwzrdPayingFetch } from "../src/paying-fetch.js";
@@ -25,7 +23,7 @@ const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const SELLER = "GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs";
 const BLANKS = ["   ", "\t", " \n ", "\u00a0\u2003"];
-const stateDir = mkdtempSync(join(tmpdir(), "twzrd-blank-payto-"));
+const stateDir = tempDir("twzrd-blank-payto-");
 
 /** Intel that is down: every call is counted and answered 503. */
 function downIntel(): { calls: string[]; fetchFn: typeof fetch } {
