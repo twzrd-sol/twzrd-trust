@@ -480,6 +480,8 @@ function resolvePair(
  * The one reader of an accepts[] entry's recipient and price. A conflicted
  * field comes back undefined AND `conflict` is set; callers must refuse on
  * `conflict` explicitly - some paths fail OPEN on a merely missing field.
+ * A payTo that is empty or only whitespace names no wallet and comes back
+ * undefined, so every seat's missing-recipient refusal covers it.
  */
 export function resolveRequirementFields(req: unknown): {
   payTo: string | undefined;
@@ -500,9 +502,12 @@ export function resolveRequirementFields(req: unknown): {
   const none: { value?: string; conflict: boolean } = { conflict: false };
   const amt = amountMistyped ? none : resolvePair(r.amount, r.maxAmountRequired);
   const pay = payToMistyped ? none : resolvePair(r.payTo, r.pay_to, sameRecipient);
+  // Read as missing only after the pair was compared as written: a blank field
+  // beside a named one stays a conflict.
+  const payTo = pay.value !== undefined && pay.value.trim() === "" ? undefined : pay.value;
   const malformed = amountMistyped || (amt.value !== undefined && !isBaseUnitAmount(amt.value));
   return {
-    payTo: pay.value,
+    payTo,
     amount: malformed ? undefined : amt.value,
     conflict: amt.conflict
       ? AMOUNT_FIELD_CONFLICT

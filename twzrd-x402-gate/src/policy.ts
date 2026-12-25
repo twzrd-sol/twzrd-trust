@@ -724,7 +724,14 @@ export async function twzrdApprovePayment(
   // even when trust_score is the floor 45.
   // failOpen is only the buyer preflight outage switch. Unset, that outage
   // does not sign. It does not approve a missing payTo.
-  if (!(context.sellerWallet ?? context.payTo)) {
+  // Either field can name the seller on its own. When both are supplied,
+  // a named seller must never mask an explicitly blank payment recipient.
+  const { sellerWallet, payTo } = context;
+  if (
+    (sellerWallet == null && payTo == null) ||
+    (sellerWallet != null && (typeof sellerWallet !== "string" || !sellerWallet.trim())) ||
+    (payTo != null && (typeof payTo !== "string" || !payTo.trim()))
+  ) {
     return finalize({
       decisionId,
       approved: false,
@@ -967,9 +974,10 @@ export async function twzrdApprovePayment(
     }
 
     // Trustless step 3: free merchant_card wash refuse (default on).
-    // Only tightens. A card that ANSWERS with no wash signal fails open
-    // (washFlagged stays null — never invented); a card that is UNREACHABLE is
-    // decided by failOpen, fail-closed by default.
+    // Measured wash is checked first. When refuseWashUnknown is on, incomplete
+    // coverage can still turn an approval into twzrd_wash_unknown. A reported
+    // boolean remains visible in washFlagged even then. A missing measurement
+    // stays null. An unreachable card follows failOpen (off by default).
     const wash = await tightenWithMerchantCardWash({
       seller: card.seller_wallet ?? context.sellerWallet ?? context.payTo,
       approved: result.approved,

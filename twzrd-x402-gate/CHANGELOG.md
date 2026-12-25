@@ -4,8 +4,16 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
 ## 0.34.0 (2026-12-25)
 
-Minor release. Two new entry points, both opt-in. No existing seat allows or refuses
-anything it did not in 0.33.0, and no default changes.
+Minor release. Both new entry points are opt-in. The gate also tightens
+recipient validation for existing integrations.
+
+- **Payment recipient checks.** The wash-only evaluator, hook and paying client now
+  refuse missing and blank recipients before the card lookup, including when
+  `failOpen` is on or `refuseWashFlagged` is off. The shared reader treats whitespace
+  as missing. Conflicting fields and invalid validity windows retain their own
+  refusals. A direct `twzrdApprovePayment` call can still identify a seller by
+  `sellerWallet` alone. Null and undefined fields count as absent. Every supplied
+  recipient must be a nonblank string.
 
 - **`createOpenRouterTopup` (new).** Buys OpenRouter credits over MPP on Tempo at most
   once per named purchase. The purchase is recorded before the wallet signs, so a lost
