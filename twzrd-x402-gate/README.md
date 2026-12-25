@@ -14,7 +14,7 @@ and historical proofs live in the repository:
 ## Install
 
 ```bash
-npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.34.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 

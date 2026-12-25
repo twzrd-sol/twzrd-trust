@@ -85,6 +85,10 @@ minutes after it was sent and a minute after the quote ran out. If the wallet ne
 answered, cancel its request in the wallet first; `close` asks you to confirm that.
 If OpenRouter has ever reported a payment for it, `close` says so and asks again.
 
+The package also exports `closeTopup`, the function behind this command. It checks the
+same waiting times but cannot check that a person is there. Do not give it to an agent as
+a tool.
+
 You can still run `check` on a purchase closed as unpaid. If OpenRouter turns out to
 have the money, the purchase is reopened.
 If the listing shows no purchase id, this
@@ -96,6 +100,37 @@ Any error from `pay` counts as "may have paid", because some wallets send the
 transfer themselves. If your wallet code knows that nothing was signed, for
 example because it lacked funds, throw `TopupNotSignedError` and the purchase can
 be tried again.
+
+## The network fee
+
+The limits cover the price OpenRouter quotes, its own fee included. They do not cover a
+network fee. OpenRouter has paid that fee on every offer we have seen, and the guard does
+not insist on it. To refuse an offer that leaves the fee to your wallet:
+
+```ts
+import { TopupNotSignedError, type TopupPayInput } from "twzrd-x402-gate";
+
+const pay = async ({ challenge, response }: TopupPayInput) => {
+  const details = challenge.request.methodDetails as { feePayer?: boolean } | undefined;
+  if (details?.feePayer !== true) {
+    throw new TopupNotSignedError("the seller does not pay the network fee");
+  }
+  return mppx.createCredential(response);
+};
+```
+
+`buy` then throws a `TopupError` with the code `NOT_SIGNED`, and the purchase can be tried
+again. Your message is not passed on, so log the reason inside `pay` if you need it.
+
+## What has been tried for real
+
+One purchase, on 2026-12-25, with `mppx` 0.17.0 and `token: "USDC.e"`: 5.25 USDC.e for
+$5.00 of credits. It was credited on the first run, asking about it again signed nothing, and the chain
+shows one transfer.
+
+Lost replies, crashes, several processes at once and refused offers are covered by tests
+against a stand-in for OpenRouter, not by real payments. Nor has OUSD, the default, been
+paid for real.
 
 ## Limits
 

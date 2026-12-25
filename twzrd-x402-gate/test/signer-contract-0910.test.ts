@@ -48,8 +48,8 @@ function intelFetch(
 
 async function run() {
   const pkg = require("../package.json") as { version: string; description: string };
-  assert.equal(pkg.version, "0.33.0");
-  console.log(`version 0.33.0`);
+  assert.equal(pkg.version, "0.34.0");
+  console.log(`version 0.34.0`);
 
   const shipped = ["README.md", "QUICKSTART.md", "src/doctor.ts"];
   for (const rel of shipped) {
