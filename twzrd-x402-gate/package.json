@@ -1,6 +1,6 @@
 {
   "name": "twzrd-x402-gate",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "description": "Buyer-side x402 trust gate: free preflight before signing USDC on Solana + Base mainnet (eip155:8453). By default no signing if preflight is down; TWZRD_FAIL_OPEN overrides. Other EVM: unscored.",
   "type": "module",
   "main": "./dist/index.js",
@@ -13,7 +13,8 @@
     "twzrd-evidence-bundle": "./bin/twzrd-evidence-bundle.js",
     "twzrd-payment-decision": "./bin/twzrd-payment-decision.js",
     "twzrd-bounty-preflight": "./bin/twzrd-bounty-preflight.js",
-    "twzrd-cold-start": "./bin/twzrd-cold-start.js"
+    "twzrd-cold-start": "./bin/twzrd-cold-start.js",
+    "twzrd-topup": "./bin/twzrd-topup.js"
   },
   "exports": {
     ".": {

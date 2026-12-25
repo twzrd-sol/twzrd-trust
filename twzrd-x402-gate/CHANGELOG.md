@@ -2,7 +2,34 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
-## 0.33.0 (2026-12-20)
+## 0.34.0 (2026-12-25)
+
+Minor release. Both new entry points are opt-in. The gate also tightens
+recipient validation for existing integrations.
+
+- **Payment recipient checks.** The wash-only evaluator, hook and paying client now
+  refuse missing and blank recipients before the card lookup, including when
+  `failOpen` is on or `refuseWashFlagged` is off. The shared reader treats whitespace
+  as missing. Conflicting fields and invalid validity windows retain their own
+  refusals. A direct `twzrdApprovePayment` call can still identify a seller by
+  `sellerWallet` alone. Null and undefined fields count as absent. Every supplied
+  recipient must be a nonblank string.
+
+- **`createOpenRouterTopup` (new).** Buys OpenRouter credits over MPP on Tempo at most
+  once per named purchase. The purchase is recorded before the wallet signs, so a lost
+  reply, a crash or a second process cannot pay again; an unconfirmed purchase stops
+  new ones on that account until it settles or a person closes it. The record, the
+  quote's expiry and the stop files are checked again after the wallet signs and before
+  anything is sent. Per-purchase and 24-hour limits, OpenRouter's fee
+  included. Tempo stablecoins only. Used once with real money before this release, in
+  USDC.e; the default, OUSD, has been tested only against a stand-in. See
+  `docs/openrouter-topup.md`.
+- **`twzrd-topup` (new command).** Lists, checks and closes recorded top-ups. Never pays.
+- **`closeTopup` (new).** The function behind `twzrd-topup close`. It lets the next
+  purchase start, and code that calls it skips the command's question to a person, so do
+  not give it to an agent as a tool.
+
+## 0.33.0 (2026-12-22)
 
 Minor release. `routerProfile` stops sending the resource URL and path to the router
 preflight: the subject becomes the route template the seller declared, or the origin

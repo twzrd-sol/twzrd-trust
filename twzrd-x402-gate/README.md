@@ -14,7 +14,7 @@ and historical proofs live in the repository:
 ## Install
 
 ```bash
-npm install twzrd-x402-gate@0.33.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.34.0 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
@@ -171,6 +171,7 @@ paid call names the same subject.
 | Doc | What it is |
 |---|---|
 | [docs/package-reference.md](./docs/package-reference.md) | Entry-point wiring, networks, Path A, config table, **every refusal code** (asserted by tests) |
+| [docs/openrouter-topup.md](./docs/openrouter-topup.md) | Buy OpenRouter credits with an agent wallet, at most once per purchase |
 | [docs/history.md](./docs/history.md) | Dated wash-refuse and foreign-wallet proofs (July 2026) |
 | [QUICKSTART.md](./QUICKSTART.md) | Runnable buyer-wrapper walkthrough |
 | [CHANGELOG.md](./CHANGELOG.md) | Versioning policy: allow/refuse changes ship in a minor only |

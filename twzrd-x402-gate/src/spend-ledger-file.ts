@@ -229,7 +229,7 @@ const jitter = (waitMs: number) => waitMs + Math.floor(Math.random() * waitMs);
  */
 
 /** Runner for the hold API: waits on timers, so the event loop keeps running, and rejects after the timeout. */
-async function runLocked<T>(lockPath: string, fn: () => T, timeoutMs = LOCK_WAIT_MS): Promise<T> {
+export async function runLocked<T>(lockPath: string, fn: () => T, timeoutMs = LOCK_WAIT_MS): Promise<T> {
   const start = Date.now();
   let waitMs = 2;
   for (;;) {

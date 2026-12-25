@@ -208,6 +208,78 @@ async function run() {
     assert.ok(decision && decision.abort === true);
   }
 
+  // No payTo: refused before intel is asked, on every wash-only seat, and
+  // neither failOpen nor refuseWashFlagged: false turns it into a go-ahead.
+  // Before this change the evaluator returned twzrd_wash_skip_no_payTo.
+  {
+    let intelCalls = 0;
+    const countingCard = (async () => {
+      intelCalls += 1;
+      return new Response(JSON.stringify({ wash_flagged: false, wash_confidence: "full" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const seen: Array<{ approved: boolean; reason: string }> = [];
+    const onDecision = (d: { approved: boolean; reason: string }) => {
+      seen.push(d);
+    };
+    const noRecipient = [
+      { amount: "1000", network: "solana" },
+      { payTo: "   ", amount: "1000", network: "solana" },
+      { pay_to: "", amount: "1000", network: "solana" },
+    ];
+    for (const selected of noRecipient) {
+      for (const extra of [{}, { failOpen: true }, { refuseWashFlagged: false }]) {
+        const r = await evaluateWashOnlyBeforePayment(selected, { fetch: countingCard, onDecision, ...extra });
+        assert.ok(r && r.abort === true, `${JSON.stringify(selected)} ${JSON.stringify(extra)}`);
+        assert.equal(r.reason, "[twzrd] twzrd_unidentifiable_payment_recipient");
+      }
+    }
+    const hook = createTwzrdWashBeforePaymentHook({ fetch: countingCard, onDecision });
+    const viaHook = await hook({ amount: "1000", network: "solana" }, { requestUrl: "https://m.example/paid" });
+    assert.ok(viaHook && viaHook.abort === true);
+    const cfg = createTwzrdPayingClient({ wallet: { publicKey: "buyer" }, fetch: countingCard, onDecision });
+    const viaClient = await cfg.beforePayment({ maxAmountRequired: "1000", network: "solana" });
+    assert.ok(viaClient && viaClient.abort === true);
+    assert.equal(intelCalls, 0, "intel is not asked without a recipient");
+    assert.equal(seen.length, 11);
+    assert.ok(seen.every((d) => !d.approved && d.reason === "twzrd_unidentifiable_payment_recipient"));
+
+    // Field conflicts and the validity limit still run before the recipient
+    // check. None of these refusals should consult the card service.
+    const options = { fetch: countingCard, failOpen: true, refuseWashFlagged: false };
+    for (const maxTimeoutSeconds of [undefined, 301, 3.5]) {
+      const invalid = await evaluateWashOnlyBeforePayment(
+        { payTo: " ", amount: "1000", network: "eip155:8453", maxTimeoutSeconds },
+        options,
+      );
+      assert.ok(invalid && invalid.abort);
+      assert.equal(invalid.reason, "[twzrd] max_validity_window_refused");
+    }
+    const conflict = await evaluateWashOnlyBeforePayment(
+      { payTo: " ", pay_to: CLEAN, amount: "1000", maxTimeoutSeconds: 301 },
+      options,
+    );
+    assert.ok(conflict && conflict.abort);
+    assert.equal(conflict.reason, "[twzrd] payto_field_conflict");
+    const missing = await evaluateWashOnlyBeforePayment(
+      { payTo: " ", amount: "1000", network: "eip155:8453", maxTimeoutSeconds: 60 },
+      options,
+    );
+    assert.ok(missing && missing.abort);
+    assert.equal(missing.reason, "[twzrd] twzrd_unidentifiable_payment_recipient");
+    assert.equal(intelCalls, 0);
+
+    // The same evaluator still allows a fully measured clean recipient.
+    const ok = await evaluateWashOnlyBeforePayment(
+      { payTo: CLEAN, amount: "1000", maxTimeoutSeconds: 60 },
+      { fetch: countingCard },
+    );
+    assert.equal(ok, undefined);
+    assert.equal(intelCalls, 1);
+  }
+
   // full engine still callable (hits preflight path — mock both)
   {
     const calls: string[] = [];

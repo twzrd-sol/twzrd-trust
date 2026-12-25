@@ -7,13 +7,14 @@ import { isTrueFlag } from "./config.js";
  *   null/partial/stale/missing coverage (unknown ≠ clean).
  *   abort on timeout / 5xx / 429 / throw (intel outage). Opt in to
  *   proceed-on-outage with failOpen / TWZRD_FAIL_OPEN.
+ *   abort, without asking intel, on an entry that names no payTo.
  *
  * No Path A, no requireReceipt, no escalateOnWarn, no payment-control tokens,
  * no readiness preflight. Framework authors can read this file in ~60s.
  *
  * The operator halt is not part of that list: `.kill` and an in-force `.pause`
- * are read on entry and again at every go-ahead below, including the three
- * that skip the card (no payTo, refuseWashFlagged off, fail-open outage).
+ * are read on entry and again at every go-ahead below, including the two
+ * that skip the card (refuseWashFlagged off, fail-open outage).
  *
  * Full 0.8.x engine: createTwzrdBeforePaymentHook({ engine: "full" }) or
  * createTwzrdFullBeforePaymentHook().
@@ -330,7 +331,14 @@ async function fetchMerchantCardTimed(
 }
 
 /**
- * Product evaluator: wash_flagged only. Fail-open on every non-boolean wash.
+ * Product evaluator: wash_flagged only (no trust score, no Path A). Refuses an
+ * entry that names no payTo (twzrd_unidentifiable_payment_recipient) or whose
+ * fields conflict or are malformed, an intel outage unless failOpen, and a card
+ * with no wash_flagged boolean, a wash_confidence other than full,
+ * wash_stale: true or ring_evaluated: false (twzrd_wash_unknown, 0.13.0; a card
+ * that leaves ring_evaluated out is not refused for that). A measured wash
+ * refuses unless the washMaxUsdc soft cap covers the price. With
+ * refuseWashFlagged off it fetches no card and approves (twzrd_wash_disabled).
  */
 export async function evaluateWashOnlyBeforePayment(
   selected: WashSelectedRequirements,
@@ -368,8 +376,8 @@ export async function evaluateWashOnlyBeforePayment(
   const haltedOnEntry = halted();
   if (haltedOnEntry) return haltedOnEntry;
 
-  // Before the no-payTo skip below, which fails OPEN: a conflicted entry is
-  // adversarial by construction, not merely unidentified.
+  // Before the no-payTo refusal below: a conflicted entry is adversarial by
+  // construction, not merely unidentified, and keeps its own code.
   if (fields.conflict) {
     const reason = `[twzrd] ${fields.conflict}`;
     emit({ approved: false, reason: fields.conflict, washFlagged: null });
@@ -387,16 +395,12 @@ export async function evaluateWashOnlyBeforePayment(
     return { abort: true, reason: `[twzrd] ${windowRefused}` };
   }
 
-  if (!payTo || !String(payTo).trim()) {
-    const stop = halted();
-    if (stop) return stop;
-    emit({
-      approved: true,
-      reason: "twzrd_wash_skip_no_payTo",
-      washFlagged: null,
-      failOpen: true,
-    });
-    return undefined;
+  // Without a recipient we have no seller to screen. Refuse before the
+  // lookup even if failOpen is on or refuseWashFlagged is off.
+  if (!payTo) {
+    const code = "twzrd_unidentifiable_payment_recipient";
+    emit({ approved: false, reason: code, washFlagged: null });
+    return { abort: true, reason: `[twzrd] ${code}` };
   }
 
   if (!resolveRefuseWash(options)) {
