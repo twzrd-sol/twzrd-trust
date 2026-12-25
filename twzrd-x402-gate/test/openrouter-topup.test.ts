@@ -994,6 +994,93 @@ test("a quote answered with 200 and credited is recorded, not called unpaid", as
   assert.deepEqual([r.status, r.totalUsd, seller.transfers], ["credited", "10.5", 1]);
 });
 
+test("a quote answered with any sign of a payment is recorded and followed, never paid and never called unpaid", async () => {
+  const sold = (status?: string) => JSON.stringify({ data: { id: "pi_sold", ...(status ? { status } : {}) } });
+  const hash = `0x${"cd".repeat(32)}`;
+  const receipts = { hash, encoded: Buffer.from(JSON.stringify({ reference: hash })).toString("base64url"), unreadable: "not a receipt" };
+  const signs: Array<[string, number, string, string?]> = [
+    ...[200, 202, 402, 409, 500, 503].flatMap((status) => Object.entries(receipts).map(([kind, r]) => [`${status} with a receipt (${kind})`, status, "not json", r] as [string, number, string, string])),
+    ...["processing", "credited", "failed", "refunded", undefined].map((s) => [`200 naming a ${s ?? "stateless"} purchase`, 200, sold(s)] as [string, number, string]),
+  ];
+  for (const [what, status, body, receipt] of signs) {
+    let first = true;
+    const seller = new FakeOpenRouter();
+    const { topup } = setup({ waitMs: 0, fetch: async (url, init) => {
+      if (!first) return seller.fetch(url, init);
+      first = false;
+      const offer = status === 402 ? (await seller.fetch(url, init)).headers.get("www-authenticate")! : undefined;
+      return new Response(body, { status, headers: { ...(receipt ? { "Payment-Receipt": receipt } : {}), ...(offer ? { "WWW-Authenticate": offer } : {}) } });
+    } }, seller);
+    for (let i = 0; i < 2; i += 1) {
+      const r = await topup.buy(ten);
+      assert.ok(r.status === "pending" || r.status === "needs_human", `${what}: ${r.status}`);
+      if (receipt && receipt !== receipts.unreadable) assert.equal(r.paymentReference, hash, what);
+    }
+    await assert.rejects(topup.buy({ purchase: "other", creditsUsd: "10.00" }), refuses("EARLIER_TOPUP_UNRESOLVED", true), what);
+    assert.equal(seller.signatures, 0, what);
+  }
+});
+
+test("a quote that shows no payment can simply be asked for again", async () => {
+  for (const [status, body] of [[200, "not json"], [200, JSON.stringify({ data: { id: "pi_new", status: "awaiting_payment" } })], [500, "{}"]] as const) {
+    let first = true;
+    const seller = new FakeOpenRouter();
+    const { topup } = setup({ fetch: async (url, init) => {
+      if (!first) return seller.fetch(url, init);
+      first = false;
+      return new Response(body, { status });
+    } }, seller);
+    await assert.rejects(topup.buy(ten), refuses("QUOTE_FAILED"));
+    assert.equal((await topup.buy(ten)).status, "credited");
+    assert.deepEqual([seller.signatures, seller.transfers], [1, 1]);
+  }
+});
+
+test("a receipt for a purchase closed as not paid opens it again", async () => {
+  for (const receipt of [`0x${"cd".repeat(32)}`, "not a receipt"]) {
+    const s = setup({ waitMs: 0 });
+    await closedAsUnpaid(s);
+    const told = s.make({ fetch: async () => new Response("not json", { status: 200, headers: { "Payment-Receipt": receipt } }) });
+    const r = await told.check("a");
+    assert.equal(r.status, "needs_human");
+    assert.match(r.reason!, /closed as not paid, but the seller has since seen a payment/);
+    await assert.rejects(s.topup.buy({ purchase: "b", creditsUsd: "10.00" }), refuses("EARLIER_TOPUP_UNRESOLVED", true));
+  }
+});
+
+test("closed as paid before it landed: it counts toward the day until its quote has run out", async () => {
+  const { seller, topup, recordDir } = setup({ maxPerDayUsd: "11.00", waitMs: 0 });
+  seller.paidReply = "never_arrives";
+  await topup.buy(ten);
+  await closeTopup({ purchase: "dec-25", outcome: "paid", note: "seen in the wallet", recordDir, now: seller.clock });
+  seller.paidReply = "ok";
+  seller.now += 24 * 60 * 60 * 1000 + 5 * 60 * 1000;
+  await assert.rejects(topup.buy({ purchase: "b", creditsUsd: "10.00" }), refuses("OVER_DAILY_CAP"));
+  seller.now += 6 * 60 * 1000;
+  assert.equal((await topup.buy({ purchase: "b", creditsUsd: "10.00" })).status, "pending");
+});
+
+test("a payment reported just after the wallet said it signed nothing is recorded", async () => {
+  const { seller, make, topup, recordDir } = setup({ waitMs: 0 });
+  let checking!: Promise<unknown>;
+  let answer!: () => void;
+  const held = new Promise<void>((done) => { answer = done; });
+  const checker = make({ fetch: async (url, init) => { const reply = await seller.fetch(url, init); await held; return reply; } });
+  const buyer = make({ pay: async () => {
+    seller.signatures += 1;
+    for (const p of seller.purchases.values()) p.paid = true;
+    checking = checker.check("dec-25");
+    await new Promise((done) => setTimeout(done, 20));
+    throw new TopupNotSignedError();
+  } });
+  await assert.rejects(buyer.buy(ten), refuses("NOT_SIGNED"));
+  answer();
+  assert.equal(((await checking) as { status: string }).status, "pending");
+  assert.equal(createOpenRouterTopup({ managementKey: TEST_KEY, pay: seller.pay, maxTotalUsd: "11.00", maxPerDayUsd: "50.00", recordDir }).list()[0]!.status, "pending");
+  await assert.rejects(topup.buy({ purchase: "other", creditsUsd: "10.00" }), refuses("EARLIER_TOPUP_UNRESOLVED", true));
+  assert.equal(seller.signatures, 1);
+});
+
 test("a blank record directory is refused, not taken as the current directory", async () => {
   const seller = new FakeOpenRouter();
   for (const recordDir of ["", "  "]) {

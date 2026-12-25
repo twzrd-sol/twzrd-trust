@@ -127,12 +127,21 @@ export class TopupWorld {
     } else if (this.chance(0.1)) await this.meanwhile("while asking the seller");
     if (this.chance(0.08) && !paying) throw new TypeError("fetch failed");
     try {
-      const reply = await this.seller.fetch(url, init);
+      let reply = await this.seller.fetch(url, init);
       const sold = record && [...this.seller.purchases].find(([k, p]) => k === record.idempotencyKey || p.id === record.purchaseId)?.[1];
       if (sold?.paid && reply.ok) {
         const t = this.truthOf(record!.purchase);
-        const credited = init.method === "GET" && this.seller.settledStatus === "credited";
-        if (reply.status === 202 || credited || this.seller.settledStatus === "processing") {
+        // Some replies lose their body on the way, and some carry a receipt, not always one that can be read.
+        const garbled = this.chance(0.15);
+        const receipt = this.chance(0.3) ? this.pick([`0x${"cd".repeat(32)}`, "not a receipt"]) : undefined;
+        if (garbled || receipt) {
+          const headers = new Headers(reply.headers);
+          if (receipt) headers.set("Payment-Receipt", receipt);
+          reply = new Response(garbled ? "<html>" : await reply.text(), { status: reply.status, headers });
+          this.note(`  ${garbled ? "no readable body" : "full reply"}, ${receipt ? "with" : "without"} a receipt`);
+        }
+        const credited = init.method === "GET" && this.seller.settledStatus === "credited" && !garbled;
+        if (reply.status === 202 || reply.headers.has("payment-receipt") || credited || (this.seller.settledStatus === "processing" && !garbled)) {
           t.known = true;
           // Closed as not paid, wrongly: it is open again until it is credited or closed once more.
           t.settled = credited || (t.settled && !t.closedNotPaid);

@@ -169,7 +169,7 @@ function creditsText(value: unknown): string {
 }
 
 /** What a response tells us, with everything the seller controls checked before use. */
-type Reply = { status: number; purchaseId?: string; sellerStatus?: string; creditsUsd?: string; totalUsd?: string; reference?: string; challenges: ParsedPaymentChallenge[] };
+type Reply = { status: number; purchaseId?: string; sellerStatus?: string; creditsUsd?: string; totalUsd?: string; reference?: string; receipt: boolean; challenges: ParsedPaymentChallenge[] };
 
 function asPurchaseId(value: unknown): string | undefined {
   return typeof value === "string" && /^pi_[A-Za-z0-9]{1,64}$/.test(value) ? value : undefined;
@@ -188,8 +188,10 @@ function receiptReference(raw: string | null): string | undefined {
 
 async function readReply(response: Response): Promise<Reply> {
   const { status } = response;
-  const reply: Reply = { status, challenges: parsePaymentChallenges(response.headers.get("www-authenticate")) };
-  reply.reference = receiptReference(response.headers.get("payment-receipt"));
+  const receipt = response.headers.get("payment-receipt");
+  // A receipt we cannot read is still the seller saying it was paid.
+  const reply: Reply = { status, receipt: Boolean(receipt), challenges: parsePaymentChallenges(response.headers.get("www-authenticate")) };
+  reply.reference = receiptReference(receipt);
   const location = response.headers.get("location");
   if (location && (status === 202 || status === 503)) {
     const path = location.startsWith("https://openrouter.ai/") ? location.slice("https://openrouter.ai".length) : location;
@@ -218,7 +220,17 @@ async function readReply(response: Response): Promise<Reply> {
 
 /** The seller says it has seen a payment for this purchase. */
 function showsPayment(reply: Reply | undefined): boolean {
-  return reply?.status === 202 || reply?.sellerStatus === "processing" || reply?.sellerStatus === "credited";
+  return reply !== undefined && (reply.status === 202 || reply.receipt || reply.sellerStatus === "processing" || reply.sellerStatus === "credited");
+}
+
+/**
+ * A payment may exist for a purchase nothing is recorded as signed for, e.g. after a restored
+ * backup. Besides a payment the seller has seen, that is any purchase it names that is not simply
+ * waiting for payment: failed, a state we do not know, or a 503, which is how OpenRouter says it
+ * does not know either.
+ */
+function mayShowPayment(reply: Reply | undefined): boolean {
+  return showsPayment(reply) || (reply?.purchaseId !== undefined && reply.sellerStatus !== "awaiting_payment");
 }
 
 function microOrUndefined(value: string | undefined): bigint | undefined {
@@ -348,7 +360,9 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
     let spent = 0n;
     for (const r of all) {
       if (r.purchase === purchase || r.status === "quoted" || r.status === "closed_not_paid") continue;
-      const last = Math.max(startedAt(r), r.updatedAt, r.sellerSawPaymentAt ?? 0);
+      // Closed as paid before it landed: it can still land until its quote runs out.
+      const canLand = r.status === "closed_paid" ? r.challengeExpiresAt ?? 0 : 0;
+      const last = Math.max(startedAt(r), r.updatedAt, r.sellerSawPaymentAt ?? 0, canLand);
       if (last <= at - DAY_MS) continue;
       const quoted = BigInt(r.totalMicro!);
       const disputed = BigInt(r.disputedTotalMicro ?? "0");
@@ -360,6 +374,18 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
   /** Fold one seller answer into the record. Never makes a purchase payable again. */
   const applyReply = (r: TopupRecord, reply: Reply | undefined): void => {
     const stop = (reason: string) => { r.status = "needs_human"; r.reason = reason; };
+    if (r.status === "quoted" && mayShowPayment(reply)) {
+      // Recorded even if another top-up is unresolved: nothing is signed here, and the evidence must not be lost.
+      r.status = "paying";
+      r.signingAt = now();
+      const reported = microOrUndefined(reply?.totalUsd);
+      if (reported === undefined || reported < toMicroUsd(r.creditsUsd)) {
+        r.provisionalTotal = true;
+        r.totalMicro = capMicro.toString();
+      } else {
+        r.totalMicro = reported.toString();
+      }
+    }
     const sawPayment = showsPayment(reply);
     if (sawPayment && (isUnresolved(r) || r.status === "closed_not_paid")) r.sellerSawPaymentAt ??= now();
     if (r.status === "closed_not_paid") {
@@ -448,26 +474,10 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
   /** One unpaid request, and the single challenge we are willing to pay. Nothing here can move money. */
   const quote = async (r: TopupRecord, auth: string, at: { signing?: string }): Promise<{ record: TopupRecord; offer?: ParsedPaymentChallenge }> => {
     const reply = await post(r, auth);
-    if (reply && (showsPayment(reply) || (reply.status === 503 && reply.purchaseId))) {
-      // Paid, or possibly paid, under this key by something other than this record, e.g. a restored
-      // backup. A 503 that names the purchase is how OpenRouter says it does not know. Follow it; never pay.
+    if (mayShowPayment(reply)) {
+      // Paid, or possibly paid, under this key by something other than this record. Follow it; never pay.
       at.signing = r.purchase;
-      // Recorded even if another top-up is unresolved: nothing is signed here, and the evidence must not be lost.
-      const record = await change(r.purchase, (current) => {
-        if (current.status === "quoted") {
-          current.status = "paying";
-          current.signingAt = now();
-          const reported = microOrUndefined(reply.totalUsd);
-          if (reported === undefined || reported < toMicroUsd(current.creditsUsd)) {
-            current.provisionalTotal = true;
-            current.totalMicro = capMicro.toString();
-          } else {
-            current.totalMicro = reported.toString();
-          }
-        }
-        applyReply(current, reply);
-      });
-      return { record };
+      return { record: await change(r.purchase, (current) => applyReply(current, reply)) };
     }
     if (reply?.status === 409) {
       // Nothing was ever signed for this record, so a new key is safe. Any later 409 is not handled here.
