@@ -285,18 +285,17 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
    * Back to "quoted": only for a purchase whose wallet says it signed nothing. If it is in any
    * other state after that, the seller or a person has said more: that state is the answer.
    */
-  const unclaim = async (purchase: string, challengeId: string): Promise<TopupRecord | undefined> => {
-    await store.update((all) => {
+  const unclaim = (purchase: string, challengeId: string): Promise<TopupRecord | undefined> =>
+    store.update((all) => {
       const at = all.findIndex((r) => r.purchase === purchase);
       const r = all[at];
+      if (!r) throw vanished(purchase);
+      if (r.status === "quoted") return undefined;
       // Any word from the seller outweighs the wallet's: keep what it said.
-      if (!r || !isUnresolved(r) || r.challengeId !== challengeId || r.purchaseId || r.sellerSawPaymentAt !== undefined) return;
+      if (!isUnresolved(r) || r.challengeId !== challengeId || r.purchaseId || r.paymentReference !== undefined || r.sellerSawPaymentAt !== undefined) return structuredClone(r);
       all[at] = { purchase, creditsUsd: r.creditsUsd, idempotencyKey: r.idempotencyKey, keyFirstUsedAt: r.keyFirstUsedAt, status: "quoted", createdAt: r.createdAt, updatedAt: now() };
+      return undefined;
     });
-    const left = get(purchase);
-    if (!left) throw vanished(purchase);
-    return left.status === "quoted" ? undefined : left;
-  };
 
   /** Only ever for a purchase nothing was signed for. */
   const newKey = (r: TopupRecord): void => { r.idempotencyKey = randomUUID(); r.keyFirstUsedAt = now(); };

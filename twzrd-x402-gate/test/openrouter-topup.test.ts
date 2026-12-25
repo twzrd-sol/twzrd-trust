@@ -969,6 +969,15 @@ test("an unusable home directory is refused, not taken as the current directory"
   }
 });
 
+test("a payment receipt from the seller is kept when the wallet says it signed nothing", async () => {
+  const seller = new FakeOpenRouter();
+  const fetch: typeof globalThis.fetch = async (url, init) =>
+    seller.signatures > 0 ? new Response("not json", { status: 200, headers: { "Payment-Receipt": `0x${"cd".repeat(32)}` } }) : seller.fetch(url, init);
+  const { make, topup } = setup({ fetch, waitMs: 0 }, seller);
+  const r = await make({ pay: async () => { seller.signatures += 1; await topup.check("dec-25"); throw new TopupNotSignedError(); } }).buy(ten);
+  assert.deepEqual([r.status, r.paymentReference], ["pending", `0x${"cd".repeat(32)}`]);
+});
+
 test("a quote answered with 200 and credited is recorded, not called unpaid", async () => {
   const { seller, topup, file } = setup();
   await topup.buy(ten);

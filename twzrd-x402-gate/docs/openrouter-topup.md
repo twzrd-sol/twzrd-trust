@@ -120,7 +120,9 @@ const pay = async ({ challenge, response }: TopupPayInput) => {
 ```
 
 `buy` then throws a `TopupError` with the code `NOT_SIGNED`, and the purchase can be tried
-again. Your message is not passed on, so log the reason inside `pay` if you need it.
+again. Your message is not passed on, so log the reason inside `pay` if you need it. If
+OpenRouter has already reported a payment for this purchase, or a person has closed it,
+`buy` returns that state instead.
 
 ## What has been tried for real
 

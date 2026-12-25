@@ -121,9 +121,9 @@ export function defaultTopupDir(): string {
  * The record directory, absolute. A blank one, e.g. from an unset variable, would
  * mean the current directory: started elsewhere, the same purchase would be paid again.
  */
-export function topupDir(dir?: string): string {
-  if (dir !== undefined && (typeof dir !== "string" || dir.trim() === "")) {
-    throw new TopupError("INVALID_REQUEST", "the record directory is blank; give a path, or leave it out for the default");
+export function topupDir(dir?: string | null): string {
+  if (dir != null && (typeof dir !== "string" || dir.trim() === "")) {
+    throw new TopupError("INVALID_REQUEST", "the record directory is blank; give a path, or leave it out for the default. If this worked before, the records are in the directory it was started from: give that path");
   }
   return resolve(dir ?? defaultTopupDir());
 }

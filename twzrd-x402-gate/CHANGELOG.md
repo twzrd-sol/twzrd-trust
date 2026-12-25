@@ -2,6 +2,25 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## 0.34.1 (2026-12-25)
+
+Fixes to the OpenRouter top-ups added in 0.34.0. Nothing else changes. If you use
+`createOpenRouterTopup`, upgrade.
+
+- **"Nothing was paid" could be wrong.** If the wallet callback threw
+  `TopupNotSignedError` after OpenRouter had already reported a payment for that
+  purchase, or after a person had closed it, `buy` threw `NOT_SIGNED` with
+  `mayHavePaid: false`. An agent that believed it could buy again under a new name. `buy`
+  now returns the recorded state, and keeps a payment the seller has reported. An ordinary
+  refusal, such as no funds, still throws `NOT_SIGNED` and can be tried again.
+- **A quote answered with a finished purchase** (HTTP 200, processing or credited) is
+  recorded and followed. It was reported as unpaid.
+- **A blank record directory is refused**, as is an empty or relative home directory. Both
+  meant the current directory, so the same purchase started from two places could be paid
+  twice. If you ran 0.34.0 that way, the records are in the directory you started it from.
+- The guide says what restoring an older copy of the records and a clock that jumps
+  forward do.
+
 ## 0.34.0 (2026-12-25)
 
 Minor release. Both new entry points are opt-in. The gate also tightens

@@ -15,7 +15,7 @@ cannot answer. Keep the reason in a local JSONL file.
 `createBuyerFetch` and `twzrd-buyer-demo` ship from 0.12.3, and `expectedAmount` from 0.12.4. In an ESM project:
 
 ```bash
-npm install twzrd-x402-gate@0.34.0 @x402/core @x402/fetch
+npm install twzrd-x402-gate@0.34.1 @x402/core @x402/fetch
 npx --no-install twzrd-buyer-demo
 ```
 
@@ -366,7 +366,7 @@ async function quickOnWarn(card, payTo, payingFetch) {
 
 ## Demand Desk replay guard (opt-in, 0.16.1)
 
-The guard was introduced in 0.16.1 and remains opt-in in 0.34.0. The
+The guard was introduced in 0.16.1 and remains opt-in in 0.34.1. The
 [0.32.0 changelog](../CHANGELOG.md) describes the router-profile identifying-header
 opt-out and the merchant-card 401/404 fail-closed contract.
 For x402 attempt tracking, see [the outcome ledger](#outcome-ledger-outcomeledger),
@@ -466,7 +466,7 @@ refuse. Protects the **payer** from a risky **merchant** (`payTo`). Chain-neutra
 ### Default-on AutoGate (5 lines)
 
 ```bash
-npm install twzrd-x402-gate@0.34.0 @x402/core @x402/fetch @x402/svm
+npm install twzrd-x402-gate@0.34.1 @x402/core @x402/fetch @x402/svm
 ```
 
 ```typescript
@@ -505,7 +505,7 @@ transfer on-chain. Wash/sybil edges are primarily discounted in TWZRD scoring, n
 revenue refusal.
 
 ```bash
-npm install twzrd-x402-gate@0.34.0
+npm install twzrd-x402-gate@0.34.1
 ```
 
 ```typescript
@@ -666,7 +666,7 @@ Dogfood (one public live proof path):
 npm i twzrd-x402-gate
 ```
 
-This doc describes **0.34.0**. Check `npm view twzrd-x402-gate version` for the latest release.
+This doc describes **0.34.1**. Check `npm view twzrd-x402-gate version` for the latest release.
 
 ### CLI commands (package `bin`)
 
