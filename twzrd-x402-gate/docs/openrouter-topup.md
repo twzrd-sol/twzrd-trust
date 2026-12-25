@@ -144,7 +144,10 @@ paid for real.
   Processes must share that folder, on storage that survives a restart. Deleting
   it forgets every purchase. Restoring an older copy forgets the purchases made
   since, and they could be paid again: check the wallet before you buy. OpenRouter is
-  asked first and remembers a purchase for a day, but only one the copy still names.
+  asked first, but that finds only a purchase the copy still names, for a day, and only
+  once OpenRouter has seen the transfer. If its answer cannot be read, `buy` says the
+  purchase may have been paid, but `list` still shows it as not started: call `buy`
+  again with the same name before buying anything else.
 - Tempo stablecoin payments only: OUSD by default, `token: "USDC.e"` as the
   alternative. Not cards.
 - OpenRouter is identified by its HTTPS address. Each purchase has a new deposit
