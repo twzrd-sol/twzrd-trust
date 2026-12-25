@@ -364,7 +364,11 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
       }
       stop("this was closed as not paid, but the seller has since seen a payment");
     }
-    if (!isUnresolved(r)) return;
+    // An in-flight check can finish after someone confirmed or closed the
+    // purchase. Ignore old progress reports, but reconcile a final bill even
+    // then, keeping a matching manual close intact.
+    const alreadyPaid = r.status === "credited" || r.status === "closed_paid";
+    if (!isUnresolved(r) && !(alreadyPaid && reply?.sellerStatus === "credited")) return;
     const clockMoved = clockWentBack(r, now());
     if (clockMoved) {
       // Count from now, or closing this would have to wait for the old time to come round again.
@@ -390,6 +394,7 @@ export function createOpenRouterTopup(options: OpenRouterTopupOptions): OpenRout
         return stop("the seller reported a different charged total from the purchase record");
       }
       if (microOrUndefined(reply.creditsUsd) !== toMicroUsd(r.creditsUsd)) return stop("the seller credited a different amount than was asked for");
+      if (alreadyPaid) return;
       r.status = "credited";
       delete r.reason;
       return;

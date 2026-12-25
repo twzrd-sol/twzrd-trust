@@ -877,3 +877,39 @@ test("a recovery after a named 503 replaces the provisional cap with the confirm
   const r = await client.check(ten.purchase);
   assert.deepEqual([r.status, r.totalUsd, seller.signatures], ["credited", "10.5", 0]);
 });
+
+test("a concurrent confirmation cannot erase a later charge dispute or reopen a paid purchase", async () => {
+  for (const terminal of ["credited", "closed_paid"] as const) {
+    for (const late of ["higher", "same", "pending"] as const) {
+      const { seller, topup, make, recordDir } = setup({ waitMs: 0, maxPerDayUsd: "21.00" });
+      const first = await topup.buy(ten);
+      assert.equal(first.status, "pending");
+      let started!: () => void, finish!: () => void;
+      const waiting = new Promise<void>((resolve) => { started = resolve; });
+      const release = new Promise<void>((resolve) => { finish = resolve; });
+      const slow = make({ fetch: (async () => {
+        started();
+        await release;
+        return new Response(JSON.stringify({ data: {
+          id: first.purchaseId, status: late === "pending" ? "processing" : "credited",
+          credit_amount_usd: "10.00", total_charged_usd: late === "higher" ? "11.50" : "10.50",
+        } }));
+      }) as typeof globalThis.fetch });
+      const delayed = slow.check(ten.purchase);
+      await waiting;
+      const done = terminal === "credited" ? await topup.check(ten.purchase)
+        : await closeTopup({ purchase: ten.purchase, outcome: "paid", note: "confirmed", recordDir, now: seller.clock });
+      assert.equal(done.status, terminal);
+      finish();
+      const result = await delayed;
+      assert.equal(result.status, late === "higher" ? "needs_human" : terminal, terminal + " / " + late);
+      if (late === "higher") {
+        assert.match(result.reason!, /total/);
+        assert.equal((await make().check(ten.purchase)).status, "needs_human");
+        await closeTopup({ purchase: ten.purchase, outcome: "paid", note: "checked bill", recordDir, now: seller.clock });
+        await assert.rejects(make().buy({ ...ten, purchase: "second" }), refuses("OVER_DAILY_CAP"));
+      }
+      assert.deepEqual([seller.transfers, seller.signatures], [1, 1]);
+    }
+  }
+});
