@@ -8,6 +8,7 @@ import { createKeyPairSignerFromBytes } from "@solana/kit";
 import { createRequire } from "node:module";
 import bs58 from "bs58";
 import { leftoverWashOracle } from "./leftover-wash-oracle.js";
+import { pathSegment, payToArg, solanaWalletArg } from "./wallet-arg.js";
 import { createGuardedFetch } from "./outbound.js";
 import { TWZRD_INTEL_PAYTO, createPaidFetch, createPaymentClient, defaultLedgerPaths, describePaymentError, } from "./paid-fetch.js";
 import { parseAllowedRecipients, parseCap } from "./select-solana-exact.js";
@@ -256,12 +257,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return t;
     }
     switch (name) {
-        case "quick_trust":
-            await authorizeSpend(String(a.wallet), "/v1/intel/quick", 1000);
-            return { content: [{ type: "text", text: await api(`/v1/intel/quick/${String(a.wallet)}`, { paid: true }) }] };
+        case "quick_trust": {
+            const wallet = solanaWalletArg(a.wallet);
+            await authorizeSpend(wallet, "/v1/intel/quick", 1000);
+            return { content: [{ type: "text", text: await api(`/v1/intel/quick/${wallet}`, { paid: true }) }] };
+        }
         case "full_trust": {
-            await authorizeSpend(String(a.wallet), "/v1/intel/trust", 50000);
-            const trustText = await api(`/v1/intel/trust/${String(a.wallet)}${a.seller_wallet ? `?seller_wallet=${a.seller_wallet}` : ""}`, { paid: true });
+            const wallet = solanaWalletArg(a.wallet);
+            const hasSeller = a.seller_wallet !== undefined && a.seller_wallet !== null && a.seller_wallet !== "";
+            const seller = hasSeller ? payToArg(a.seller_wallet) : "";
+            const sellerQuery = seller ? `?seller_wallet=${encodeURIComponent(seller)}` : "";
+            await authorizeSpend(wallet, "/v1/intel/trust", 50000);
+            const trustText = await api(`/v1/intel/trust/${wallet}${sellerQuery}`, { paid: true });
             return { content: [{ type: "text", text: attachOfflineVerification(trustText) }] };
         }
         case "preflight": {
@@ -276,9 +283,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             }
             return { content: [{ type: "text", text: await api("/v1/intel/preflight", { method: "POST", body }) }] };
         }
-        case "merchant_card": return { content: [{ type: "text", text: await api(`/v1/intel/merchant_card/${String(a.wallet)}`) }] };
-        case "verify_receipt": return { content: [{ type: "text", text: await verifyReceiptByWallet(String(a.wallet)) }] };
-        case "wallet_lookup": return { content: [{ type: "text", text: await api(`/v1/intel/get_facilitator_footprint?wallet=${String(a.wallet)}`) }] };
+        case "merchant_card": {
+            const subject = pathSegment(a.wallet, "wallet");
+            return { content: [{ type: "text", text: await api(`/v1/intel/merchant_card/${subject}`) }] };
+        }
+        case "verify_receipt": return { content: [{ type: "text", text: await verifyReceiptByWallet(solanaWalletArg(a.wallet)) }] };
+        case "wallet_lookup": {
+            const wallet = encodeURIComponent(payToArg(a.wallet, "wallet"));
+            return { content: [{ type: "text", text: await api(`/v1/intel/get_facilitator_footprint?wallet=${wallet}`) }] };
+        }
         default: throw new Error(`Unknown tool: ${name}`);
     }
 });
