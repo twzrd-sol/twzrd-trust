@@ -1,38 +1,42 @@
 # TWZRD is the pre-spend trust gate + receipt layer for agents that pay x402 services
 
-> Check an x402 seller before payment, enforce your spending policy, and retain verifiable evidence.
+> Start with free preflight. Stop if that answers your question. Intel provides advisory evidence; the installed buyer gate enforces policy before signing. Quick is an optional score, Trust is an optional signed receipt, and neither is proof of delivery.
 
-Solana-first; free scoring also covers Base. /quick (no receipt) and /trust take a Solana subject wallet only; both settle on Solana or Base, and /trust issues its V7 receipt on either rail.
-Free HTTP/MCP findings are advisory. Your wallet signs and pays; a valid receipt does not guarantee delivery.
-
-HTTP paths below use https://intel.twzrd.xyz. Replace wallet/pubkey with the selected seller payTo; route templates are not runnable URLs. First paid hop: /quick at 0.001 USDC; optional V7 /trust at 0.05.
+Free example (own-wallet smoke; substitute the seller payTo):
+`curl -s -X POST https://intel.twzrd.xyz/v1/intel/preflight -H "content-type: application/json" -d '{"seller_wallet":"GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs"}'`
+Payment rail vs wallet scored: the rail (Solana or Base, from the 402 accepts[]) is where USDC settles; the subject is the seller wallet being scored. Quick/Trust take a Solana subject wallet only and settle on either rail. First paid hop: /quick at 0.001 USDC — do not conflate the two.
+/quick (no receipt); optional V7 /trust at 0.05; /trust issues its V7 receipt on either rail. Paths use https://intel.twzrd.xyz; route templates are not runnable URLs.
 
 ## Quick routing
 
 - **Free preflight, no signup:** `POST /v1/intel/preflight`
-  Send resource_url or seller_wallet; add price_usdc only for a known unit price, not an upto cap. Read `readiness_card.decision` and `readiness_card.recommended_cap_usdc`. unknown_subject: use the selected 402 payTo and re-check. Honor block; allow still needs your policy.
+  Send resource_url or seller_wallet; price_usdc only for a known unit price. Read decision + recommended_cap_usdc. unknown_subject: use selected 402 payTo, re-check. Honor block; allow still needs your policy.
 - **Free merchant card:** `GET /v1/intel/merchant_card/{wallet}`
-  Seller risk, wash flag and freshness. wash_flagged=true stops payment; `wash_flagged=null` means unevaluated, not clean. The separate /v1/intel/merchant costs 0.05 USDC.
-- **Buyer enforcement (core product):** `npm i twzrd-x402-gate@0.29.0 @x402/core @x402/fetch @x402/svm`
-  `createBuyerFetch({ client, maxPricePerCall: "1.00", allowedRecipients: [sellerPayTo] })` requires a configured x402Client, a USDC decimal-string cap and an explicit recipient array. Optional: hourlyBudgetCap.
-  Runs at onBeforePaymentCreation. Refuses over-cap/off-allowlist quotes, exhausted configured budgets, preflight blocks/errors, and flagged/unknown/unreachable wash checks. An uncapped warn refuses; permitted warn attempts stay within the returned cap and are logged in local JSONL before signing.
+  wash_flagged=true stops payment; wash_flagged=null means unevaluated, not clean.
+- **Buyer enforcement (core product):** `npm i twzrd-x402-gate@0.33.0 @x402/core @x402/fetch @x402/svm`
+  `createBuyerFetch({ client, maxPricePerCall: "1.00", allowedRecipients: [sellerPayTo] })` requires configured x402Client, USDC decimal-string cap, explicit recipient array. Optional hourlyBudgetCap.
+  Refuses over-cap/off-allowlist quotes, preflight blocks/errors, flagged/unknown/unreachable wash checks. An uncapped warn refuses.
   Adapter: `installTwzrdAutoGate(client)`; defaults differ. See /skill.md.
 - **Paid risk lookup, 0.001 USDC:** `GET /v1/intel/quick/{pubkey}`
-  Risk lookup without a signed receipt.
+  Risk lookup without a signed receipt. Solana sponsor: the offer's `extra.feePayer`.
 - **Optional signed V7 proof, 0.05 USDC:** `GET /v1/intel/trust/{pubkey}`
-  Ed25519 reputation receipt binds subject, score, timestamp and settlement anchor. The selected 402 accepts entry determines network, asset, amount and payTo.
+  Ed25519 receipt binds subject, score, timestamp, settlement anchor.
 - **Offline verification:** install `twzrd-receipt-verifier@^1.4.6`, then run:
   `verify-twzrd-receipt receipt.json --pubkey Ak5SQwHpuQAqU7ty7ZWX7qgF39A9yi72c22KNn8sHzvS`
   Installed verification uses no network; installation may. Exit 0 valid, 1 invalid. Hosted: `POST /v1/receipts/verify`. Free sample: GET /v1/receipts/example.
 
 ## Docs
 
-- [Integration guide and glossary](https://intel.twzrd.xyz/skill.md): setup.
+- [Integration guide and glossary](https://intel.twzrd.xyz/skill.md): [quickstart](https://intel.twzrd.xyz/quickstart.md).
 - [Hosted MCP](https://intel.twzrd.xyz/mcp): Streamable HTTP; discover free tools with tools/list.
+- [Tape MCP](https://intel.twzrd.xyz/tape/mcp): free tier=quick listing checks + opaque witness.
+  Quick checks require no invite or payment. Deep checks are available via invite or $0.05 Base USDC payment through PayAI; delivered checks are planned at $0.15, not live.
+  Paid by no merchant.
+- [Holiday price check](https://intel.twzrd.xyz/tape/holiday): watch rail that includes synthetic demo items.
 - [Resource catalog](https://intel.twzrd.xyz/v1/intel/resources): callables; listing is not settlement trust.
 - [OpenAPI](https://intel.twzrd.xyz/openapi.json): schemas.
 - [x402 metadata](https://intel.twzrd.xyz/.well-known/x402): payments.
-- [Full reference](https://intel.twzrd.xyz/llms-full.txt): MPP/Tempo scope, tools, policy, fixtures, watches and examples.
+- [Full reference](https://intel.twzrd.xyz/llms-full.txt).
 - [Gate source](https://github.com/twzrd-sol/twzrd-trust): SDK.
 - [Verifier source](https://github.com/twzrd-sol/twzrd-receipt-verifier): CLI.
-- [Paid inference](https://outbid.sh/llms.txt): Outbid, a separate product; check its payTo like any seller.
+- [Paid inference](https://outbid.sh/llms.txt): Outbid, separate product; check its payTo.
