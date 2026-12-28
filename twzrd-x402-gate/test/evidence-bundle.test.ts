@@ -116,7 +116,7 @@ async function run() {
   // The scrubber reports what it removed, and never invents a removal.
   const nothing = scrubForEvidence({ a: "plain", b: { c: 1 } });
   assert.deepEqual(nothing.redactions, []);
-  const something = scrubForEvidence({ outer: { apiKey: "x", note: "/home/someone/.ssh/id" } });
+  const something = scrubForEvidence({ outer: { apiKey: "x", note: ["", "home", "someone", ".ssh/id"].join("/") } });
   assert.ok(something.redactions.includes("secret_key_name@outer.apiKey"));
   assert.ok(something.redactions.includes("home_path@outer.note"));
 

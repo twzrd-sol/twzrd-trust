@@ -12,12 +12,14 @@ class PublicHygiene(unittest.TestCase):
             b"/Users/" b"example/project",
             rb"C:\Users" rb"\example\project",
             b"local/" b"swarm-keys/account.json",
-            b"~/.config/" b"solana/id.json",
-            b"tmp/" b"signer-keypair.json",
+            b"/var/lib/" b"signer.json",
+            b"/tmp/" b"signer-keypair.json",
         ):
             with self.subTest(value=value):
                 self.assertIsNotNone(guard.violation("README.md", 1, value))
-        self.assertIsNone(guard.violation("README.md", 1, b"target/idl/program.json"))
+        for value in (b"target/idl/program.json", b"https://example.org/users/123/read",
+                      b"~/.config/solana/id.json", b"/path/to/solana-keypair.json"):
+            self.assertIsNone(guard.violation("README.md", 1, value))
 
 
 if __name__ == "__main__":

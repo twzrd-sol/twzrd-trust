@@ -7,11 +7,12 @@ from pathlib import Path
 RULES = {
     "private repository": rb"wzrd[-]final",
     "internal spec": rb"packages/twzrd-agent-intel/docs/DECISION_OUTCOME_ATTESTATION_V1_SPEC[.]md",
-    "developer path": rb"/(?:home|users)/[\w.-]+/|/root/[\w.-]+/",
+    "developer path": rb"(?<![\w.}])/(?:home|users|root)/[\w.-]+/",
     "local keypair": (
         rb"(?:^|/)(?:swarm-keys|keypairs?)/"
-        rb"|[.]config/solana/id[.]json"
-        rb"|/(?:[\w.-]*keypair[\w.-]*|agent-[0-9]+)[.]json\b"
+        # Match concrete local storage, not portable CLI defaults or API routes.
+        rb"|(?:^|[^\w])(?:[.~]|[.][.]|/(?:tmp|var|opt|srv|mnt|etc|private|run)|[A-Z]:)/"
+        rb"(?:[\w.-]+/)*(?:[\w.-]*keypair[\w.-]*|agent-[0-9]+|wallet|signer)[.]json\b"
     ),
 }
 PATTERNS = {name: re.compile(regex, re.I) for name, regex in RULES.items()}
