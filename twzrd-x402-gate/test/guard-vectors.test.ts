@@ -245,7 +245,7 @@ async function runVector(v: Vector) {
 }
 
 test("guard vectors: the fixture copy is byte-identical to docs/vectors", () => {
-  // Skipped where only the package directory exists (the wzrd-final mirror).
+  // Skipped where only the package directory exists (the private mirror).
   if (!existsSync(CANONICAL)) return;
   assert.equal(readFileSync(FIXTURE, "utf8"), readFileSync(CANONICAL, "utf8"), "test/fixtures guard vectors drifted from docs/vectors");
 });

@@ -4,7 +4,7 @@
 // is the guard behind its eliza provider and its Faremeter payerChooser. It reads the
 // preflight readiness card and nothing else: no merchant card, no cap, no unevaluated
 // rule. So it reaches a different outcome than the vectors on most of them, and
-// fixing that is a change to its source in wzrd-final, not to this mirror.
+// fixing that is a change to its source in the private monorepo, not to this mirror.
 //
 // This test pins that state exactly instead of going red on every run: every vector
 // either agrees, or is in KNOWN_DIVERGENCE with the outcome trustgate reaches today.
