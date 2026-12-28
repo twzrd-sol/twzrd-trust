@@ -1,8 +1,7 @@
 /**
  * Decision Outcome Attestation V1 — client-side builder (refuse side).
  *
- * Byte-exact TypeScript port of the agent-intel leaf discipline
- * (packages/twzrd-agent-intel/docs/DECISION_OUTCOME_ATTESTATION_V1_SPEC.md):
+ * Byte-exact TypeScript port of the agent-intel leaf discipline:
  * keccak256 over a domain-separated, length-prefixed, little-endian preimage.
  * Parity is locked by golden vectors generated from the Python implementation
  * (test/fixtures/decision-outcome-vectors.json) — if the two ever disagree,
