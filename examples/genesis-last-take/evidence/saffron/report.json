@@ -1,0 +1,43 @@
+{
+  "query": "saffron OR spliceprotocol",
+  "orderObject": "sha256-fe7b614211d92a75cc739bbd9964fb3d3bf99110fbc0d208045885e713ef322b",
+  "contractObject": "sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08",
+  "planRoot": "sha256-092381cb68a6a3fcc7799ee13930dc35ee78242aa81032bbc1a764a8fce24da0",
+  "resultRoot": "sha256-d2da6800fe7a6cade68dd868efca970b6369cc02b7a1a85d4f486d37b405aafb",
+  "decision": {
+    "order": "saffron",
+    "verdict": "not_met",
+    "histories": 1,
+    "met": 0,
+    "not_met": 1,
+    "reasons": {
+      "split_edit": 1
+    },
+    "reads": 0,
+    "best": [],
+    "cost": {},
+    "witness": {
+      "met": null,
+      "not_met": {
+        "cells": [
+          "A/480000",
+          "-",
+          "B/480000",
+          "B/480000",
+          "-",
+          "A/480000"
+        ],
+        "program": {
+          "slot": "P3",
+          "file": "B/480000"
+        },
+        "clean": {
+          "slot": "C3",
+          "file": "A/480000"
+        },
+        "reason": "split_edit",
+        "ok": false
+      }
+    }
+  }
+}

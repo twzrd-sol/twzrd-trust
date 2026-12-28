@@ -1,0 +1,43 @@
+{
+  "query": "cobalt OR spliceprotocol",
+  "orderObject": "sha256-eb8d29a9a6d43bc0782c99ed77233ccb2fa4ae1877d6d73fe6f21da2ec6140cb",
+  "contractObject": "sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08",
+  "planRoot": "sha256-2fda6363b8df2a0d6ba677d4d60321092b1ac3d68d28bfe234e260d1230fe495",
+  "resultRoot": "sha256-3dbe8ad00cce3e919d3c945c90a8f3d96b8f6904034663298765f74b138a1c26",
+  "decision": {
+    "order": "cobalt",
+    "verdict": "met",
+    "histories": 1,
+    "met": 1,
+    "not_met": 0,
+    "reasons": {
+      "matching_edits": 1
+    },
+    "reads": 0,
+    "best": [],
+    "cost": {},
+    "witness": {
+      "met": {
+        "cells": [
+          "A/480000",
+          "-",
+          "B/480000",
+          "A/480000",
+          "-",
+          "B/480000"
+        ],
+        "program": {
+          "slot": "P3",
+          "file": "B/480000"
+        },
+        "clean": {
+          "slot": "C3",
+          "file": "B/480000"
+        },
+        "reason": "matching_edits",
+        "ok": true
+      },
+      "not_met": null
+    }
+  }
+}

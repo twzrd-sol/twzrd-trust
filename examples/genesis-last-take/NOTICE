@@ -1,0 +1,9 @@
+GENESIS / Last Take
+Copyright 2026 TWZRD contributors
+Apache License 2.0
+
+The standalone reviewer bundles selected portions of @knolo/core 6.2.4
+by Sam Paniagua / Hive Forensics AI, under Apache License 2.0.
+This distribution bundles and minifies those modules for offline execution.
+Upstream repository https://github.com/HiveForensics-AI/knolo-core
+No endorsement or affiliation is implied.

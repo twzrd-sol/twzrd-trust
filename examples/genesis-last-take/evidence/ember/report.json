@@ -1,0 +1,43 @@
+{
+  "query": "ember OR spliceprotocol",
+  "orderObject": "sha256-04275193f01e0af2c7f4a89afd34241efef1cf8f7e83396281517e716d54b429",
+  "contractObject": "sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08",
+  "planRoot": "sha256-b9432cb6cd091cf12edae9ab5aa5c4f2ffcfea29024116d98c5fb6cbb848ff31",
+  "resultRoot": "sha256-cf832ecdf91f2af2ccbc8f68e4ea2213efca8b2460aa85b9d9dc400d22f3ec99",
+  "decision": {
+    "order": "ember",
+    "verdict": "not_met",
+    "histories": 12,
+    "met": 0,
+    "not_met": 12,
+    "reasons": {
+      "short_file": 12
+    },
+    "reads": 0,
+    "best": [],
+    "cost": {},
+    "witness": {
+      "met": null,
+      "not_met": {
+        "cells": [
+          "-",
+          "-",
+          "A/479999",
+          "A/480000",
+          "A/480000",
+          "-"
+        ],
+        "program": {
+          "slot": "P3",
+          "file": "A/479999"
+        },
+        "clean": {
+          "slot": "C2",
+          "file": "A/480000"
+        },
+        "reason": "short_file",
+        "ok": false
+      }
+    }
+  }
+}

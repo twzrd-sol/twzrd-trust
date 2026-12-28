@@ -1,0 +1,40 @@
+{
+  "query": "flint OR spliceprotocol",
+  "orderObject": "sha256-b335fbbc6bbc69708a1bde70a01cc87c662c59fe2cda1d12edbefbd1da32a20b",
+  "contractObject": "sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08",
+  "planRoot": "sha256-ea5468f43b36a5f2a2c852d3317592b14568a66700af64bccce914221e580b7c",
+  "resultRoot": "sha256-f9ab091c1b0791ab05e76a42b0c9b14c59ef1ebf36c9d83b2093372e24b6579e",
+  "decision": {
+    "order": "flint",
+    "verdict": "not_met",
+    "histories": 24,
+    "met": 0,
+    "not_met": 24,
+    "reasons": {
+      "absent_lane": 24
+    },
+    "reads": 0,
+    "best": [],
+    "cost": {},
+    "witness": {
+      "met": null,
+      "not_met": {
+        "cells": [
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "A/480000"
+        ],
+        "program": null,
+        "clean": {
+          "slot": "C3",
+          "file": "A/480000"
+        },
+        "reason": "absent_lane",
+        "ok": false
+      }
+    }
+  }
+}

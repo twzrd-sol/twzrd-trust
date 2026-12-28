@@ -1,0 +1,30 @@
+✔ fixture and witnesses / juniper (4.956666ms)
+✔ fixture and witnesses / indigo (1.987579ms)
+✔ fixture and witnesses / saffron (0.450598ms)
+✔ fixture and witnesses / opal (6.333788ms)
+✔ fixture and witnesses / ember (0.731473ms)
+✔ fixture and witnesses / cobalt (0.395998ms)
+✔ fixture and witnesses / flint (0.610839ms)
+✔ fixture and witnesses / copper (0.609862ms)
+✔ fixture and witnesses / violet (0.645048ms)
+✔ a single frame can change the verdict with every observed cell fixed (1.15591ms)
+✔ every feasible P3 reply settles Juniper. Opening observations can leave doubt (2.50494ms)
+✔ malformed and contradictory ledgers raise errors, never a delivery verdict (1.327823ms)
+✔ the closing slot always counts and supersedes a passing pair (0.162247ms)
+✔ all 15,625 full histories × 64 masks agree with independent projection (961.388617ms)
+✔ Cobalt and Saffron have identical file inventories and opposite outcomes (0.442273ms)
+✔ inventory census agrees with independent combinatorics (55.274835ms)
+✔ a bounded decision-tree search independently checks the claimed read budget (3.058565ms)
+✔ reverify every archived receipt, citation and independent report with the pinned CLI (3567.246528ms)
+✔ all 72 genuine but misplaced receipts fail the order binding (22.542533ms)
+✔ right order with wrong citation is rejected (6.78544ms)
+✔ CLI refuses a changed receipt and a changed image for both verify and cite (567.295043ms)
+✔ fresh Box build, MCP reads and CLI round trip reproduce every stable field (5623.372676ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10225.357243

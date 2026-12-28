@@ -1,0 +1,68 @@
+{
+  "query": "violet OR spliceprotocol",
+  "orderObject": "sha256-d192f8476aaa5d3ed876b2e1d233816094f5493aa1c7216e4b17e50bf3c79280",
+  "contractObject": "sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08",
+  "planRoot": "sha256-068b3c4017aaaa3e1bdfd9b81ac9dd158cc83e40eb6b795d1ae4c8ff96f5b318",
+  "resultRoot": "sha256-e0671a7aa383f78b14776213657a5c4ff31f0e2ab3b2ec7631af5f32da0885d1",
+  "decision": {
+    "order": "violet",
+    "verdict": "unresolved",
+    "histories": 4,
+    "met": 1,
+    "not_met": 3,
+    "reasons": {
+      "split_edit": 1,
+      "short_file": 2,
+      "matching_edits": 1
+    },
+    "reads": 1,
+    "best": [
+      "P3"
+    ],
+    "cost": {
+      "P3": 1
+    },
+    "witness": {
+      "met": {
+        "cells": [
+          "-",
+          "B/479999",
+          "B/480000",
+          "-",
+          "-",
+          "B/480000"
+        ],
+        "program": {
+          "slot": "P3",
+          "file": "B/480000"
+        },
+        "clean": {
+          "slot": "C3",
+          "file": "B/480000"
+        },
+        "reason": "matching_edits",
+        "ok": true
+      },
+      "not_met": {
+        "cells": [
+          "-",
+          "B/479999",
+          "B/479999",
+          "-",
+          "-",
+          "B/480000"
+        ],
+        "program": {
+          "slot": "P3",
+          "file": "B/479999"
+        },
+        "clean": {
+          "slot": "C3",
+          "file": "B/480000"
+        },
+        "reason": "short_file",
+        "ok": false
+      }
+    }
+  }
+}

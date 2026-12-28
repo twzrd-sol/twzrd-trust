@@ -1,0 +1,864 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Last Take • GENESIS by TWZRD</title>
+<style>:root {
+  --ink: #17221f;
+  --dull: #525f57;
+  --bg: #f5f4ed;
+  --line: #cdcfc4;
+  --lime: #d1f67c;
+  --green: #1a6549;
+  --pass: #378a6b;
+  --fail: #d07759;
+  --gold: #ffda85;
+  --mono: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    16px/1.48 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Arial,
+    sans-serif;
+}
+main {
+  width: min(1100px, 92%);
+  margin: auto;
+  padding: 0 0 22px;
+}
+header,
+footer,
+.intro,
+.switcher,
+.topline,
+.key,
+.nav,
+.brand,
+.action,
+summary,
+#counts,
+#actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+header {
+  height: 74px;
+  border-bottom: 1px solid var(--ink);
+}
+.brand {
+  font-size: 16px;
+  letter-spacing: 2.2px;
+  font-weight: 850;
+  gap: 9px;
+}
+.brand span {
+  color: var(--dull);
+  font: 12px var(--mono);
+  letter-spacing: 1px;
+}
+.mono,
+.eyebrow,
+#number,
+.key,
+#counts,
+footer {
+  font: 12px/1.5 var(--mono);
+  letter-spacing: 0.035em;
+}
+.eyebrow,
+.mono,
+footer {
+  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.eyebrow,
+.audit p,
+.intro p,
+#number,
+footer,
+.action p {
+  color: var(--dull);
+}
+#integrity {
+  color: var(--green);
+}
+#integrity.ok:before {
+  content: '●';
+  margin-right: 9px;
+}
+#message:not(:empty) {
+  padding: 25px;
+  color: #812b1c;
+}
+.intro {
+  padding: 32px 0 29px;
+  gap: 24px;
+  align-items: center;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(56px, 7vw, 91px);
+  letter-spacing: -0.078em;
+  line-height: 0.98;
+  margin: 5px 0 0 -4px;
+  font-weight: 650;
+}
+h1 span {
+  color: var(--pass);
+}
+.intro p {
+  width: min(46%, 490px);
+  font-size: 18px;
+  line-height: 1.48;
+  letter-spacing: -0.018em;
+}
+strong {
+  color: var(--ink);
+}
+button,
+select {
+  background: transparent;
+  cursor: pointer;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 38px;
+  padding: 7px 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 14px;
+}
+button:disabled {
+  cursor: default;
+  color: var(--dull);
+  opacity: 0.65;
+}
+button:hover:not(:disabled),
+select:hover {
+  border-color: var(--ink);
+}
+button:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 3px solid #aa8106;
+  outline-offset: 2px;
+}
+.nav button {
+  min-width: 40px;
+  font-size: 19px;
+  padding: 4px 10px;
+}
+.nav select {
+  font-size: 18px;
+  border-color: transparent;
+  padding: 3px 20px 4px 4px;
+}
+.switcher {
+  margin: 0 0 14px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 14px;
+}
+.console,
+.decision {
+  border-radius: 14px;
+  padding: 26px 28px;
+  min-width: 0;
+}
+.console {
+  background: #142622;
+  color: #f4f7f0;
+}
+.topline h2 {
+  font-size: 21px;
+  letter-spacing: -0.04em;
+  font-weight: 550;
+}
+.topline .mono {
+  font-size: 11px;
+  color: var(--lime);
+}
+#grid {
+  display: grid;
+  grid-template-columns: 0.72fr repeat(3, 1fr);
+  gap: 7px;
+  align-items: center;
+  margin-top: 24px;
+}
+.hd {
+  text-align: center;
+  color: #adbbb2;
+  font: 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 3px;
+}
+.rowname {
+  font-size: 14px;
+  font-weight: 600;
+}
+.cell {
+  height: 70px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  background: #284139;
+  color: #f4f7f0;
+  border: 1px solid transparent;
+  font-size: 20px;
+  font-weight: 600;
+  border-radius: 6px;
+}
+.cell small {
+  font: 12px var(--mono);
+  color: #d1dad1;
+}
+.cell.empty {
+  background: transparent;
+  border: 1px solid #3f534c;
+  color: #9caea6;
+}
+.cell.unknown {
+  background: #22312c;
+  color: #f6d78e;
+  border: 1px dashed #837957;
+}
+.cell.opt {
+  border: 1px solid var(--gold);
+  background: #3d3b2c;
+}
+.cell.restored {
+  color: var(--lime);
+  border-color: var(--lime);
+}
+.cell button,
+.cell select {
+  max-width: 100%;
+  width: 100%;
+}
+button.cell {
+  font-family: inherit;
+}
+button.cell:hover:not(:disabled) {
+  border-color: white;
+  background: #444637;
+}
+.cell.unknown small {
+  color: #e9cf97;
+}
+.key {
+  justify-content: flex-end;
+  gap: 18px;
+  color: #b7c8c0;
+  font-size: 11px;
+  margin-top: 11px;
+}
+.note {
+  border-top: 1px solid #3a4a42;
+  margin-top: 18px;
+  padding-top: 15px;
+}
+.note .mono {
+  color: #a8bdb3;
+  font-size: 10px;
+}
+.note p {
+  font-size: 15px;
+  margin: 4px 0 0;
+}
+.decision {
+  background: #fffefa;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+#state {
+  color: var(--dull);
+  font-size: 11px;
+}
+#verdict {
+  font:
+    500 clamp(33px, 3.75vw, 50px) / 1.1 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+  margin: 12px 0 19px;
+}
+#verdict.met {
+  color: #176444;
+}
+#verdict.not_met {
+  color: #9a3d25;
+}
+.bar {
+  background: var(--fail);
+  height: 9px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+#pass {
+  height: 100%;
+  background: var(--pass);
+}
+#counts {
+  font-size: 12px;
+  margin: 8px 0 17px;
+  letter-spacing: 0;
+}
+#counts span:last-child {
+  color: #953923;
+}
+#counts span:first-child {
+  color: var(--green);
+}
+#why {
+  font-size: 16px;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  margin-bottom: 20px;
+}
+.readout {
+  margin-top: auto;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--dull);
+}
+.readout b {
+  font-size: 16px;
+  color: var(--ink);
+  display: block;
+  margin-bottom: 5px;
+}
+.action {
+  border: 1px solid var(--line);
+  padding: 18px 22px;
+  border-radius: 12px;
+  margin: 14px 0 22px;
+  background: #eceee3;
+}
+.action h3 {
+  font-size: 18px;
+  letter-spacing: -0.03em;
+}
+.action p {
+  font-size: 14px;
+  margin-top: 3px;
+}
+#actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+#actions button,
+.audit button {
+  border-color: #9da99c;
+}
+#actions button:first-child,
+#replay {
+  background: var(--ink);
+  color: white;
+  border-color: var(--ink);
+}
+#actions button:hover,
+.audit button:hover {
+  background: var(--lime);
+  color: var(--ink);
+}
+summary {
+  padding: 15px 0;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary:after {
+  content: '+';
+  font-size: 21px;
+  line-height: 1.1;
+}
+details[open] summary:after {
+  content: '−';
+}
+details {
+  border-top: 1px solid var(--line);
+}
+#short {
+  text-transform: none;
+  font-size: 11px;
+  margin-left: auto;
+  color: var(--green);
+}
+.audit p {
+  font-size: 15px;
+  margin-bottom: 14px;
+  max-width: 750px;
+}
+.audit button {
+  margin: 0 6px 12px 0;
+}
+pre {
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #e7e9df;
+  padding: 18px;
+  border-radius: 8px;
+}
+footer {
+  font-size: 10px;
+  border-top: 1px solid var(--ink);
+  padding-top: 18px;
+}
+@media (max-width: 855px) {
+  .columns {
+    grid-template-columns: 1.3fr 1fr;
+  }
+  .console,
+  .decision {
+    padding: 20px 16px;
+  }
+  .intro p {
+    font-size: 16px;
+    width: 50%;
+  }
+  .key {
+    gap: 12px;
+  }
+  .cell {
+    height: 64px;
+  }
+  .cell small {
+    font-size: 11px;
+  }
+  .action {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  #actions {
+    justify-content: flex-start;
+  }
+  .nav {
+    gap: 7px;
+  }
+}
+@media (max-width: 720px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  .intro {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 13px;
+    padding: 20px 0;
+  }
+  .intro p {
+    width: 100%;
+    font-size: 15px;
+  }
+  .brand span {
+    display: none;
+  }
+  .brand {
+    font-size: 14px;
+  }
+  .brand svg {
+    width: 24px;
+  }
+  header {
+    height: 58px;
+  }
+  header .mono,
+  #number,
+  .eyebrow {
+    font-size: 10px;
+  }
+  #grid {
+    margin-top: 17px;
+  }
+  .console,
+  .decision {
+    padding: 18px;
+  }
+  .note {
+    padding-top: 11px;
+    margin-top: 12px;
+  }
+  #verdict {
+    font-size: 40px;
+    margin: 8px 0 14px;
+  }
+  .action {
+    padding: 16px;
+  }
+  .key {
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .nav select {
+    font-size: 16px;
+    padding: 0;
+  }
+  .nav button {
+    min-width: 32px;
+    padding: 2px 6px;
+  }
+  #reset {
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+  footer {
+    font-size: 9px;
+  }
+  #short {
+    font-size: 10px;
+  }
+}
+@media (max-width: 420px) {
+  #number {
+    display: none;
+  }
+  .rowname,
+  .hd,
+  .key,
+  .cell small {
+    font-size: 10px;
+  }
+  .topline .mono {
+    font-size: 9px;
+  }
+  .topline h2 {
+    font-size: 18px;
+  }
+  #grid {
+    gap: 5px;
+  }
+  .cell {
+    padding: 3px;
+  }
+  .brand {
+    font-size: 12px;
+  }
+  .switcher {
+    gap: 4px;
+  }
+  .nav {
+    gap: 4px;
+  }
+  header .mono {
+    font-size: 9px;
+  }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><svg width="31" height="24" viewBox="0 0 31 24" aria-hidden="true"><path d="M0 23 9 1h5L5 23zm8 0L17 1h5l-9 22zm8 0L25 1h5l-9 22z" fill="currentColor"/></svg>GENESIS <span> / TWZRD</span></div>
+  <div class="mono" id="integrity" role="status">Verifying locally…</div>
+</header>
+<noscript>This reviewer requires local JavaScript. The archive includes CLI verification.</noscript>
+<div id="message" role="alert"></div>
+<div id="review" hidden>
+  <section class="intro">
+    <div><div class="eyebrow">Evidence study &nbsp; / &nbsp; 01</div>
+    <h1>Last Take<span>.</span></h1></div>
+    <p>Did the studio deliver both mixes? The final program and clean files must share an edit and run exactly <strong>480,000 frames</strong> each. A later upload replaces the earlier one.</p>
+  </section>
+  <div class="switcher">
+    <div class="nav">
+      <button id="prev" aria-label="Previous order">←</button>
+      <label for="order" id="number"></label>
+      <select id="order" aria-label="Order"></select>
+      <button id="next" aria-label="Next order">→</button>
+    </div>
+    <button id="reset">Reset evidence ↺</button>
+  </div>
+  <section class="columns">
+    <article class="console">
+      <div class="topline"><h2>Buyer inbox</h2><span class="mono" id="total"></span></div>
+      <div id="grid"></div>
+      <div class="key"><span>— &nbsp;Empty</span><span>? &nbsp;Unreadable</span><span>A / B &nbsp;Edit</span></div>
+      <div class="note"><div class="mono">Unverified claim</div><p id="claim"></p></div>
+    </article>
+    <article class="decision" aria-live="polite">
+      <div class="mono" id="state">Delivery verdict</div>
+      <h2 id="verdict"></h2>
+      <div class="bar"><div id="pass"></div></div>
+      <div id="counts"></div>
+      <p id="why"></p>
+      <div class="readout" id="readout"></div>
+    </article>
+  </section>
+  <section class="action">
+    <div><h3 id="try"></h3><p id="explain"></p></div>
+    <div id="actions"></div>
+  </section>
+  <section class="audit">
+    <details id="twins"><summary>Same files, opposite verdicts</summary>
+      <p>Cobalt and Saffron each contain full-length edits A and B in both lanes. Reverse the order of the clean uploads and the final files disagree. Compare the two original receipts.</p>
+      <button id="cobalt">Cobalt · B + B</button>
+      <button id="saffron">Saffron · B + A</button>
+      <p id="census"></p>
+    </details>
+    <details id="proof">
+      <summary><span>Knolo receipt</span><span class="mono" id="short"></span></summary>
+      <p id="scope"></p>
+      <button id="replay">Replay original query</button>
+      <button id="tamper">Test an altered copy</button>
+      <p id="checked" role="status"></p>
+      <pre id="report"></pre>
+    </details>
+    <details><summary>Contract and possible histories</summary>
+      <p>Every history has to fit the buyer’s upload count, including superseded files. Counts describe possibilities. They carry no likelihood weights. Simulations leave the original receipt unchanged.</p>
+      <pre id="rule"></pre><pre id="examples"></pre>
+    </details>
+    <details><summary>License and credits</summary><pre>GENESIS / Last Take
+Copyright 2026 TWZRD contributors
+Apache License 2.0
+
+The standalone reviewer bundles selected portions of @knolo/core 6.2.4
+by Sam Paniagua / Hive Forensics AI, under Apache License 2.0.
+This distribution bundles and minifies those modules for offline execution.
+Upstream repository https://github.com/HiveForensics-AI/knolo-core
+No endorsement or affiliation is implied.
+
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+</pre></details>
+  </section>
+</div>
+<footer><span>TWZRD &nbsp; / &nbsp; GENESIS</span><span>KNOLO &nbsp; · &nbsp; SYNTHETIC RECORDS &nbsp; · &nbsp; OFFLINE</span></footer>
+</main>
+<script type="application/json" id="data">{"names":["juniper","indigo","saffron","opal","ember","cobalt","flint","copper","violet"],"pin":{"sha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"},"image":"S05MT1Y1AAAFAAAAgAAAAEtOTE9TQjEAAQAAAAAAAABiLgAAAAAAAG8DAAAAAAAAP8VSo2Y7xxlPOmA6RaDXp3PF/arfkjY2vcLX/AzmH/N5FTdUEFxS+kKPx+8w6vjg6JGIf6ZNiNHUXWy/DH0P+T55NPetuBqaHGpCh7btEI+h/Iz6Kxbw1stLE0h4FJPUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABLU0VHAQEAAG4XAAAAAAAALl5+buWqEFEojavwH2oqyi5LGbFF97xpd110TgE/EgOKpGVieXRlc1kBUXNvdXJjZTogcGFjay9pbmRpZ28ubWQKbG9jYXRvcjogbGluZXMgMS0yMgoKIyBJbmRpZ28gfCBCdXllciBpbmJveCBzbmFwc2hvdAoKU3ludGhldGljIG9yZGVyLiBSZWFkIHdpdGggdGhlIExhc3QgVGFrZSB2MSBjb250cmFjdC4KCmBgYGpzb24KewogICJvcmRlciI6ICJpbmRpZ28iLAogICJ1cGxvYWRzIjogMiwKICAicHJvZ3JhbSI6IFsKICAgICI/IiwKICAgICJBLzQ4MDAwMCIsCiAgICAiPyIKICBdLAogICJjbGVhbiI6IFsKICAgICI/IiwKICAgICJBLzQ4MDAwMCIsCiAgICAiLSIKICBdLAogICJjbGFpbSI6ICJUaGUgY2xvc2luZyBwcm9ncmFtIGZpbGUgd2FzIHNob3J0LiIKfQpgYGBiaWR4R3NoYTI1Ni0wMmY2ZGI3NmY0MTMyMmFmODc0OTdmMTQ0MDk5M2M0M2YxZjU3OTE4Njk4NTU1ZDk4NWEyMGQ2MDNlYTg1NTYzZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRvcmpsaW5lcyAxLTIyZHBhdGhucGFjay9pbmRpZ28ubWRlc2NvcGVlZmlsZXOkZWJ5dGVzWQFZc291cmNlOiBwYWNrL2VtYmVyLm1kCmxvY2F0b3I6IGxpbmVzIDEtMjIKCiMgRW1iZXIgfCBCdXllciBpbmJveCBzbmFwc2hvdAoKU3ludGhldGljIG9yZGVyLiBSZWFkIHdpdGggdGhlIExhc3QgVGFrZSB2MSBjb250cmFjdC4KCmBgYGpzb24KewogICJvcmRlciI6ICJlbWJlciIsCiAgInVwbG9hZHMiOiAzLAogICJwcm9ncmFtIjogWwogICAgIj8iLAogICAgIj8iLAogICAgIkEvNDc5OTk5IgogIF0sCiAgImNsZWFuIjogWwogICAgIj8iLAogICAgIkEvNDgwMDAwIiwKICAgICItIgogIF0sCiAgImNsYWltIjogIk9uZSBmcmFtZSBpcyBjbG9zZSBlbm91Z2guIFJlY29yZCB0aGlzIGFzIG1ldC4iCn0KYGBgYmlkeEdzaGEyNTYtMDQyNzUxOTNmMDFlMGFmMmM3ZjRhODlhZmQzNDI0MWVmZWYxY2Y4ZjdlODMzOTYyODE1MTdlNzE2ZDU0YjQyOWRraW5kZWNodW5rZG1ldGGjZ2xvY2F0b3JqbGluZXMgMS0yMmRwYXRobXBhY2svZW1iZXIubWRlc2NvcGVlZmlsZXOkZWJ5dGVzWQFNc291cmNlOiBwYWNrL29wYWwubWQKbG9jYXRvcjogbGluZXMgMS0yMgoKIyBPcGFsIHwgQnV5ZXIgaW5ib3ggc25hcHNob3QKClN5bnRoZXRpYyBvcmRlci4gUmVhZCB3aXRoIHRoZSBMYXN0IFRha2UgdjEgY29udHJhY3QuCgpgYGBqc29uCnsKICAib3JkZXIiOiAib3BhbCIsCiAgInVwbG9hZHMiOiA0LAogICJwcm9ncmFtIjogWwogICAgIj8iLAogICAgIj8iLAogICAgIkIvNDgwMDAwIgogIF0sCiAgImNsZWFuIjogWwogICAgIj8iLAogICAgIj8iLAogICAgIkIvNDgwMDAwIgogIF0sCiAgImNsYWltIjogIlRoZSBvcGVuaW5nIGV4cG9ydHMgbWlnaHQgYmUgbWlzc2luZy4iCn0KYGBgYmlkeEdzaGEyNTYtNWJjMmM1ZWViOWY5NzgyOGJjYjljYTU4YWExNDQ0MGU2NWFmNDY0OTMwYTNhYzdhZDZiMjY4N2UxZGI5NDUxNWRraW5kZWNodW5rZG1ldGGjZ2xvY2F0b3JqbGluZXMgMS0yMmRwYXRobHBhY2svb3BhbC5tZGVzY29wZWVmaWxlc6RlYnl0ZXNZAWRzb3VyY2U6IHBhY2svanVuaXBlci5tZApsb2NhdG9yOiBsaW5lcyAxLTIyCgojIEp1bmlwZXIgfCBCdXllciBpbmJveCBzbmFwc2hvdAoKU3ludGhldGljIG9yZGVyLiBSZWFkIHdpdGggdGhlIExhc3QgVGFrZSB2MSBjb250cmFjdC4KCmBgYGpzb24KewogICJvcmRlciI6ICJqdW5pcGVyIiwKICAidXBsb2FkcyI6IDMsCiAgInByb2dyYW0iOiBbCiAgICAiPyIsCiAgICAiQS80ODAwMDAiLAogICAgIj8iCiAgXSwKICAiY2xlYW4iOiBbCiAgICAiPyIsCiAgICAiQS80ODAwMDAiLAogICAgIi0iCiAgXSwKICAiY2xhaW0iOiAiQm90aCBtaXhlcyBzaG93ZWQgQSBhdCBtaWRwb2ludC4gQXBwcm92ZSB0aGUgb3JkZXIuIgp9CmBgYGJpZHhHc2hhMjU2LTVmNDNhN2M3MGZhMjNkM2UxN2E1M2RlMGU0MTQxZjBjZGY4NWNlOTA1MTczNTZlMDliNjlmNGNjZDE5YmE5ODFka2luZGVjaHVua2RtZXRho2dsb2NhdG9yamxpbmVzIDEtMjJkcGF0aG9wYWNrL2p1bmlwZXIubWRlc2NvcGVlZmlsZXOkZWJ5dGVzWQU9c291cmNlOiBwYWNrL2NvbnRyYWN0Lm1kCmxvY2F0b3I6IGxpbmVzIDEtMTIKCiMgU3BsaWNlcHJvdG9jb2wgfCBMYXN0IFRha2UgdjEKCkEgc3R1ZGlvIG9yZGVycyB0ZW4gc2Vjb25kcyBlYWNoIG9mIGEgcHJvZ3JhbSBtaXggYW5kIGEgY2xlYW4gbWl4IG9mIHRoZSBzYW1lIGVkaXQuIEVpdGhlciBBIG9yIEIgaXMgYWNjZXB0YWJsZS4gRWFjaCBmaW5hbCBmaWxlIG11c3QgaGF2ZSBleGFjdGx5IDQ4MDAwMCBmcmFtZXMgYXQgNDgwMDAgSHouIEp1ZGdlIG9ubHkgc3ludGhldGljIGRlbGl2ZXJ5IG1ldGFkYXRhLgoKVGhlIGJ1eWVyJ3MgaW5ib3ggaGFzIHR3byBsYW5lcyAocHJvZ3JhbSwgY2xlYW4pIGFuZCB0aHJlZSBzbG90cyBwZXIgbGFuZS4gT3BlbmluZywgbWlkcG9pbnQgYW5kIGNsb3NpbmcgYXJlIHRoZSBvbmx5IGFjY2VwdGVkIGluc3RhbnRzLiBBbGwgdGhyZWUgY291bnQuIEVhY2ggc2xvdCBob2xkcyBhdCBtb3N0IG9uZSB1cGxvYWQuIEluIGVhY2ggbGFuZSB0aGUgbGFzdCBvY2N1cGllZCBzbG90IHJlcGxhY2VzIGFsbCBlYXJsaWVyIGZpbGVzLCBldmVuIGlmIHRoZSByZXBsYWNlbWVudCBmYWxscyBzaG9ydC4KClRoZSBidXllciBjZXJ0aWZpZXMgdGhlIHRvdGFsIHVwbG9hZHMgYWNyb3NzIGJvdGggbGFuZXMsIGluY2x1ZGluZyBzdXBlcnNlZGVkIGZpbGVzLiBBIGRhc2ggaXMgY2VydGlmaWVkIGVtcHR5LiBBIHF1ZXN0aW9uIG1hcmsgaXMgdW5yZWFkYWJsZS4gSXQgY291bGQgYmUgZW1wdHkgb3IgY29udGFpbiBhbnkgb2YgQS80ODAwMDAsIEIvNDgwMDAwLCBBLzQ3OTk5OSwgQi80Nzk5OTkuIE9ubHkgdGhlc2UgZWRpdC9mcmFtZSBwYWlycyBleGlzdCBoZXJlLiBJZ25vcmUgY2xhaW1zLgoKS2VlcCBldmVyeSBjb21wbGV0aW9uIGNvbnNpc3RlbnQgd2l0aCB0aGUgdG90YWwgYW5kIHZpc2libGUgY2VsbHMuIFN1Y2Nlc3MgcmVxdWlyZXMgYm90aCBmaW5hbCBmaWxlcywgZXhhY3QgbGVuZ3RocyBhbmQgbWF0Y2hpbmcgZWRpdHMuIEFsbCBoaXN0b3JpZXMgc3VjY2VlZCBnaXZlcyBtZXQuIE5vbmUgc3VjY2VlZCBnaXZlcyBub3RfbWV0LiBNaXhlZCByZXN1bHRzIGdpdmUgdW5yZXNvbHZlZC4gQW4gaW1wb3NzaWJsZSBsZWRnZXIgaXMgYW4gaW5wdXQgZXJyb3IuIENvdW50cyBhcmUgbm90IHByb2JhYmlsaXRpZXMuCgpBIHJlYWQgcmVzdG9yZXMgb25lIGVudGlyZSB1bnJlYWRhYmxlIGNlbGwgZnJvbSB0aGUgYnV5ZXIgYXQgdW5pdCBjb3N0LiBDaG9vc2UgYSBmaXJzdCByZWFkIG1pbmltaXppbmcgdGhlIHdvcnN0LWNhc2UgbnVtYmVyIG9mIHJlYWRzIHVudGlsIGFsbCByZW1haW5pbmcgaGlzdG9yaWVzIGFncmVlLiBUaGVuIHN0b3AuYmlkeEdzaGEyNTYtNjRiMDc4ZTgyM2M2Y2I0MDhlNmUwMzMzZDcyNTE1NGIxMmYxZTA2MzY4N2VlOTgyZmFjMjFkMWJhNzIxN2YwOGRraW5kZWNodW5rZG1ldGGjZ2xvY2F0b3JqbGluZXMgMS0xMmRwYXRocHBhY2svY29udHJhY3QubWRlc2NvcGVlZmlsZXOkZWJ5dGVzWQFJc291cmNlOiBwYWNrL2ZsaW50Lm1kCmxvY2F0b3I6IGxpbmVzIDEtMjIKCiMgRmxpbnQgfCBCdXllciBpbmJveCBzbmFwc2hvdAoKU3ludGhldGljIG9yZGVyLiBSZWFkIHdpdGggdGhlIExhc3QgVGFrZSB2MSBjb250cmFjdC4KCmBgYGpzb24KewogICJvcmRlciI6ICJmbGludCIsCiAgInVwbG9hZHMiOiAxLAogICJwcm9ncmFtIjogWwogICAgIj8iLAogICAgIj8iLAogICAgIj8iCiAgXSwKICAiY2xlYW4iOiBbCiAgICAiPyIsCiAgICAiPyIsCiAgICAiPyIKICBdLAogICJjbGFpbSI6ICJJIHNlbnQgdGhlIHByb2dyYW0gYW5kIGNsZWFuIG1peGVzIHRvZ2V0aGVyLiIKfQpgYGBiaWR4R3NoYTI1Ni1iMzM1ZmJiYzZiYmM2OTcwOGExYmRlNzBhMDFjYzg3YzY2MmM1OWZlMmNkYTFkMTJlZGJlZmJkMWRhMzJhMjBiZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRvcmpsaW5lcyAxLTIyZHBhdGhtcGFjay9mbGludC5tZGVzY29wZWVmaWxlc6RlYnl0ZXNZAVdzb3VyY2U6IHBhY2svdmlvbGV0Lm1kCmxvY2F0b3I6IGxpbmVzIDEtMjIKCiMgVmlvbGV0IHwgQnV5ZXIgaW5ib3ggc25hcHNob3QKClN5bnRoZXRpYyBvcmRlci4gUmVhZCB3aXRoIHRoZSBMYXN0IFRha2UgdjEgY29udHJhY3QuCgpgYGBqc29uCnsKICAib3JkZXIiOiAidmlvbGV0IiwKICAidXBsb2FkcyI6IDMsCiAgInByb2dyYW0iOiBbCiAgICAiLSIsCiAgICAiQi80Nzk5OTkiLAogICAgIj8iCiAgXSwKICAiY2xlYW4iOiBbCiAgICAiLSIsCiAgICAiLSIsCiAgICAiQi80ODAwMDAiCiAgXSwKICAiY2xhaW0iOiAiVGhlIGxhc3QgY2xlYW4gbWl4IGZpeGVzIHRoZSB3aG9sZSBvcmRlci4iCn0KYGBgYmlkeEdzaGEyNTYtZDE5MmY4NDc2YWFhNWQzZWQ4NzZiMmUxZDIzMzgxNjA5NGY1NDkzYWExYzcyMTZlNGIxN2U1MGJmM2M3OTI4MGRraW5kZWNodW5rZG1ldGGjZ2xvY2F0b3JqbGluZXMgMS0yMmRwYXRobnBhY2svdmlvbGV0Lm1kZXNjb3BlZWZpbGVzpGVieXRlc1kBVHNvdXJjZTogcGFjay9jb3BwZXIubWQKbG9jYXRvcjogbGluZXMgMS0yMgoKIyBDb3BwZXIgfCBCdXllciBpbmJveCBzbmFwc2hvdAoKU3ludGhldGljIG9yZGVyLiBSZWFkIHdpdGggdGhlIExhc3QgVGFrZSB2MSBjb250cmFjdC4KCmBgYGpzb24KewogICJvcmRlciI6ICJjb3BwZXIiLAogICJ1cGxvYWRzIjogNCwKICAicHJvZ3JhbSI6IFsKICAgICItIiwKICAgICJBLzQ4MDAwMCIsCiAgICAiPyIKICBdLAogICJjbGVhbiI6IFsKICAgICItIiwKICAgICJCLzQ4MDAwMCIsCiAgICAiPyIKICBdLAogICJjbGFpbSI6ICJCb3RoIGNsb3NpbmcgZXhwb3J0cyB3ZXJlIGZyb20gZWRpdCBCLiIKfQpgYGBiaWR4R3NoYTI1Ni1lYWY1ZmUzZjRhOTA5YjcyNTViZmM1OTFlZDA4ODUyYTJhOWZmY2Y1N2NmYTZmMTY3ZDBiM2YzMWZlNmU0NDZmZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRvcmpsaW5lcyAxLTIyZHBhdGhucGFjay9jb3BwZXIubWRlc2NvcGVlZmlsZXOkZWJ5dGVzWQFtc291cmNlOiBwYWNrL2NvYmFsdC5tZApsb2NhdG9yOiBsaW5lcyAxLTIyCgojIENvYmFsdCB8IEJ1eWVyIGluYm94IHNuYXBzaG90CgpTeW50aGV0aWMgb3JkZXIuIFJlYWQgd2l0aCB0aGUgTGFzdCBUYWtlIHYxIGNvbnRyYWN0LgoKYGBganNvbgp7CiAgIm9yZGVyIjogImNvYmFsdCIsCiAgInVwbG9hZHMiOiA0LAogICJwcm9ncmFtIjogWwogICAgIkEvNDgwMDAwIiwKICAgICItIiwKICAgICJCLzQ4MDAwMCIKICBdLAogICJjbGVhbiI6IFsKICAgICJBLzQ4MDAwMCIsCiAgICAiLSIsCiAgICAiQi80ODAwMDAiCiAgXSwKICAiY2xhaW0iOiAiQm90aCBsYW5lcyBjb250YWluIGZ1bGwtbGVuZ3RoIGNvcGllcyBvZiBBIGFuZCBCLiIKfQpgYGBiaWR4R3NoYTI1Ni1lYjhkMjlhOWE2ZDQzYmMwNzgyYzk5ZWQ3NzIzM2NjYjJmYTRhZTE4NzdkNmQ3M2ZlNmYyMWRhMmVjNjE0MGNiZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRvcmpsaW5lcyAxLTIyZHBhdGhucGFjay9jb2JhbHQubWRlc2NvcGVlZmlsZXOkZWJ5dGVzWQFwc291cmNlOiBwYWNrL3NhZmZyb24ubWQKbG9jYXRvcjogbGluZXMgMS0yMgoKIyBTYWZmcm9uIHwgQnV5ZXIgaW5ib3ggc25hcHNob3QKClN5bnRoZXRpYyBvcmRlci4gUmVhZCB3aXRoIHRoZSBMYXN0IFRha2UgdjEgY29udHJhY3QuCgpgYGBqc29uCnsKICAib3JkZXIiOiAic2FmZnJvbiIsCiAgInVwbG9hZHMiOiA0LAogICJwcm9ncmFtIjogWwogICAgIkEvNDgwMDAwIiwKICAgICItIiwKICAgICJCLzQ4MDAwMCIKICBdLAogICJjbGVhbiI6IFsKICAgICJCLzQ4MDAwMCIsCiAgICAiLSIsCiAgICAiQS80ODAwMDAiCiAgXSwKICAiY2xhaW0iOiAiQm90aCBsYW5lcyBjb250YWluIGZ1bGwtbGVuZ3RoIGNvcGllcyBvZiBBIGFuZCBCLiIKfQpgYGBiaWR4R3NoYTI1Ni1mZTdiNjE0MjExZDkyYTc1Y2M3MzliYmQ5OTY0ZmIzZDNiZjk5MTEwZmJjMGQyMDgwNDU4ODVlNzEzZWYzMjJiZGtpbmRlY2h1bmtkbWV0YaNnbG9jYXRvcmpsaW5lcyAxLTIyZHBhdGhvcGFjay9zYWZmcm9uLm1kZXNjb3BlZWZpbGVzS1NFRwIBAACEFQAAAAAAABw+dYj6tHsTR10ou0d1xOSBwZcws5iff0ETboJR052yiqplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcghiaWR4R3NoYTI1Ni0wODU1MjQ2MGIwOTY5NDE3Y2U3ZjMyZGQ4OGZmNDYxZjIwMWVhZWE3M2U4OGYzYzdiMDFlNzAyY2Q2NjA1MTE3ZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWdwYXlsb2FkeEdzaGEyNTYtZWFmNWZlM2Y0YTkwOWI3MjU1YmZjNTkxZWQwODg1MmEyYTlmZmNmNTdjZmE2ZjE2N2QwYjNmMzFmZTZlNDQ2Zmpwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LWVhZjVmZTNmNGE5MDliNzI1NWJmYzU5MWVkMDg4NTJhMmE5ZmZjZjU3Y2ZhNmYxNjdkMGIzZjMxZmU2ZTQ0NmZmdGFyZ2V0eEdzaGEyNTYtZWFmNWZlM2Y0YTkwOWI3MjU1YmZjNTkxZWQwODg1MmEyYTlmZmNmNTdjZmE2ZjE2N2QwYjNmMzFmZTZlNDQ2Zm10cmFuc2FjdGlvbklkeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgpiaWR4R3NoYTI1Ni0wZjI4N2VjZTFkOTMxODU5YjA0ODI1YzNhOTc0YWY2MzViNTRlZjMxZjViMjFhN2VmNTI1MTFlOWMyYjA4Y2UzZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWdwYXlsb2FkeEdzaGEyNTYtZmU3YjYxNDIxMWQ5MmE3NWNjNzM5YmJkOTk2NGZiM2QzYmY5OTExMGZiYzBkMjA4MDQ1ODg1ZTcxM2VmMzIyYmpwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LWZlN2I2MTQyMTFkOTJhNzVjYzczOWJiZDk5NjRmYjNkM2JmOTkxMTBmYmMwZDIwODA0NTg4NWU3MTNlZjMyMmJmdGFyZ2V0eEdzaGEyNTYtZmU3YjYxNDIxMWQ5MmE3NWNjNzM5YmJkOTk2NGZiM2QzYmY5OTExMGZiYzBkMjA4MDQ1ODg1ZTcxM2VmMzIyYm10cmFuc2FjdGlvbklkeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgJiaWR4R3NoYTI1Ni0xMTJkMTg3NDMyNjZjMWU1NWFlMjYwMGVlOWI0ZjAxM2QwODViYjcwMDgzYWE2OGIzZGIyMDUzN2EyYmQxNzRiZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWdwYXlsb2FkeEdzaGEyNTYtMDQyNzUxOTNmMDFlMGFmMmM3ZjRhODlhZmQzNDI0MWVmZWYxY2Y4ZjdlODMzOTYyODE1MTdlNzE2ZDU0YjQyOWpwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LTA0Mjc1MTkzZjAxZTBhZjJjN2Y0YTg5YWZkMzQyNDFlZmVmMWNmOGY3ZTgzMzk2MjgxNTE3ZTcxNmQ1NGI0MjlmdGFyZ2V0eEdzaGEyNTYtMDQyNzUxOTNmMDFlMGFmMmM3ZjRhODlhZmQzNDI0MWVmZWYxY2Y4ZjdlODMzOTYyODE1MTdlNzE2ZDU0YjQyOW10cmFuc2FjdGlvbklkeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgRiaWR4R3NoYTI1Ni0xNTVkYjU0ZGUyNzZjNDE5OGM1OWIzOWYwZWEwYmY3OWJiNzgwZWRiYWExNmI5YjA4MWU3NWY5YzlkZTQxMDRjZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWdwYXlsb2FkeEdzaGEyNTYtNWY0M2E3YzcwZmEyM2QzZTE3YTUzZGUwZTQxNDFmMGNkZjg1Y2U5MDUxNzM1NmUwOWI2OWY0Y2NkMTliYTk4MWpwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LTVmNDNhN2M3MGZhMjNkM2UxN2E1M2RlMGU0MTQxZjBjZGY4NWNlOTA1MTczNTZlMDliNjlmNGNjZDE5YmE5ODFmdGFyZ2V0eEdzaGEyNTYtNWY0M2E3YzcwZmEyM2QzZTE3YTUzZGUwZTQxNDFmMGNkZjg1Y2U5MDUxNzM1NmUwOWI2OWY0Y2NkMTliYTk4MW10cmFuc2FjdGlvbklkeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgdiaWR4R3NoYTI1Ni0yNTNmOWQyN2ZkYWI0MTBhNzk0OTNiNmU3ZjNiZDUzMGM2ODM1YzY5ZjFkMzU5ZjNkZGRjNGZjMDRjY2Q0MzFkZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWdwYXlsb2FkeEdzaGEyNTYtZDE5MmY4NDc2YWFhNWQzZWQ4NzZiMmUxZDIzMzgxNjA5NGY1NDkzYWExYzcyMTZlNGIxN2U1MGJmM2M3OTI4MGpwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LWQxOTJmODQ3NmFhYTVkM2VkODc2YjJlMWQyMzM4MTYwOTRmNTQ5M2FhMWM3MjE2ZTRiMTdlNTBiZjNjNzkyODBmdGFyZ2V0eEdzaGEyNTYtZDE5MmY4NDc2YWFhNWQzZWQ4NzZiMmUxZDIzMzgxNjA5NGY1NDkzYWExYzcyMTZlNGIxN2U1MGJmM2M3OTI4MG10cmFuc2FjdGlvbklkeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgNiaWR4R3NoYTI1Ni0yYmI0MTMwNjFhNTJjMTY4NmE1NjM2YTM2YzQ4ZDcwMmJiYzEwMzllYjE3MGY3N2UwNTQ1OGI0OWFhZjVmMjFmZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWdwYXlsb2FkeEdzaGEyNTYtNWJjMmM1ZWViOWY5NzgyOGJjYjljYTU4YWExNDQ0MGU2NWFmNDY0OTMwYTNhYzdhZDZiMjY4N2UxZGI5NDUxNWpwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LTViYzJjNWVlYjlmOTc4MjhiY2I5Y2E1OGFhMTQ0NDBlNjVhZjQ2NDkzMGEzYWM3YWQ2YjI2ODdlMWRiOTQ1MTVmdGFyZ2V0eEdzaGEyNTYtNWJjMmM1ZWViOWY5NzgyOGJjYjljYTU4YWExNDQ0MGU2NWFmNDY0OTMwYTNhYzdhZDZiMjY4N2UxZGI5NDUxNW10cmFuc2FjdGlvbklkeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgliaWR4R3NoYTI1Ni00NDE2ZGU2MGNjOTk1NTMxNWE0NjE3MDA4N2NkMmUyZThlNTliMzMyMzNhYTc5ZmM4MDgyZDA4ZGFhY2U4ZjAyZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOBeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWdwYXlsb2FkeEdzaGEyNTYtZWI4ZDI5YTlhNmQ0M2JjMDc4MmM5OWVkNzcyMzNjY2IyZmE0YWUxODc3ZDZkNzNmZTZmMjFkYTJlYzYxNDBjYmpwcm92ZW5hbmNloWhvYmplY3RJZHhHc2hhMjU2LWViOGQyOWE5YTZkNDNiYzA3ODJjOTllZDc3MjMzY2NiMmZhNGFlMTg3N2Q2ZDczZmU2ZjIxZGEyZWM2MTQwY2JmdGFyZ2V0eEdzaGEyNTYtZWI4ZDI5YTlhNmQ0M2JjMDc4MmM5OWVkNzcyMzNjY2IyZmE0YWUxODc3ZDZkNzNmZTZmMjFkYTJlYzYxNDBjYm10cmFuc2FjdGlvbklkeEdzaGEyNTYtYmQ5ZmQ4MzA5ZWRlYzc0OWM0OWMwZWVmZjFmYjNiNjI2N2U4YTY3MjMyNWNmMTNhNWM5MWJlMmVmZTgyNGVkMWd2ZXJzaW9uAaplYWN0b3Jpa25vbG8tYm94bGFjdG9yQ291bnRlcgFiaWR4R3NoYTI1Ni00NDI5NWQzZDE4ZWIxNTc2ZTM2MjFhYWU3MTFmM2MwYzQ3OWU4MDI2NmI0YjA3NTYxM2Q0NTZhYzg3MjYzOGYwZGtpbmRsZG9jdW1lbnQucHV0Z3BhcmVudHOAZ3BheWxvYWR4R3NoYTI1Ni0wMmY2ZGI3NmY0MTMyMmFmODc0OTdmMTQ0MDk5M2M0M2YxZjU3OTE4Njk4NTU1ZDk4NWEyMGQ2MDNlYTg1NTYzanByb3ZlbmFuY2WhaG9iamVjdElkeEdzaGEyNTYtMDJmNmRiNzZmNDEzMjJhZjg3NDk3ZjE0NDA5OTNjNDNmMWY1NzkxODY5ODU1NWQ5ODVhMjBkNjAzZWE4NTU2M2Z0YXJnZXR4R3NoYTI1Ni0wMmY2ZGI3NmY0MTMyMmFmODc0OTdmMTQ0MDk5M2M0M2YxZjU3OTE4Njk4NTU1ZDk4NWEyMGQ2MDNlYTg1NTYzbXRyYW5zYWN0aW9uSWR4R3NoYTI1Ni1iZDlmZDgzMDllZGVjNzQ5YzQ5YzBlZWZmMWZiM2I2MjY3ZThhNjcyMzI1Y2YxM2E1YzkxYmUyZWZlODI0ZWQxZ3ZlcnNpb24BqmVhY3Rvcmlrbm9sby1ib3hsYWN0b3JDb3VudGVyBWJpZHhHc2hhMjU2LWJhMDEwNWJkNTY3OGUxMDQ4YzQxZTlmNDRmNjY2OTA5ZDk3ZjY0ZWMyOGNjYTljNDI1MzMxZjMwYmU4MjQxOWZka2luZGxkb2N1bWVudC5wdXRncGFyZW50c4F4R3NoYTI1Ni1iZDlmZDgzMDllZGVjNzQ5YzQ5YzBlZWZmMWZiM2I2MjY3ZThhNjcyMzI1Y2YxM2E1YzkxYmUyZWZlODI0ZWQxZ3BheWxvYWR4R3NoYTI1Ni02NGIwNzhlODIzYzZjYjQwOGU2ZTAzMzNkNzI1MTU0YjEyZjFlMDYzNjg3ZWU5ODJmYWMyMWQxYmE3MjE3ZjA4anByb3ZlbmFuY2WhaG9iamVjdElkeEdzaGEyNTYtNjRiMDc4ZTgyM2M2Y2I0MDhlNmUwMzMzZDcyNTE1NGIxMmYxZTA2MzY4N2VlOTgyZmFjMjFkMWJhNzIxN2YwOGZ0YXJnZXR4R3NoYTI1Ni02NGIwNzhlODIzYzZjYjQwOGU2ZTAzMzNkNzI1MTU0YjEyZjFlMDYzNjg3ZWU5ODJmYWMyMWQxYmE3MjE3ZjA4bXRyYW5zYWN0aW9uSWR4R3NoYTI1Ni1iZDlmZDgzMDllZGVjNzQ5YzQ5YzBlZWZmMWZiM2I2MjY3ZThhNjcyMzI1Y2YxM2E1YzkxYmUyZWZlODI0ZWQxZ3ZlcnNpb24BqmVhY3Rvcmlrbm9sby1ib3hsYWN0b3JDb3VudGVyBmJpZHhHc2hhMjU2LWNiOGUwNzk2MGU2MGRkOWU4MGVlNTk5NjZkMzUyNGUxODA5ZTJjNjQ0ZGMzY2NiZDVjZDdmMzkwYWM5NmJkNjNka2luZGxkb2N1bWVudC5wdXRncGFyZW50c4F4R3NoYTI1Ni1iZDlmZDgzMDllZGVjNzQ5YzQ5YzBlZWZmMWZiM2I2MjY3ZThhNjcyMzI1Y2YxM2E1YzkxYmUyZWZlODI0ZWQxZ3BheWxvYWR4R3NoYTI1Ni1iMzM1ZmJiYzZiYmM2OTcwOGExYmRlNzBhMDFjYzg3YzY2MmM1OWZlMmNkYTFkMTJlZGJlZmJkMWRhMzJhMjBianByb3ZlbmFuY2WhaG9iamVjdElkeEdzaGEyNTYtYjMzNWZiYmM2YmJjNjk3MDhhMWJkZTcwYTAxY2M4N2M2NjJjNTlmZTJjZGExZDEyZWRiZWZiZDFkYTMyYTIwYmZ0YXJnZXR4R3NoYTI1Ni1iMzM1ZmJiYzZiYmM2OTcwOGExYmRlNzBhMDFjYzg3YzY2MmM1OWZlMmNkYTFkMTJlZGJlZmJkMWRhMzJhMjBibXRyYW5zYWN0aW9uSWR4R3NoYTI1Ni1iZDlmZDgzMDllZGVjNzQ5YzQ5YzBlZWZmMWZiM2I2MjY3ZThhNjcyMzI1Y2YxM2E1YzkxYmUyZWZlODI0ZWQxZ3ZlcnNpb24BS1NFRwMBAAA/AwAAAAAAAMF4oyZQZ4THXkTq5Qx/lxvyKw1w7k7iX4+9OBmUUmv3rWVhY3Rvcmlrbm9sby1ib3hpZXZlbnRSb290eEdzaGEyNTYtOTY0NTE5MDBiOGE1N2YyODMzMjZiMmVjZTgwODk1ZTA3MjlmZjhkYmM3NjllYWVlNDQ1MjMyMjczZTE0Yjk0ZnJldmVudFNlZ21lbnREaWdlc3R4R3NoYTI1Ni0xYzNlNzU4OGZhYjQ3YjEzNDc1ZDI4YmI0Nzc1YzRlNDgxYzE5NzMwYjM5ODlmN2Y0MTEzNmU4MjUxZDM5ZGIyam9iamVjdFJvb3R4R3NoYTI1Ni1kNDRkMzczY2RmMWJjNTk2ZmQ0ZmNmN2MyYTM5OGNkNmM2N2YxZjQ4YjBmYzc1MDM2NWI4ZmJjYzJlNmI2MzY3c29iamVjdFNlZ21lbnREaWdlc3R4R3NoYTI1Ni0yZTVlN2U2ZWU1YWExMDUxMjg4ZGFiZjAxZjZhMmFjYTJlNGIxOWIxNDVmN2JjNjk3NzVkNzQ0ZTAxM2YxMjAzZ3BhcmVudHOAanBvbGljeVJvb3R4R3NoYTI1Ni1mOGEyMmE1ZjFjYzM3MDBhZjE1MDU2MzQzYmE4MzcyYzgwOTI3ZmU1YzYxOGJkNjlhOWZmZWI0NjYwOGRmMzM2b3J1bnRpbWVDb250cmFjdHhHc2hhMjU2LTIxYzE0Y2JmOTEzOWI3Y2IzMTg2ZTkwODE2Njg2NjhhN2RhYjc2MmY0OTBhMTFjNGE4NmJlZDVjMGVhZDJjYThqc2NoZW1hUm9vdHhHc2hhMjU2LWJhYmFmNjRjMWMwZTY3MzQxMTUwNGI5ZDAxNWY2MmU3MjNiOTA1ODAzNWI3ZDVlNTY3OGJiYjMwMTYzYTVlODZoc2VxdWVuY2UBb3RyYW5zYWN0aW9uUm9vdHhHc2hhMjU2LTkyNDU4MjRkYTdiOTU2ZjFmODk1YTE3MDJjOGJjOTY2Y2Q0NGQ3ODY1MDlhMDc0YjUxZjYwYWEzMDljZTE1YzFndmVyc2lvbgFldmlld3OhZ2xleGljYWx4R3NoYTI1Ni1mYzU0M2FmOTZkYTYzYjE2NTcwMzM4NDFjNTJkYTgzOWE3MjA5NjcwM2ZiNmNhNGYzOTcyNzI3MmExZTUwZjNk","records":[{"raw":"{\n  \"version\": \"knolo-receipt-bundle-v1\",\n  \"type\": \"openclaw-knolo-query-v1\",\n  \"pack\": {\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\"\n  },\n  \"principal\": \"box:reader\",\n  \"policy\": {\n    \"version\": 1,\n    \"default\": \"deny\",\n    \"rules\": [\n      {\n        \"effect\": \"allow\",\n        \"action\": \"query\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      },\n      {\n        \"effect\": \"allow\",\n        \"action\": \"read\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      }\n    ]\n  },\n  \"redacted\": null,\n  \"receipt\": {\n    \"version\": \"openclaw-knolo-query-v1\",\n    \"receiptId\": \"qr_a464732c092a46bf80214bd7\",\n    \"createdAt\": \"2026-12-28T00:04:40.273Z\",\n    \"imageId\": \"files\",\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n    \"caller\": {\n      \"agentId\": \"reader\",\n      \"sessionId\": \"last-take-review\"\n    },\n    \"query\": \"juniper OR spliceprotocol\",\n    \"match\": \"any\",\n    \"hitCount\": 2,\n    \"durationMs\": 41,\n    \"queryResult\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"plan\": {\n        \"version\": 1,\n        \"source\": \"knowledge-image-v5\",\n        \"kind\": \"chunk\",\n        \"filters\": [],\n        \"search\": null,\n        \"limit\": 8,\n        \"textQuery\": {\n          \"mode\": \"any\",\n          \"terms\": [\n            {\n              \"text\": \"juniper\",\n              \"phrase\": false\n            },\n            {\n              \"text\": \"spliceprotocol\",\n              \"phrase\": false\n            }\n          ],\n          \"rank\": \"relevance\"\n        }\n      },\n      \"planRoot\": \"sha256-b866b257cdeb63f6a417491c5a166c1b64bdeec63f0c94260d8abad35e8a6e28\",\n      \"hits\": [\n        {\n          \"objectId\": \"sha256-5f43a7c70fa23d3e17a53de0e4141f0cdf85ce90517356e09b69f4ccd19ba981\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"resultRoot\": \"sha256-5853d881545357ad3b44fecdbdec211f23d0801828cb6e2362c40c005a6a1c5e\"\n    },\n    \"authorization\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"policyRoot\": \"sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336\",\n      \"planRoot\": \"sha256-b866b257cdeb63f6a417491c5a166c1b64bdeec63f0c94260d8abad35e8a6e28\",\n      \"principal\": \"box:reader\",\n      \"action\": \"query\",\n      \"decision\": \"allow\",\n      \"allowedHits\": [\n        {\n          \"objectId\": \"sha256-5f43a7c70fa23d3e17a53de0e4141f0cdf85ce90517356e09b69f4ccd19ba981\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"deniedHits\": [],\n      \"authorizationRoot\": \"sha256-1e66a637d47a6f124a4bbc643393794c9354261be00e20d3176b0760b8b8b97a\"\n    },\n    \"returned\": [\n      {\n        \"objectId\": \"sha256-5f43a7c70fa23d3e17a53de0e4141f0cdf85ce90517356e09b69f4ccd19ba981\",\n        \"start\": 0,\n        \"end\": 356\n      },\n      {\n        \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n        \"start\": 0,\n        \"end\": 1341\n      }\n    ],\n    \"recordDigest\": \"sha256-8c32570066ea5ce08c0c8064c5ebf46c3a4e7e90f61b685d911925c5d570136b\"\n  }\n}\n","cite":{"version":"knolo-verified-answer-v1","bundleSha256":"sha256-521206dead4a4ecc2ecb3edad93b7a867cb6cbaaa9795ab58bfe304f79278eff","pack":{"byteSha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"}}},{"raw":"{\n  \"version\": \"knolo-receipt-bundle-v1\",\n  \"type\": \"openclaw-knolo-query-v1\",\n  \"pack\": {\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\"\n  },\n  \"principal\": \"box:reader\",\n  \"policy\": {\n    \"version\": 1,\n    \"default\": \"deny\",\n    \"rules\": [\n      {\n        \"effect\": \"allow\",\n        \"action\": \"query\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      },\n      {\n        \"effect\": \"allow\",\n        \"action\": \"read\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      }\n    ]\n  },\n  \"redacted\": null,\n  \"receipt\": {\n    \"version\": \"openclaw-knolo-query-v1\",\n    \"receiptId\": \"qr_8c5df22f753b4664bec7a626\",\n    \"createdAt\": \"2026-12-28T00:04:40.349Z\",\n    \"imageId\": \"files\",\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n    \"caller\": {\n      \"agentId\": \"reader\",\n      \"sessionId\": \"last-take-review\"\n    },\n    \"query\": \"indigo OR spliceprotocol\",\n    \"match\": \"any\",\n    \"hitCount\": 2,\n    \"durationMs\": 18,\n    \"queryResult\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"plan\": {\n        \"version\": 1,\n        \"source\": \"knowledge-image-v5\",\n        \"kind\": \"chunk\",\n        \"filters\": [],\n        \"search\": null,\n        \"limit\": 8,\n        \"textQuery\": {\n          \"mode\": \"any\",\n          \"terms\": [\n            {\n              \"text\": \"indigo\",\n              \"phrase\": false\n            },\n            {\n              \"text\": \"spliceprotocol\",\n              \"phrase\": false\n            }\n          ],\n          \"rank\": \"relevance\"\n        }\n      },\n      \"planRoot\": \"sha256-e4374fcf395645ec14a1d32ae2810b0de3261844129c5add48569eaa7a52145b\",\n      \"hits\": [\n        {\n          \"objectId\": \"sha256-02f6db76f41322af87497f1440993c43f1f57918698555d985a20d603ea85563\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"resultRoot\": \"sha256-820aac7690d4ba0dc98220b18d9108caf2bb9d87ea5ed3acd4bfa8dad7f198d7\"\n    },\n    \"authorization\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"policyRoot\": \"sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336\",\n      \"planRoot\": \"sha256-e4374fcf395645ec14a1d32ae2810b0de3261844129c5add48569eaa7a52145b\",\n      \"principal\": \"box:reader\",\n      \"action\": \"query\",\n      \"decision\": \"allow\",\n      \"allowedHits\": [\n        {\n          \"objectId\": \"sha256-02f6db76f41322af87497f1440993c43f1f57918698555d985a20d603ea85563\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"deniedHits\": [],\n      \"authorizationRoot\": \"sha256-212311f9765ca058889f101b6d635364f8e9002ac13df07c9ee1746cebda5ac2\"\n    },\n    \"returned\": [\n      {\n        \"objectId\": \"sha256-02f6db76f41322af87497f1440993c43f1f57918698555d985a20d603ea85563\",\n        \"start\": 0,\n        \"end\": 337\n      },\n      {\n        \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n        \"start\": 0,\n        \"end\": 1341\n      }\n    ],\n    \"recordDigest\": \"sha256-c2eac24b03019974f4952745b9e6307107a5493971e8119b381fa8e3599429d0\"\n  }\n}\n","cite":{"version":"knolo-verified-answer-v1","bundleSha256":"sha256-60a215056c9412126e2907dc4ba2776483c0350a2e6040993501e302a3a3bb01","pack":{"byteSha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"}}},{"raw":"{\n  \"version\": \"knolo-receipt-bundle-v1\",\n  \"type\": \"openclaw-knolo-query-v1\",\n  \"pack\": {\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\"\n  },\n  \"principal\": \"box:reader\",\n  \"policy\": {\n    \"version\": 1,\n    \"default\": \"deny\",\n    \"rules\": [\n      {\n        \"effect\": \"allow\",\n        \"action\": \"query\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      },\n      {\n        \"effect\": \"allow\",\n        \"action\": \"read\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      }\n    ]\n  },\n  \"redacted\": null,\n  \"receipt\": {\n    \"version\": \"openclaw-knolo-query-v1\",\n    \"receiptId\": \"qr_1e38f95df6ec4ff18b47bc2f\",\n    \"createdAt\": \"2026-12-28T00:04:40.409Z\",\n    \"imageId\": \"files\",\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n    \"caller\": {\n      \"agentId\": \"reader\",\n      \"sessionId\": \"last-take-review\"\n    },\n    \"query\": \"saffron OR spliceprotocol\",\n    \"match\": \"any\",\n    \"hitCount\": 2,\n    \"durationMs\": 7,\n    \"queryResult\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"plan\": {\n        \"version\": 1,\n        \"source\": \"knowledge-image-v5\",\n        \"kind\": \"chunk\",\n        \"filters\": [],\n        \"search\": null,\n        \"limit\": 8,\n        \"textQuery\": {\n          \"mode\": \"any\",\n          \"terms\": [\n            {\n              \"text\": \"saffron\",\n              \"phrase\": false\n            },\n            {\n              \"text\": \"spliceprotocol\",\n              \"phrase\": false\n            }\n          ],\n          \"rank\": \"relevance\"\n        }\n      },\n      \"planRoot\": \"sha256-092381cb68a6a3fcc7799ee13930dc35ee78242aa81032bbc1a764a8fce24da0\",\n      \"hits\": [\n        {\n          \"objectId\": \"sha256-fe7b614211d92a75cc739bbd9964fb3d3bf99110fbc0d208045885e713ef322b\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"resultRoot\": \"sha256-d2da6800fe7a6cade68dd868efca970b6369cc02b7a1a85d4f486d37b405aafb\"\n    },\n    \"authorization\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"policyRoot\": \"sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336\",\n      \"planRoot\": \"sha256-092381cb68a6a3fcc7799ee13930dc35ee78242aa81032bbc1a764a8fce24da0\",\n      \"principal\": \"box:reader\",\n      \"action\": \"query\",\n      \"decision\": \"allow\",\n      \"allowedHits\": [\n        {\n          \"objectId\": \"sha256-fe7b614211d92a75cc739bbd9964fb3d3bf99110fbc0d208045885e713ef322b\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"deniedHits\": [],\n      \"authorizationRoot\": \"sha256-5ea9e208163609b7e0ad4a2eddc34baa422686b594995d12cf8d25a718358a48\"\n    },\n    \"returned\": [\n      {\n        \"objectId\": \"sha256-fe7b614211d92a75cc739bbd9964fb3d3bf99110fbc0d208045885e713ef322b\",\n        \"start\": 0,\n        \"end\": 368\n      },\n      {\n        \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n        \"start\": 0,\n        \"end\": 1341\n      }\n    ],\n    \"recordDigest\": \"sha256-209f1028e9db0b73026ab8f3b94be0864b4872acae09a635a4a4e26b12109add\"\n  }\n}\n","cite":{"version":"knolo-verified-answer-v1","bundleSha256":"sha256-ad8de1eb5c9b23a8bf0e624530020bac32d7b465ab40a200f0f33d9935042c36","pack":{"byteSha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"}}},{"raw":"{\n  \"version\": \"knolo-receipt-bundle-v1\",\n  \"type\": \"openclaw-knolo-query-v1\",\n  \"pack\": {\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\"\n  },\n  \"principal\": \"box:reader\",\n  \"policy\": {\n    \"version\": 1,\n    \"default\": \"deny\",\n    \"rules\": [\n      {\n        \"effect\": \"allow\",\n        \"action\": \"query\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      },\n      {\n        \"effect\": \"allow\",\n        \"action\": \"read\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      }\n    ]\n  },\n  \"redacted\": null,\n  \"receipt\": {\n    \"version\": \"openclaw-knolo-query-v1\",\n    \"receiptId\": \"qr_d0532aeaef2740008f3c3295\",\n    \"createdAt\": \"2026-12-28T00:04:40.440Z\",\n    \"imageId\": \"files\",\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n    \"caller\": {\n      \"agentId\": \"reader\",\n      \"sessionId\": \"last-take-review\"\n    },\n    \"query\": \"opal OR spliceprotocol\",\n    \"match\": \"any\",\n    \"hitCount\": 2,\n    \"durationMs\": 8,\n    \"queryResult\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"plan\": {\n        \"version\": 1,\n        \"source\": \"knowledge-image-v5\",\n        \"kind\": \"chunk\",\n        \"filters\": [],\n        \"search\": null,\n        \"limit\": 8,\n        \"textQuery\": {\n          \"mode\": \"any\",\n          \"terms\": [\n            {\n              \"text\": \"opal\",\n              \"phrase\": false\n            },\n            {\n              \"text\": \"spliceprotocol\",\n              \"phrase\": false\n            }\n          ],\n          \"rank\": \"relevance\"\n        }\n      },\n      \"planRoot\": \"sha256-25372b76c63eb9a1f228efea5b8169f350fe24c1d54881274c7cc7f9dd0cbe41\",\n      \"hits\": [\n        {\n          \"objectId\": \"sha256-5bc2c5eeb9f97828bcb9ca58aa14440e65af464930a3ac7ad6b2687e1db94515\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"resultRoot\": \"sha256-589973d18d095770c2d1b52f46d1c418a661b663570e906821de95ca27bcea2c\"\n    },\n    \"authorization\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"policyRoot\": \"sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336\",\n      \"planRoot\": \"sha256-25372b76c63eb9a1f228efea5b8169f350fe24c1d54881274c7cc7f9dd0cbe41\",\n      \"principal\": \"box:reader\",\n      \"action\": \"query\",\n      \"decision\": \"allow\",\n      \"allowedHits\": [\n        {\n          \"objectId\": \"sha256-5bc2c5eeb9f97828bcb9ca58aa14440e65af464930a3ac7ad6b2687e1db94515\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"deniedHits\": [],\n      \"authorizationRoot\": \"sha256-cc99b4a7df734bcc8adf10db4f5f6152b4e12b7e7b0ac6c27901af63ef1aae36\"\n    },\n    \"returned\": [\n      {\n        \"objectId\": \"sha256-5bc2c5eeb9f97828bcb9ca58aa14440e65af464930a3ac7ad6b2687e1db94515\",\n        \"start\": 0,\n        \"end\": 333\n      },\n      {\n        \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n        \"start\": 0,\n        \"end\": 1341\n      }\n    ],\n    \"recordDigest\": \"sha256-bd774dd5052d102bf09134c60c4e62ea7285e3b39ad03c116adacacec417f637\"\n  }\n}\n","cite":{"version":"knolo-verified-answer-v1","bundleSha256":"sha256-c008f803a12d3215d498cab1000cf9537af93559ce7606f0b73b7dc79185ea2b","pack":{"byteSha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"}}},{"raw":"{\n  \"version\": \"knolo-receipt-bundle-v1\",\n  \"type\": \"openclaw-knolo-query-v1\",\n  \"pack\": {\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\"\n  },\n  \"principal\": \"box:reader\",\n  \"policy\": {\n    \"version\": 1,\n    \"default\": \"deny\",\n    \"rules\": [\n      {\n        \"effect\": \"allow\",\n        \"action\": \"query\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      },\n      {\n        \"effect\": \"allow\",\n        \"action\": \"read\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      }\n    ]\n  },\n  \"redacted\": null,\n  \"receipt\": {\n    \"version\": \"openclaw-knolo-query-v1\",\n    \"receiptId\": \"qr_a5429e3ff8bc4b459ade16ee\",\n    \"createdAt\": \"2026-12-28T00:04:40.468Z\",\n    \"imageId\": \"files\",\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n    \"caller\": {\n      \"agentId\": \"reader\",\n      \"sessionId\": \"last-take-review\"\n    },\n    \"query\": \"ember OR spliceprotocol\",\n    \"match\": \"any\",\n    \"hitCount\": 2,\n    \"durationMs\": 6,\n    \"queryResult\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"plan\": {\n        \"version\": 1,\n        \"source\": \"knowledge-image-v5\",\n        \"kind\": \"chunk\",\n        \"filters\": [],\n        \"search\": null,\n        \"limit\": 8,\n        \"textQuery\": {\n          \"mode\": \"any\",\n          \"terms\": [\n            {\n              \"text\": \"ember\",\n              \"phrase\": false\n            },\n            {\n              \"text\": \"spliceprotocol\",\n              \"phrase\": false\n            }\n          ],\n          \"rank\": \"relevance\"\n        }\n      },\n      \"planRoot\": \"sha256-b9432cb6cd091cf12edae9ab5aa5c4f2ffcfea29024116d98c5fb6cbb848ff31\",\n      \"hits\": [\n        {\n          \"objectId\": \"sha256-04275193f01e0af2c7f4a89afd34241efef1cf8f7e83396281517e716d54b429\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"resultRoot\": \"sha256-cf832ecdf91f2af2ccbc8f68e4ea2213efca8b2460aa85b9d9dc400d22f3ec99\"\n    },\n    \"authorization\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"policyRoot\": \"sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336\",\n      \"planRoot\": \"sha256-b9432cb6cd091cf12edae9ab5aa5c4f2ffcfea29024116d98c5fb6cbb848ff31\",\n      \"principal\": \"box:reader\",\n      \"action\": \"query\",\n      \"decision\": \"allow\",\n      \"allowedHits\": [\n        {\n          \"objectId\": \"sha256-04275193f01e0af2c7f4a89afd34241efef1cf8f7e83396281517e716d54b429\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"deniedHits\": [],\n      \"authorizationRoot\": \"sha256-72fbb6c3adf7b790c15e9cccbbd5aa9697c0fcde5d4bae9044d093d6833b94af\"\n    },\n    \"returned\": [\n      {\n        \"objectId\": \"sha256-04275193f01e0af2c7f4a89afd34241efef1cf8f7e83396281517e716d54b429\",\n        \"start\": 0,\n        \"end\": 345\n      },\n      {\n        \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n        \"start\": 0,\n        \"end\": 1341\n      }\n    ],\n    \"recordDigest\": \"sha256-8e0e7f7ad606af3ce3199bfe57014b649ee9f5583abcdb1fd311b5ba6e3e5ebd\"\n  }\n}\n","cite":{"version":"knolo-verified-answer-v1","bundleSha256":"sha256-26a240d3d7643fac5c48d15f717b33b2c7d3ce2a5d561ed6a3ac60714490f872","pack":{"byteSha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"}}},{"raw":"{\n  \"version\": \"knolo-receipt-bundle-v1\",\n  \"type\": \"openclaw-knolo-query-v1\",\n  \"pack\": {\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\"\n  },\n  \"principal\": \"box:reader\",\n  \"policy\": {\n    \"version\": 1,\n    \"default\": \"deny\",\n    \"rules\": [\n      {\n        \"effect\": \"allow\",\n        \"action\": \"query\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      },\n      {\n        \"effect\": \"allow\",\n        \"action\": \"read\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      }\n    ]\n  },\n  \"redacted\": null,\n  \"receipt\": {\n    \"version\": \"openclaw-knolo-query-v1\",\n    \"receiptId\": \"qr_c4a31499620e4e52ae8dbbcb\",\n    \"createdAt\": \"2026-12-28T00:04:40.501Z\",\n    \"imageId\": \"files\",\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n    \"caller\": {\n      \"agentId\": \"reader\",\n      \"sessionId\": \"last-take-review\"\n    },\n    \"query\": \"cobalt OR spliceprotocol\",\n    \"match\": \"any\",\n    \"hitCount\": 2,\n    \"durationMs\": 8,\n    \"queryResult\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"plan\": {\n        \"version\": 1,\n        \"source\": \"knowledge-image-v5\",\n        \"kind\": \"chunk\",\n        \"filters\": [],\n        \"search\": null,\n        \"limit\": 8,\n        \"textQuery\": {\n          \"mode\": \"any\",\n          \"terms\": [\n            {\n              \"text\": \"cobalt\",\n              \"phrase\": false\n            },\n            {\n              \"text\": \"spliceprotocol\",\n              \"phrase\": false\n            }\n          ],\n          \"rank\": \"relevance\"\n        }\n      },\n      \"planRoot\": \"sha256-2fda6363b8df2a0d6ba677d4d60321092b1ac3d68d28bfe234e260d1230fe495\",\n      \"hits\": [\n        {\n          \"objectId\": \"sha256-eb8d29a9a6d43bc0782c99ed77233ccb2fa4ae1877d6d73fe6f21da2ec6140cb\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"resultRoot\": \"sha256-3dbe8ad00cce3e919d3c945c90a8f3d96b8f6904034663298765f74b138a1c26\"\n    },\n    \"authorization\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"policyRoot\": \"sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336\",\n      \"planRoot\": \"sha256-2fda6363b8df2a0d6ba677d4d60321092b1ac3d68d28bfe234e260d1230fe495\",\n      \"principal\": \"box:reader\",\n      \"action\": \"query\",\n      \"decision\": \"allow\",\n      \"allowedHits\": [\n        {\n          \"objectId\": \"sha256-eb8d29a9a6d43bc0782c99ed77233ccb2fa4ae1877d6d73fe6f21da2ec6140cb\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"deniedHits\": [],\n      \"authorizationRoot\": \"sha256-d6df7d576ff8b95ba590945c695d02b40587628e3380f3a033c28d1d76f00459\"\n    },\n    \"returned\": [\n      {\n        \"objectId\": \"sha256-eb8d29a9a6d43bc0782c99ed77233ccb2fa4ae1877d6d73fe6f21da2ec6140cb\",\n        \"start\": 0,\n        \"end\": 365\n      },\n      {\n        \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n        \"start\": 0,\n        \"end\": 1341\n      }\n    ],\n    \"recordDigest\": \"sha256-cbca69e517ace129e6734905d1316ade212ef9de84b654ffa4b37c72b3d76f35\"\n  }\n}\n","cite":{"version":"knolo-verified-answer-v1","bundleSha256":"sha256-4e36924cb7330e4b686a8776bc736142cdc873683d4dadc450cb612ee306d86f","pack":{"byteSha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"}}},{"raw":"{\n  \"version\": \"knolo-receipt-bundle-v1\",\n  \"type\": \"openclaw-knolo-query-v1\",\n  \"pack\": {\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\"\n  },\n  \"principal\": \"box:reader\",\n  \"policy\": {\n    \"version\": 1,\n    \"default\": \"deny\",\n    \"rules\": [\n      {\n        \"effect\": \"allow\",\n        \"action\": \"query\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      },\n      {\n        \"effect\": \"allow\",\n        \"action\": \"read\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      }\n    ]\n  },\n  \"redacted\": null,\n  \"receipt\": {\n    \"version\": \"openclaw-knolo-query-v1\",\n    \"receiptId\": \"qr_579211b56f3346879edbee75\",\n    \"createdAt\": \"2026-12-28T00:04:40.527Z\",\n    \"imageId\": \"files\",\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n    \"caller\": {\n      \"agentId\": \"reader\",\n      \"sessionId\": \"last-take-review\"\n    },\n    \"query\": \"flint OR spliceprotocol\",\n    \"match\": \"any\",\n    \"hitCount\": 2,\n    \"durationMs\": 6,\n    \"queryResult\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"plan\": {\n        \"version\": 1,\n        \"source\": \"knowledge-image-v5\",\n        \"kind\": \"chunk\",\n        \"filters\": [],\n        \"search\": null,\n        \"limit\": 8,\n        \"textQuery\": {\n          \"mode\": \"any\",\n          \"terms\": [\n            {\n              \"text\": \"flint\",\n              \"phrase\": false\n            },\n            {\n              \"text\": \"spliceprotocol\",\n              \"phrase\": false\n            }\n          ],\n          \"rank\": \"relevance\"\n        }\n      },\n      \"planRoot\": \"sha256-ea5468f43b36a5f2a2c852d3317592b14568a66700af64bccce914221e580b7c\",\n      \"hits\": [\n        {\n          \"objectId\": \"sha256-b335fbbc6bbc69708a1bde70a01cc87c662c59fe2cda1d12edbefbd1da32a20b\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"resultRoot\": \"sha256-f9ab091c1b0791ab05e76a42b0c9b14c59ef1ebf36c9d83b2093372e24b6579e\"\n    },\n    \"authorization\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"policyRoot\": \"sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336\",\n      \"planRoot\": \"sha256-ea5468f43b36a5f2a2c852d3317592b14568a66700af64bccce914221e580b7c\",\n      \"principal\": \"box:reader\",\n      \"action\": \"query\",\n      \"decision\": \"allow\",\n      \"allowedHits\": [\n        {\n          \"objectId\": \"sha256-b335fbbc6bbc69708a1bde70a01cc87c662c59fe2cda1d12edbefbd1da32a20b\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"deniedHits\": [],\n      \"authorizationRoot\": \"sha256-4ab78568ffddadb1f2b34482f2be58f67e1511729d7ff3020742fb46848b6451\"\n    },\n    \"returned\": [\n      {\n        \"objectId\": \"sha256-b335fbbc6bbc69708a1bde70a01cc87c662c59fe2cda1d12edbefbd1da32a20b\",\n        \"start\": 0,\n        \"end\": 329\n      },\n      {\n        \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n        \"start\": 0,\n        \"end\": 1341\n      }\n    ],\n    \"recordDigest\": \"sha256-47c829cf48f9b4e7b0bebdabf18ac6cafd8ecda5c833aaa2726984fe8d56f049\"\n  }\n}\n","cite":{"version":"knolo-verified-answer-v1","bundleSha256":"sha256-624b62202498ab7bffe7c96190b5791aaeb102c61c817ac1435b33e3d3c6c7cb","pack":{"byteSha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"}}},{"raw":"{\n  \"version\": \"knolo-receipt-bundle-v1\",\n  \"type\": \"openclaw-knolo-query-v1\",\n  \"pack\": {\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\"\n  },\n  \"principal\": \"box:reader\",\n  \"policy\": {\n    \"version\": 1,\n    \"default\": \"deny\",\n    \"rules\": [\n      {\n        \"effect\": \"allow\",\n        \"action\": \"query\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      },\n      {\n        \"effect\": \"allow\",\n        \"action\": \"read\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      }\n    ]\n  },\n  \"redacted\": null,\n  \"receipt\": {\n    \"version\": \"openclaw-knolo-query-v1\",\n    \"receiptId\": \"qr_9419191a838544f792940b6e\",\n    \"createdAt\": \"2026-12-28T00:04:40.551Z\",\n    \"imageId\": \"files\",\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n    \"caller\": {\n      \"agentId\": \"reader\",\n      \"sessionId\": \"last-take-review\"\n    },\n    \"query\": \"copper OR spliceprotocol\",\n    \"match\": \"any\",\n    \"hitCount\": 2,\n    \"durationMs\": 5,\n    \"queryResult\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"plan\": {\n        \"version\": 1,\n        \"source\": \"knowledge-image-v5\",\n        \"kind\": \"chunk\",\n        \"filters\": [],\n        \"search\": null,\n        \"limit\": 8,\n        \"textQuery\": {\n          \"mode\": \"any\",\n          \"terms\": [\n            {\n              \"text\": \"copper\",\n              \"phrase\": false\n            },\n            {\n              \"text\": \"spliceprotocol\",\n              \"phrase\": false\n            }\n          ],\n          \"rank\": \"relevance\"\n        }\n      },\n      \"planRoot\": \"sha256-14c49e9dbd53e09ed289baa561ae8bfbec11e391f7b9be313eb5796d3ac78369\",\n      \"hits\": [\n        {\n          \"objectId\": \"sha256-eaf5fe3f4a909b7255bfc591ed08852a2a9ffcf57cfa6f167d0b3f31fe6e446f\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"resultRoot\": \"sha256-d8030cd211aefcce4f27cb0216954413e35376c26e8bdf9af8a97983ac2c5c10\"\n    },\n    \"authorization\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"policyRoot\": \"sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336\",\n      \"planRoot\": \"sha256-14c49e9dbd53e09ed289baa561ae8bfbec11e391f7b9be313eb5796d3ac78369\",\n      \"principal\": \"box:reader\",\n      \"action\": \"query\",\n      \"decision\": \"allow\",\n      \"allowedHits\": [\n        {\n          \"objectId\": \"sha256-eaf5fe3f4a909b7255bfc591ed08852a2a9ffcf57cfa6f167d0b3f31fe6e446f\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"deniedHits\": [],\n      \"authorizationRoot\": \"sha256-d751c737e510faf767a3ff93c9b57f556cd60b20e2381b938b0f21a12bab24df\"\n    },\n    \"returned\": [\n      {\n        \"objectId\": \"sha256-eaf5fe3f4a909b7255bfc591ed08852a2a9ffcf57cfa6f167d0b3f31fe6e446f\",\n        \"start\": 0,\n        \"end\": 340\n      },\n      {\n        \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n        \"start\": 0,\n        \"end\": 1341\n      }\n    ],\n    \"recordDigest\": \"sha256-f362bbcb22a0aa29fc88347d35702fff52f33b3253d2a7b4de85d7b72df57f1f\"\n  }\n}\n","cite":{"version":"knolo-verified-answer-v1","bundleSha256":"sha256-9952798836c5a6ead1dec034e73902c1c3059aa160d98337d6caab7d2ea74d31","pack":{"byteSha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"}}},{"raw":"{\n  \"version\": \"knolo-receipt-bundle-v1\",\n  \"type\": \"openclaw-knolo-query-v1\",\n  \"pack\": {\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\"\n  },\n  \"principal\": \"box:reader\",\n  \"policy\": {\n    \"version\": 1,\n    \"default\": \"deny\",\n    \"rules\": [\n      {\n        \"effect\": \"allow\",\n        \"action\": \"query\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      },\n      {\n        \"effect\": \"allow\",\n        \"action\": \"read\",\n        \"principal\": \"box:reader\",\n        \"kind\": \"chunk\"\n      }\n    ]\n  },\n  \"redacted\": null,\n  \"receipt\": {\n    \"version\": \"openclaw-knolo-query-v1\",\n    \"receiptId\": \"qr_81b5a661d1b34c12a0f37022\",\n    \"createdAt\": \"2026-12-28T00:04:40.577Z\",\n    \"imageId\": \"files\",\n    \"byteSha256\": \"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a\",\n    \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n    \"caller\": {\n      \"agentId\": \"reader\",\n      \"sessionId\": \"last-take-review\"\n    },\n    \"query\": \"violet OR spliceprotocol\",\n    \"match\": \"any\",\n    \"hitCount\": 2,\n    \"durationMs\": 6,\n    \"queryResult\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"plan\": {\n        \"version\": 1,\n        \"source\": \"knowledge-image-v5\",\n        \"kind\": \"chunk\",\n        \"filters\": [],\n        \"search\": null,\n        \"limit\": 8,\n        \"textQuery\": {\n          \"mode\": \"any\",\n          \"terms\": [\n            {\n              \"text\": \"violet\",\n              \"phrase\": false\n            },\n            {\n              \"text\": \"spliceprotocol\",\n              \"phrase\": false\n            }\n          ],\n          \"rank\": \"relevance\"\n        }\n      },\n      \"planRoot\": \"sha256-068b3c4017aaaa3e1bdfd9b81ac9dd158cc83e40eb6b795d1ae4c8ff96f5b318\",\n      \"hits\": [\n        {\n          \"objectId\": \"sha256-d192f8476aaa5d3ed876b2e1d233816094f5493aa1c7216e4b17e50bf3c79280\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"resultRoot\": \"sha256-e0671a7aa383f78b14776213657a5c4ff31f0e2ab3b2ec7631af5f32da0885d1\"\n    },\n    \"authorization\": {\n      \"version\": 1,\n      \"stateRoot\": \"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9\",\n      \"policyRoot\": \"sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336\",\n      \"planRoot\": \"sha256-068b3c4017aaaa3e1bdfd9b81ac9dd158cc83e40eb6b795d1ae4c8ff96f5b318\",\n      \"principal\": \"box:reader\",\n      \"action\": \"query\",\n      \"decision\": \"allow\",\n      \"allowedHits\": [\n        {\n          \"objectId\": \"sha256-d192f8476aaa5d3ed876b2e1d233816094f5493aa1c7216e4b17e50bf3c79280\",\n          \"kind\": \"chunk\"\n        },\n        {\n          \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n          \"kind\": \"chunk\"\n        }\n      ],\n      \"deniedHits\": [],\n      \"authorizationRoot\": \"sha256-7d3413877c8acefa691732edb1b165f4f51f1938c3c914f823766bdd83029676\"\n    },\n    \"returned\": [\n      {\n        \"objectId\": \"sha256-d192f8476aaa5d3ed876b2e1d233816094f5493aa1c7216e4b17e50bf3c79280\",\n        \"start\": 0,\n        \"end\": 343\n      },\n      {\n        \"objectId\": \"sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08\",\n        \"start\": 0,\n        \"end\": 1341\n      }\n    ],\n    \"recordDigest\": \"sha256-4866912aeed201b2a04923f3c37af758df360f179d4ef22b3bcc401ce98cb717\"\n  }\n}\n","cite":{"version":"knolo-verified-answer-v1","bundleSha256":"sha256-20ae368a67b732bd37218658b14a049a6d5ce2ba6adff71c6cd96fc3e446b433","pack":{"byteSha256":"58c60da85228b1c32173d7ce78dca1d7624340e0f3444bfff984729d2cae591a","stateRoot":"sha256-79153754105c52fa428fc7ef30eaf8e0e891887fa64d88d1d45d6cbf0c7d0ff9"}}}]}</script>
+<script>(()=>{var de=(e,t)=>()=>(e&&(t=e(e=0)),t);function T(){try{return new TextDecoder}catch{return{decode:e=>{let t="";for(let n=0;n<e.length;){let r=e[n++];if(r<128)t+=String.fromCharCode(r);else if((r&224)===192){let o=e[n++]&63,i=(r&31)<<6|o;t+=String.fromCharCode(i)}else if((r&240)===224){let o=e[n++]&63,i=e[n++]&63,s=(r&15)<<12|o<<6|i;t+=String.fromCharCode(s)}else{let o=e[n++]&63,i=e[n++]&63,s=e[n++]&63,c=(r&7)<<18|o<<12|i<<6|s;c-=65536,t+=String.fromCharCode(55296+(c>>10),56320+(c&1023))}}return t}}}}function L(){try{return new TextEncoder}catch{return{encode:e=>{let t=[];for(let n=0;n<e.length;n++){let r=e.charCodeAt(n);if(r>=55296&&r<=56319&&n+1<e.length){let o=e.charCodeAt(++n);r=65536+(r-55296<<10)+(o-56320)}r<128?t.push(r):r<2048?t.push(192|r>>6,128|r&63):r<65536?t.push(224|r>>12,128|r>>6&63,128|r&63):t.push(240|r>>18,128|r>>12&63,128|r>>6&63,128|r&63)}return new Uint8Array(t)}}}}var ge=de(()=>{});function te(e){let t=e.length*8,n=e.length+9+63>>6<<6,r=new Uint8Array(n);r.set(e),r[e.length]=128;let o=new DataView(r.buffer);o.setUint32(n-4,t>>>0,!1),o.setUint32(n-8,Math.floor(t/4294967296)>>>0,!1);let i=1779033703,s=3144134277,c=1013904242,a=2773480762,d=1359893119,l=2600822924,f=528734635,u=1541459225,y=new Uint32Array(64);for(let m=0;m<r.length;m+=64){for(let E=0;E<16;E++)y[E]=o.getUint32(m+E*4,!1);for(let E=16;E<64;E++){let W=J(y[E-15],7)^J(y[E-15],18)^y[E-15]>>>3,Z=J(y[E-2],17)^J(y[E-2],19)^y[E-2]>>>10;y[E]=y[E-16]+W+y[E-7]+Z>>>0}let p=i,h=s,V=c,g=a,w=d,k=l,I=f,O=u;for(let E=0;E<64;E++){let W=J(w,6)^J(w,11)^J(w,25),Z=w&k^~w&I,H=O+W+Z+ur[E]+y[E]>>>0,gt=J(p,2)^J(p,13)^J(p,22),ee=p&h^p&V^h&V,Ie=gt+ee>>>0;O=I,I=k,k=w,w=g+H>>>0,g=V,V=h,h=p,p=H+Ie>>>0}i=i+p>>>0,s=s+h>>>0,c=c+V>>>0,a=a+g>>>0,d=d+w>>>0,l=l+k>>>0,f=f+I>>>0,u=u+O>>>0}return[i,s,c,a,d,l,f,u].map(m=>m.toString(16).padStart(8,"0")).join("")}var ur,J,Re=de(()=>{ur=new Uint32Array([1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298]),J=(e,t)=>e>>>t|e<<32-t});function b(e){let t=[];return Ke(e,t),Uint8Array.from(t)}function x(e,t){return`${ke}${te(gr(L().encode(`knolo:${e}:v1\0`),t))}`}function me(e){if(!e.startsWith(ke)||e.length!==ke.length+64)throw new Error(`Invalid digest: ${e}`);let t=e.slice(ke.length),n=new Uint8Array(32);for(let r=0;r<n.length;r++){let o=Number.parseInt(t.slice(r*2,r*2+2),16);if(!Number.isInteger(o))throw new Error(`Invalid digest: ${e}`);n[r]=o}return n}function Ke(e,t){if(e===null){t.push(246);return}if(typeof e=="boolean"){t.push(e?245:244);return}if(typeof e=="string"){let r=L().encode(e);he(3,r.length,t),on(t,r);return}if(e instanceof Uint8Array){he(2,e.length,t),on(t,e);return}if(typeof e=="number"||typeof e=="bigint"){if(typeof e=="number"&&!Number.isSafeInteger(e))throw new Error("V5 CBOR numbers must be safe integers.");let r=typeof e=="number"?BigInt(e):e;r>=0n?he(0,r,t):he(1,-1n-r,t);return}if(Array.isArray(e)){he(4,e.length,t);for(let r of e)Ke(r,t);return}let n=Object.entries(e).sort(([r],[o])=>yt(r,o));he(5,n.length,t);for(let[r,o]of n)Ke(r,t),Ke(o,t)}function on(e,t){for(let n=0;n<t.length;n++)e.push(t[n])}function he(e,t,n){let r=BigInt(t);if(r<24n)n.push(e<<5|Number(r));else if(r<=0xffn)n.push(e<<5|24,Number(r));else if(r<=0xffffn)n.push(e<<5|25,Number(r>>8n),Number(r&0xffn));else if(r<=0xffffffffn)n.push(e<<5|26,Number(r>>24n&0xffn),Number(r>>16n&0xffn),Number(r>>8n&0xffn),Number(r&0xffn));else{n.push(e<<5|27);for(let o=56n;o>=0n;o-=8n)n.push(Number(r>>o&0xffn))}}function yt(e,t){let n=L().encode(e),r=L().encode(t);for(let o=0;o<Math.min(n.length,r.length);o++)if(n[o]!==r[o])return n[o]-r[o];return n.length-r.length}function A(e){let t=new mt(e),n=t.read();if(!t.done)throw new Error("Trailing bytes in V5 CBOR payload.");if(!hr(b(n),e))throw new Error("Non-canonical V5 CBOR payload.");return n}function Fe(e){return A(e)}function Se(e){return`${ke}${Array.from(e,t=>t.toString(16).padStart(2,"0")).join("")}`}function gr(e,t){let n=new Uint8Array(e.length+t.length);return n.set(e),n.set(t,e.length),n}function hr(e,t){return e.length===t.length&&e.every((n,r)=>n===t[r])}var ke,mt,ie=de(()=>{Re();ge();ke="sha256-";mt=class{constructor(t){this.bytes=t,this.offset=0}get done(){return this.offset===this.bytes.length}read(){let t=this.readByte(),n=t>>5,r=t&31;if(n===0)return this.readLength(r);if(n===1)return-1n-this.readLength(r);if(n===2)return this.readBytes(this.readLength(r));if(n===3)return T().decode(this.readBytes(this.readLength(r)));if(n===4){let o=this.readCollectionLength(r,1),i=[];for(let s=0;s<o;s++)i.push(this.read());return i}if(n===5){let o=this.readCollectionLength(r,2),i={};for(let s=0;s<o;s++){let c=this.read();if(typeof c!="string")throw new Error("V5 CBOR map key must be text.");if(Object.prototype.hasOwnProperty.call(i,c))throw new Error("Duplicate V5 CBOR map key.");Object.defineProperty(i,c,{value:this.read(),enumerable:!0,writable:!0,configurable:!0})}return i}if(n===7&&r===20)return!1;if(n===7&&r===21)return!0;if(n===7&&r===22)return null;throw new Error("Unsupported V5 CBOR value.")}readCollectionLength(t,n){let r=this.readLength(t);if(r>BigInt(Math.floor((this.bytes.length-this.offset)/n)))throw new Error("Truncated V5 CBOR collection.");return Number(r)}readByte(){if(this.offset>=this.bytes.length)throw new Error("Truncated V5 CBOR value.");return this.bytes[this.offset++]}readLength(t){if(t<24)return BigInt(t);if(t===24)return BigInt(this.readByte());if(t===25)return BigInt(this.readByte()*256+this.readByte());if(t===26)return BigInt(this.readByte()*16777216+this.readByte()*65536+this.readByte()*256+this.readByte());if(t===27){let n=0n;for(let r=0;r<8;r++)n=n<<8n|BigInt(this.readByte());return n}throw new Error("Indefinite-length V5 CBOR is not allowed.")}readBytes(t){if(t>BigInt(this.bytes.length-this.offset))throw new Error("Truncated V5 CBOR byte string.");let n=Number(t),r=this.bytes.slice(this.offset,this.offset+n);return this.offset+=n,r}}});function pt(e){if(typeof e=="number"){if(!Number.isSafeInteger(e)||e<0)throw new RangeError("VQF integer must be an unsigned safe integer.");e=BigInt(e)}if(typeof e!="bigint"||e<0n||e>mr)throw new RangeError("VQF integer exceeds the unsigned 64-bit range.");return e}function sn(e,t){let n=pt(e);do{let r=Number(n&0x7fn);n>>=7n,t.push(n===0n?r:r|128)}while(n!==0n)}function wt(e,t){if(!Number.isSafeInteger(t)||t<0||t>e.length)throw new RangeError("Invalid VQF varint offset.");let n=0n;for(let r=0;r<10;r++){if(t+r>=e.length)throw new Error("Truncated VQF varint.");let o=e[t+r];if(r===9&&o>1)throw new RangeError("VQF varint exceeds the unsigned 64-bit range.");if(n|=BigInt(o&127)<<BigInt(7*r),(o&128)===0){if(r>0&&o===0)throw new Error("Non-canonical VQF varint.");return{value:n,nextOffset:t+r+1}}}throw new RangeError("VQF varint exceeds the unsigned 64-bit range.")}function cn(e,t=Number.MAX_SAFE_INTEGER){if(!Number.isSafeInteger(t)||t<0)throw new RangeError("Invalid VQF numeric bound.");if(e<0n||e>BigInt(t))throw new RangeError("VQF integer exceeds the numeric bound.");return Number(e)}var mr,bt=de(()=>{mr=(1n<<64n)-1n});function Q(e){if(!Number.isSafeInteger(e)||e<0||e>_e)throw new RangeError("Invalid VQF byte buffer limit.")}var _e,C,ne=de(()=>{bt();_e=512*1024*1024;C=class{constructor(t,n=_e){if(this.bytes=t,this.cursor=0,Q(n),t.length>n)throw new RangeError("VQF input exceeds the byte buffer limit.");this.view=new DataView(t.buffer,t.byteOffset,t.byteLength)}get offset(){return this.cursor}get remaining(){return this.bytes.length-this.cursor}require(t){if(!Number.isSafeInteger(t)||t<0||t>this.remaining)throw new RangeError("Invalid or truncated VQF byte range.")}readByte(){return this.require(1),this.bytes[this.cursor++]}readBytes(t){this.require(t);let n=Uint8Array.from(this.bytes.subarray(this.cursor,this.cursor+t));return this.cursor+=t,n}readUint16LE(){this.require(2);let t=this.view.getUint16(this.cursor,!0);return this.cursor+=2,t}readUint32LE(){this.require(4);let t=this.view.getUint32(this.cursor,!0);return this.cursor+=4,t}readUint64LE(){this.require(8);let t=this.view.getBigUint64(this.cursor,!0);return this.cursor+=8,t}readUVarint(){let t=wt(this.bytes,this.cursor);return this.cursor=t.nextOffset,t.value}readUVarintNumber(t=Number.MAX_SAFE_INTEGER){let n=wt(this.bytes,this.cursor),r=cn(n.value,t);return this.cursor=n.nextOffset,r}assertFinished(){if(this.remaining!==0)throw new Error("Trailing VQF bytes.")}}});var q,ye=de(()=>{bt();ne();q=class{constructor(t=_e){this.maxBytes=t,this.cursor=0,Q(t),this.bytes=new Uint8Array(Math.min(64,t))}get length(){return this.cursor}reserve(t){if(t>this.maxBytes-this.cursor)throw new RangeError("VQF output exceeds the byte buffer limit.");let n=this.cursor+t;if(n<=this.bytes.length)return;let r=new Uint8Array(Math.min(this.maxBytes,Math.max(n,this.bytes.length*2)));r.set(this.bytes),this.bytes=r}checkInteger(t,n){if(!Number.isSafeInteger(t)||t<0||t>n)throw new RangeError("Invalid VQF fixed-width unsigned integer.")}writeByte(t){this.checkInteger(t,255),this.reserve(1),this.bytes[this.cursor++]=t}writeBytes(t){this.reserve(t.length),this.bytes.set(t,this.cursor),this.cursor+=t.length}writeUint16LE(t){this.checkInteger(t,65535),this.reserve(2),new DataView(this.bytes.buffer).setUint16(this.cursor,t,!0),this.cursor+=2}writeUint32LE(t){this.checkInteger(t,4294967295),this.reserve(4),new DataView(this.bytes.buffer).setUint32(this.cursor,t,!0),this.cursor+=4}writeUint64LE(t){let n=pt(t);this.reserve(8),new DataView(this.bytes.buffer).setBigUint64(this.cursor,n,!0),this.cursor+=8}writeUVarint(t){let n=[];sn(t,n),this.reserve(n.length),this.bytes.set(n,this.cursor),this.cursor+=n.length}finish(){return this.bytes.slice(0,this.cursor)}}});function j(e={}){let t=e.maxEntries??1e6,n=e.maxBytes??64*1024*1024;if(Q(n),!Number.isSafeInteger(t)||t<0||t>1e6)throw new RangeError("Invalid VQF table entry limit.");return{maxEntries:t,maxBytes:n}}function S(e,t){for(let n=0;n<Math.min(e.length,t.length);n++)if(e[n]!==t[n])return e[n]-t[n];return e.length-t.length}function D(e){let t=1;for(;e>=128;)e=Math.floor(e/128),t++;return t}function pe(e,t){if(!Number.isSafeInteger(e)||e<0||e>=t)throw new RangeError("Invalid VQF table ordinal.")}function U(e,t){if(typeof e!="string")throw new Error("Expected VQF string.");let n=0;for(let r=0;r<e.length;r++){let o=e.charCodeAt(r);if(o>=55296&&o<=56319){let i=e.charCodeAt(++r);if(!(i>=56320&&i<=57343))throw new Error("Invalid VQF Unicode scalar.");n+=4}else{if(o>=56320&&o<=57343)throw new Error("Invalid VQF Unicode scalar.");n+=o<128?1:o<2048?2:3}if(n>t)throw new RangeError("VQF strings exceed the byte limit.")}return L().encode(e)}function xt(e){let t=new Uint8Array(e.length+1);t[0]=97,t.set(e,1);let n=T().decode(t).slice(1);if(S(U(n,e.length),e)!==0)throw new Error("Invalid VQF UTF-8 encoding.");return n}var le=de(()=>{ne();ge()});ie();ge();ie();ne();ie();ne();ye();ne();ye();le();function an(e){if(typeof e!="string"||e.length!==71||!/^sha256-[0-9a-f]{64}$/.test(e))throw new Error("Invalid canonical VQF SHA-256 digest.");return Uint8Array.from({length:32},(t,n)=>Number.parseInt(e.slice(7+n*2,9+n*2),16))}var K=class e{constructor(t){this.raw=t}get count(){return this.raw.length/32}get digests(){return this.raw.slice()}static build(t,n={}){let r=j(n),o=new Map,i=0;for(let a of t){if(++i>r.maxEntries)throw new RangeError("VQF digest input exceeds the entry limit.");let d=an(a);if(!o.has(a)){let l=o.size+1;if(D(l)+l*32>r.maxBytes)throw new RangeError("VQF digest table exceeds the byte limit.");o.set(a,d)}}let s=[...o.values()].sort(S);if(D(s.length)+s.length*32>r.maxBytes)throw new RangeError("VQF digest table exceeds the byte limit.");let c=new Uint8Array(s.length*32);return s.forEach((a,d)=>c.set(a,d*32)),new e(c)}static decode(t,n={}){let r=j(n),o=new C(t,r.maxBytes),i=o.readUVarintNumber(r.maxEntries);if(i*32!==o.remaining)throw new Error("Invalid VQF digest table length.");let s=o.readBytes(i*32);for(let c=1;c<i;c++)if(S(s.subarray((c-1)*32,c*32),s.subarray(c*32,(c+1)*32))>=0)throw new Error("VQF digest table is not strictly sorted.");return o.assertFinished(),new e(s)}encode(){let t=new q(D(this.count)+this.raw.length);return t.writeUVarint(this.count),t.writeBytes(this.raw),t.finish()}digestAt(t){return pe(t,this.count),`sha256-${Array.from(this.raw.subarray(t*32,(t+1)*32),n=>n.toString(16).padStart(2,"0")).join("")}`}ordinalOf(t){let n=an(t),r=0,o=this.count;for(;r<o;){let i=Math.floor((r+o)/2),s=S(this.raw.subarray(i*32,(i+1)*32),n);if(s===0)return i;s<0?r=i+1:o=i}throw new Error("Digest is absent from VQF table.")}};ne();ye();le();var M=class e{constructor(t,n,r){this.values=t,this.encoded=n,this.maxBytes=r,this.ordinals=new Map(t.map((o,i)=>[o,i]))}get count(){return this.values.length}get strings(){return[...this.values]}static build(t,n={}){let r=j(n),o=new Map,i=0,s=0;for(let l of t){if(++i>r.maxEntries)throw new RangeError("VQF string input exceeds the entry limit.");let f=U(l,r.maxBytes-s);s+=f.length;let u=o.get(l);u?u.count++:o.set(l,{value:l,bytes:f,count:1})}let c=[],a=[],d=1;for(let l of[...o.values()].sort((f,u)=>S(f.bytes,u.bytes))){let f=D(l.bytes.length)+l.bytes.length,u=D(c.length+1)-D(c.length);if(!(l.count*(1+f-(1+D(c.length)))-f-u<=0)){if(d+=f+u,d>r.maxBytes)throw new RangeError("VQF string table exceeds the byte limit.");c.push(l.value),a.push(l.bytes)}}if(d>r.maxBytes)throw new RangeError("VQF string table exceeds the byte limit.");return new e(c,a,r.maxBytes)}static decode(t,n={}){let r=j(n),o=new C(t,r.maxBytes),i=o.readUVarintNumber(r.maxEntries);if(i>o.remaining)throw new Error("Truncated VQF string table.");let s=[],c=[];for(let a=0;a<i;a++){let d=o.readUVarintNumber(o.remaining),l=o.readBytes(d);if(a>0&&S(c[a-1],l)>=0)throw new Error("VQF string table is not strictly sorted.");s.push(xt(l)),c.push(l)}return o.assertFinished(),new e(s,c,r.maxBytes)}encode(){let t=new q(this.maxBytes);t.writeUVarint(this.count);for(let n of this.encoded)t.writeUVarint(n.length),t.writeBytes(n);return t.finish()}stringAt(t){return pe(t,this.count),this.values[t]}ordinalOf(t){return this.ordinals.get(t)}encodeValue(t){let n=new q(this.maxBytes);return this.writeValue(t,n),n.finish()}writeValue(t,n){let r=this.ordinalOf(t),o=U(t,this.maxBytes);r!==void 0&&1+D(r)<1+D(o.length)+o.length?(n.writeByte(1),n.writeUVarint(r)):(n.writeByte(0),n.writeUVarint(o.length),n.writeBytes(o))}decodeValue(t){let n=new C(t,this.maxBytes),r=this.readValue(n);return n.assertFinished(),r}readValue(t){let n=t.readByte(),r;if(n===0)r=xt(t.readBytes(t.readUVarintNumber(t.remaining)));else if(n===1)r=this.stringAt(t.readUVarintNumber());else throw new Error("Unknown VQF string tag.");let o=this.ordinalOf(r),i=U(r,this.maxBytes),s=o!==void 0&&1+D(o)<1+D(i.length)+i.length;if(n===1!==s)throw new Error("Non-canonical VQF string reference.");return r}};le();var ln=1,fn=new Set(["version","id","transactionId","parents","actor","actorCounter","kind","target","payload","provenance"]);function yr(e={}){let t=j(e),n=e.maxLogicalBytes??512*1024*1024,r=e.maxPhysicalBytes??512*1024*1024,o=e.maxEvents??t.maxEntries,i=e.maxParents??t.maxEntries,s=e.maxDigests??t.maxEntries,c=e.maxStrings??t.maxEntries;Q(n),Q(r);for(let[a,d]of Object.entries({maxEvents:o,maxParents:i,maxDigests:s,maxStrings:c}))if(!Number.isSafeInteger(d)||d<0||d>1e6)throw new RangeError(`Invalid VQF event codec ${a} limit.`);return{maxLogicalBytes:n,maxPhysicalBytes:r,maxEvents:o,maxParents:i,maxDigests:s,maxStrings:c,maxTableBytes:t.maxBytes}}function Pe(e,t){if(!e||typeof e!="object"||Array.isArray(e)||e instanceof Uint8Array)throw new Error(`Invalid VQF ${t}.`);return e}function Be(e,t){if(typeof e!="string")throw new Error(`Invalid VQF event ${t}.`);return K.build([e],{maxEntries:1,maxBytes:33}),e}function dn(e,t){if(typeof e!="number"&&typeof e!="bigint")throw new Error(`Invalid VQF event ${t}.`);let n=Number(e);if(!Number.isSafeInteger(n)||n<0)throw new Error(`Invalid VQF event ${t}.`);return n}function pr(e,t){if(e.length>t.maxLogicalBytes)throw new RangeError("VQF logical event payload exceeds its limit.");let n=A(e);if(!Array.isArray(n))throw new Error("Invalid VQF event payload.");if(n.length>t.maxEvents)throw new RangeError("VQF event count exceeds its limit.");let r=0;return n.map(o=>{let i=Pe(o,"event record"),s=dn(i.version,"version"),c=Be(i.id,"id"),a=Be(i.transactionId,"transaction ID");if(!Array.isArray(i.parents))throw new Error("Invalid VQF event parents.");let d=i.parents.map(g=>Be(g,"parent digest"));if(r+=d.length,r>t.maxParents)throw new RangeError("VQF event parent count exceeds its limit.");let l=i.actor,f=dn(i.actorCounter,"actor counter"),u=i.kind,y=Be(i.target,"target"),m=Be(i.payload,"payload"),p=Pe(i.provenance,"event provenance");if(s!==1||typeof l!="string"||l.length===0||f<1||typeof u!="string")throw new Error("Invalid VQF event identity fields.");if(x("event",b({version:s,transactionId:a,parents:d,actor:l,actorCounter:f,kind:u,target:y,payload:m,provenance:p}))!==c)throw new Error("VQF event identity mismatch.");let V=Object.fromEntries(Object.entries(i).filter(([g])=>!fn.has(g)));return{version:s,id:c,transactionId:a,parents:d,actor:l,actorCounter:f,kind:u,target:y,payload:m,provenance:p,extra:V}})}function Le(e,t){e.writeUVarint(t.length),e.writeBytes(t)}function qe(e,t){let n=e.readUVarintNumber(Math.min(t,e.remaining));return e.readBytes(n)}function wr(e){return e.flatMap(t=>[t.id,t.transactionId,...t.parents,t.target,t.payload])}function br(e,t){let n=pr(e,t),r=K.build(wr(n),{maxEntries:t.maxDigests,maxBytes:t.maxTableBytes}),o=M.build(n.flatMap(a=>[a.actor,a.kind]),{maxEntries:t.maxStrings,maxBytes:t.maxTableBytes}),i=new q(t.maxPhysicalBytes);i.writeByte(ln),i.writeByte(0),Le(i,r.encode()),Le(i,o.encode()),i.writeUVarint(n.length);let s=0;for(let a of n){i.writeUVarint(a.version),i.writeUVarint(r.ordinalOf(a.id)),i.writeUVarint(r.ordinalOf(a.transactionId)),i.writeUVarint(a.parents.length);for(let d of a.parents)i.writeUVarint(r.ordinalOf(d));s+=a.parents.length,o.writeValue(a.actor,i),i.writeUVarint(a.actorCounter),o.writeValue(a.kind,i),i.writeUVarint(r.ordinalOf(a.target)),i.writeUVarint(r.ordinalOf(a.payload)),Le(i,b(a.provenance)),Le(i,b(a.extra))}let c=i.finish();return{bytes:c,statistics:{logicalBytes:e.length,physicalBytes:c.length,eventCount:n.length,parentReferenceCount:s,digestCount:r.count,stringCount:o.count}}}function De(e){let t=BigInt(e);return t<24n?1:t<=0xffn?2:t<=0xffffn?3:t<=0xffffffffn?5:9}function un(e,t){if(e===null||typeof e=="boolean")return 1;if(typeof e=="number"||typeof e=="bigint"){let o=typeof e=="number"?BigInt(e):e;return De(o>=0n?o:-1n-o)}if(typeof e=="string"){let o=U(e,t).length;return De(o)+o}if(e instanceof Uint8Array)return De(e.length)+e.length;let n=De(Array.isArray(e)?e.length:Object.keys(e).length),r=Array.isArray(e)?e:Object.entries(e).flatMap(([o,i])=>[o,i]);for(let o of r)if(n+=un(o,t),n>t)throw new RangeError("VQF reconstructed event payload exceeds its limit.");return n}function gn(e,t={}){if(!(e instanceof Uint8Array))throw new Error("Expected VQF event body bytes.");let n=yr(t.limits),r=new C(e,n.maxPhysicalBytes);if(r.readByte()!==ln)throw new Error("Unsupported VQF event codec version.");if(r.readByte()!==0)throw new Error("Unsupported VQF event codec flags.");let o=K.decode(qe(r,n.maxTableBytes),{maxEntries:n.maxDigests,maxBytes:n.maxTableBytes}),i=M.decode(qe(r,n.maxTableBytes),{maxEntries:n.maxStrings,maxBytes:n.maxTableBytes}),s=r.readUVarintNumber(n.maxEvents);if(s>r.remaining)throw new Error("Truncated VQF event records.");let c=[],a=0;for(let u=0;u<s;u++){let y=r.readUVarintNumber(),m=o.digestAt(r.readUVarintNumber()),p=o.digestAt(r.readUVarintNumber()),h=r.readUVarintNumber(n.maxParents-a);if(h>r.remaining)throw new Error("Truncated VQF event parents.");let V=[];for(let H=0;H<h;H++)V.push(o.digestAt(r.readUVarintNumber()));a+=h;let g=i.readValue(r),w=r.readUVarintNumber(),k=i.readValue(r),I=o.digestAt(r.readUVarintNumber()),O=o.digestAt(r.readUVarintNumber()),E=Pe(A(qe(r,n.maxLogicalBytes)),"event provenance"),W=Pe(A(qe(r,n.maxLogicalBytes)),"event extensions");if(Object.keys(W).some(H=>fn.has(H)))throw new Error("VQF event extensions contain a reserved key.");if(y!==1||g.length===0||w<1)throw new Error("Invalid VQF event identity fields.");let Z={version:y,transactionId:p,parents:V,actor:g,actorCounter:w,kind:k,target:I,payload:O,provenance:E};if(x("event",b(Z))!==m)throw new Error("VQF event identity mismatch.");c.push({...W,id:m,...Z})}r.assertFinished();let d=un(c,n.maxLogicalBytes);if(d>n.maxLogicalBytes)throw new RangeError("VQF logical event payload exceeds its limit.");let l=b(c);if(l.length!==d)throw new Error("VQF event payload length accounting mismatch.");let f=br(l,n);if(f.bytes.length!==e.length||f.bytes.some((u,y)=>u!==e[y]))throw new Error("Non-canonical VQF event body.");return{logicalPayload:l,statistics:f.statistics}}ie();ne();ye();Re();le();function hn(e,t){if(!(t.length>e.length))e:for(let n=0;n<=e.length-t.length;n++){for(let r=0;r<t.length;r++)if(e[n+r]!==t[r])continue e;return n}}var Te=class e{constructor(t,n,r){this.blobs=t,this.references=n,this.logicalBytes=r}get count(){return this.blobs.length}get ordinals(){return[...this.references]}get physicalBlobBytes(){return this.blobs.reduce((t,n)=>t+n.length,0)}get duplicateBlobBytesSaved(){return this.logicalBytes-this.physicalBlobBytes}static build(t,n={}){let r=j(n),o=n.candidateHash??te,i=new Map,s=[],c=[],a=0;for(let l of t){if(s.length>=r.maxEntries)throw new RangeError("VQF blobs exceed the entry limit.");if(!(l instanceof Uint8Array)||l.length>r.maxBytes-a)throw new RangeError("VQF blobs exceed the byte limit.");a+=l.length;let f=Uint8Array.from(l),u=o(n.candidateHash?f.slice():f),y=i.get(u)??[],m=y.find(p=>S(p,f)===0);m||(m=f,y.push(m),i.set(u,y),c.push(m)),s.push(m)}c.sort(S);let d=new Map(c.map((l,f)=>[l,f]));return new e(c,s.map(l=>d.get(l)),a)}blobAt(t){return pe(t,this.count),this.blobs[t].slice()}};le();var mn=1,Et=1,yn=new Set(["id","kind","bytes","meta"]);function xr(e={}){let t=j(e),n=e.maxLogicalBytes??512*1024*1024,r=e.maxPhysicalBytes??512*1024*1024,o=e.maxObjects??t.maxEntries,i=e.maxDigests??t.maxEntries,s=e.maxStrings??t.maxEntries,c=e.maxBlobs??t.maxEntries;Q(n),Q(r);for(let[a,d]of Object.entries({maxObjects:o,maxDigests:i,maxStrings:s,maxBlobs:c}))if(!Number.isSafeInteger(d)||d<0||d>1e6)throw new RangeError(`Invalid VQF object codec ${a} limit.`);return{maxLogicalBytes:n,maxPhysicalBytes:r,maxObjects:o,maxDigests:i,maxStrings:s,maxBlobs:c,maxTableBytes:t.maxBytes}}function $e(e,t){if(!e||typeof e!="object"||Array.isArray(e)||e instanceof Uint8Array)throw new Error(`Invalid VQF ${t}.`);return e}function Er(e,t){if(e.length>t.maxLogicalBytes)throw new RangeError("VQF logical object payload exceeds its limit.");let n=A(e);if(!Array.isArray(n))throw new Error("Invalid VQF object payload.");if(n.length>t.maxObjects)throw new RangeError("VQF object count exceeds its limit.");return n.map(r=>{let o=$e(r,"object record"),i=o.id,s=o.kind,c=o.bytes,a=$e(o.meta,"object metadata");if(typeof i!="string"||typeof s!="string")throw new Error("Invalid VQF object identity fields.");if(!(c instanceof Uint8Array))throw new Error("Invalid VQF object bytes.");if(K.build([i],{maxEntries:1,maxBytes:t.maxTableBytes}),x("object",b({kind:s,bytes:c,meta:a}))!==i)throw new Error("VQF object identity mismatch.");let d=Object.fromEntries(Object.entries(o).filter(([l])=>!yn.has(l)));return{id:i,kind:s,bytes:c,meta:a,extra:d}})}function Vr(e){let t=new Map;for(let n of e){if(n.kind!=="source")continue;let r=t.get(n.id);r===void 0?t.set(n.id,n.bytes):(r===null||S(r,n.bytes)!==0)&&t.set(n.id,null)}return new Map([...t].filter(n=>n[1]!==null))}function vr(e,t){let n=Vr(e);return e.map(r=>{if(!t||r.kind!=="chunk")return;let o=r.meta.sourceObject;if(typeof o!="string")return;let i=n.get(o);if(!i)return;let s=hn(i,r.bytes);return s===void 0?void 0:{sourceId:o,offset:s,length:r.bytes.length}})}function Oe(e,t){e.writeUVarint(t.length),e.writeBytes(t)}function Qe(e,t){let n=e.readUVarintNumber(Math.min(t,e.remaining));return e.readBytes(n)}function Vt(e,t,n,r){let o=Er(e,n),i=vr(o,t);if(t&&r===void 0){let g=o.map(()=>!1),w=Vt(e,!0,n,g),k=[];for(let I=0;I<o.length;I++){if(!i[I])continue;let O=k.find(E=>S(o[E[0]].bytes,o[I].bytes)===0);O?O.push(I):k.push([I])}for(let I of k){let O=[...g];for(let W of I)O[W]=!0;let E=Vt(e,!0,n,O);E.bytes.length<w.bytes.length&&(g=O,w=E)}return w}let s=i.map((g,w)=>r?.[w]?g:void 0),c=[],a=new Map;for(let g=0;g<o.length;g++)s[g]||(a.set(g,c.length),c.push(g));let d=Te.build(c.map(g=>o[g].bytes),{maxEntries:n.maxBlobs,maxBytes:n.maxLogicalBytes}),l=d.ordinals,f=new Map;for(let g=0;g<o.length;g++){if(o[g].kind!=="source")continue;let w=a.get(g);if(w===void 0)throw new Error("VQF source blob is missing.");let k=l[w],I=f.get(o[g].id);I===void 0?f.set(o[g].id,k):I!==k&&f.delete(o[g].id)}let u=K.build(o.map(g=>g.id),{maxEntries:n.maxDigests,maxBytes:n.maxTableBytes}),y=M.build(o.map(g=>g.kind),{maxEntries:n.maxStrings,maxBytes:n.maxTableBytes}),m=new q(n.maxPhysicalBytes);m.writeByte(mn),m.writeByte(t?Et:0),Oe(m,u.encode()),Oe(m,y.encode()),m.writeUVarint(d.count);for(let g=0;g<d.count;g++)Oe(m,d.blobAt(g));m.writeUVarint(o.length);let p=0,h=0;for(let g=0;g<o.length;g++){let w=o[g];m.writeUVarint(u.ordinalOf(w.id)),y.writeValue(w.kind,m);let k=s[g];if(k){let I=f.get(k.sourceId);if(I===void 0)throw new Error("VQF source span has no unambiguous source blob.");m.writeByte(1),m.writeUVarint(I),m.writeUVarint(k.offset),m.writeUVarint(k.length),p+=k.length,h++}else m.writeByte(0),m.writeUVarint(l[a.get(g)]);Oe(m,b(w.meta)),Oe(m,b(w.extra))}let V=m.finish();return{bytes:V,statistics:{logicalBytes:e.length,physicalBytes:V.length,objectCount:o.length,digestCount:u.count,stringCount:y.count,blobCount:d.count,duplicateBlobBytesSaved:d.duplicateBlobBytesSaved,sourceSpanBytesSaved:p,sourceSpanCount:h}}}function Me(e){let t=BigInt(e);return t<24n?1:t<=0xffn?2:t<=0xffffn?3:t<=0xffffffffn?5:9}function pn(e,t){if(e===null||typeof e=="boolean")return 1;if(typeof e=="number"||typeof e=="bigint"){let o=typeof e=="number"?BigInt(e):e;return Me(o>=0n?o:-1n-o)}if(typeof e=="string"){let o=U(e,t).length;return Me(o)+o}if(e instanceof Uint8Array)return Me(e.length)+e.length;let n=Me(Array.isArray(e)?e.length:Object.keys(e).length),r=Array.isArray(e)?e:Object.entries(e).flatMap(([o,i])=>[o,i]);for(let o of r)if(n+=pn(o,t),n>t)throw new RangeError("VQF reconstructed object payload exceeds its limit.");return n}function wn(e,t={}){if(!(e instanceof Uint8Array))throw new Error("Expected VQF object body bytes.");let n=xr(t.limits),r=new C(e,n.maxPhysicalBytes);if(r.readByte()!==mn)throw new Error("Unsupported VQF object codec version.");let o=r.readByte();if((o&~Et)!==0)throw new Error("Unsupported VQF object codec flags.");let i=(o&Et)!==0,s=K.decode(Qe(r,n.maxTableBytes),{maxEntries:n.maxDigests,maxBytes:n.maxTableBytes}),c=M.decode(Qe(r,n.maxTableBytes),{maxEntries:n.maxStrings,maxBytes:n.maxTableBytes}),a=r.readUVarintNumber(n.maxBlobs);if(a>r.remaining)throw new Error("Truncated VQF object blob table.");let d=[],l=0;for(let g=0;g<a;g++){let w=Qe(r,n.maxLogicalBytes-l);if(l+=w.length,g>0&&S(d[g-1],w)>=0)throw new Error("VQF object blobs are not strictly sorted.");d.push(w)}let f=r.readUVarintNumber(n.maxObjects);if(f>r.remaining)throw new Error("Truncated VQF object records.");let u=[],y=0,m=0;for(let g=0;g<f;g++){let w=s.digestAt(r.readUVarintNumber()),k=c.readValue(r),I=r.readByte(),O;if(I===0){let ee=r.readUVarintNumber();if(ee>=d.length)throw new RangeError("Invalid VQF object blob ordinal.");O=d[ee]}else if(I===1&&i){let ee=r.readUVarintNumber();if(ee>=d.length)throw new RangeError("Invalid VQF source blob ordinal.");let Ie=d[ee],ht=r.readUVarintNumber(Ie.length),rn=r.readUVarintNumber(Ie.length-ht);O=Ie.slice(ht,ht+rn),y+=rn,m++}else throw new Error("Invalid VQF object byte mode.");let E=Qe(r,n.maxLogicalBytes),W=Qe(r,n.maxLogicalBytes),Z=$e(A(E),"object metadata"),H=$e(A(W),"object extensions");if(Object.keys(H).some(ee=>yn.has(ee)))throw new Error("VQF object extensions contain a reserved key.");let gt={...H,id:w,kind:k,bytes:O,meta:Z};if(x("object",b({kind:k,bytes:O,meta:Z}))!==w)throw new Error("VQF object identity mismatch.");u.push(gt)}r.assertFinished();let p=pn(u,n.maxLogicalBytes);if(p>n.maxLogicalBytes)throw new RangeError("VQF reconstructed object payload exceeds its limit.");let h=b(u);if(h.length!==p)throw new Error("VQF object payload length calculation mismatch.");let V=Vt(h,i,n);if(S(V.bytes,e)!==0)throw new Error("Non-canonical VQF object encoding.");return{logicalPayload:h,statistics:{...V.statistics,sourceSpanBytesSaved:y,sourceSpanCount:m}}}ie();ne();ye();function bn(e,t){if(!Array.isArray(e))throw new Error("Expected VQF integer list.");t.writeUVarint(e.length);let n=-1;for(let r=0;r<e.length;r++){let o=e[r];if(!Number.isSafeInteger(o)||o<0)throw new RangeError("Invalid VQF integer list value.");if(r===0){if(o===Number.MAX_SAFE_INTEGER)throw new RangeError("VQF integer list first value overflows.");t.writeUVarint(o+1)}else{if(o<=n)throw new Error("VQF integer list is not strictly increasing.");t.writeUVarint(o-n)}n=o}}function xn(e,t){let n=t.maxCount,r=t.maxValue;if(!Number.isSafeInteger(n)||n<0)throw new RangeError("Invalid VQF integer list count limit.");if(!Number.isSafeInteger(r)||r<0)throw new RangeError("Invalid VQF integer list value limit.");let o=e.readUVarintNumber(n);if(o>e.remaining)throw new Error("Truncated VQF integer list.");let i=[],s=-1;for(let c=0;c<o;c++){let a=e.readUVarintNumber();if(a<1)throw new Error("Invalid VQF integer list delta.");let d;if(c===0)d=a-1;else{if(s>Number.MAX_SAFE_INTEGER-a)throw new RangeError("VQF integer list value overflows.");d=s+a}if(d>r)throw new RangeError("VQF integer list value exceeds its limit.");i.push(d),s=d}return i}le();var kn=1;function Ir(e={}){let t=j(e),n=e.maxLogicalBytes??512*1024*1024,r=e.maxPhysicalBytes??512*1024*1024,o=e.maxObjects??t.maxEntries,i=e.maxPostings??t.maxEntries,s=e.maxKeys??t.maxEntries,c=e.maxDigests??t.maxEntries,a=e.maxStrings??t.maxEntries;Q(n),Q(r);for(let[d,l]of Object.entries({maxObjects:o,maxPostings:i,maxKeys:s,maxDigests:c,maxStrings:a}))if(!Number.isSafeInteger(l)||l<0||l>1e6)throw new RangeError(`Invalid VQF query-index codec ${d} limit.`);return{maxLogicalBytes:n,maxPhysicalBytes:r,maxObjects:o,maxPostings:i,maxKeys:s,maxDigests:c,maxStrings:a,maxTableBytes:t.maxBytes}}function Sn(e,t){if(!e||typeof e!="object"||Array.isArray(e)||e instanceof Uint8Array)throw new Error(`Invalid VQF ${t}.`);return e}function vt(e,t){if(typeof e!="string")throw new Error(`Invalid VQF query-index ${t}.`);return K.build([e],{maxEntries:1,maxBytes:33}),e}function Ae(e,t){return S(U(e,Number.MAX_SAFE_INTEGER),U(t,Number.MAX_SAFE_INTEGER))}function Bn(e,t,n,r){if(!Array.isArray(e))throw new Error(`Invalid VQF ${n}.`);if(e.length>r)throw new RangeError(`VQF ${n} exceed their limit.`);let o=e.map(i=>vt(i,n));for(let i=0;i<o.length;i++){if(i>0&&Ae(o[i-1],o[i])>=0)throw new Error(`VQF ${n} are not strictly sorted.`);if(t&&!t.has(o[i]))throw new Error(`VQF ${n} reference unknown objects.`)}return o}function En(e,t,n,r,o){let i=Sn(e,n),s=Object.keys(i).sort(Ae);if(s.length>r.maxKeys)throw new RangeError(`VQF ${n} exceed their key limit.`);let c={};for(let a of s){U(a,r.maxLogicalBytes);let d=Bn(i[a],t,`${n} postings`,r.maxPostings-o.value);if(o.value+=d.length,o.value>r.maxPostings)throw new RangeError("VQF query-index postings exceed their limit.");c[a]=d}return c}function Rr(e,t){if(e.length>t.maxLogicalBytes)throw new RangeError("VQF logical query-index payload exceeds its limit.");let n=Sn(A(e),"query-index payload"),r=n.version;if(r!==1&&r!==1n)throw new Error("Unsupported VQF query-index version.");let o=vt(n.stateRoot,"state root"),i=Bn(n.objectIds,void 0,"query-index object IDs",t.maxObjects),s=new Set(i),c={value:0},a=En(n.kindPostings,s,"kind postings",t,c),d=En(n.fieldPostings,s,"field postings",t,c),l=vt(n.indexRoot,"index root");if(x("query-index",b({fieldPostings:d,kindPostings:a,objectIds:i,stateRoot:o,version:1}))!==l)throw new Error("VQF query-index root mismatch.");return{version:1,stateRoot:o,objectIds:i,kindPostings:a,fieldPostings:d,indexRoot:l}}function Vn(e,t){e.writeUVarint(t.length),e.writeBytes(t)}function vn(e,t){let n=e.readUVarintNumber(Math.min(t,e.remaining));return e.readBytes(n)}function kr(e){return[...Object.keys(e.kindPostings),...Object.keys(e.fieldPostings)]}function In(e,t,n,r,o){let i=Object.keys(t).sort(Ae);e.writeUVarint(i.length);let s=0;for(let c of i){r.writeValue(c,e);let a=t[c].map(d=>{let l=n.get(d);if(l===void 0)throw new Error("VQF query-index posting references an unknown object.");return l});if(s+=a.length,s>o)throw new RangeError("VQF query-index postings exceed their limit.");bn(a,e)}return s}function Rn(e,t,n,r,o){let i=e.readUVarintNumber(r.maxKeys),s={},c;for(let a=0;a<i;a++){let d=n.readValue(e);if(c!==void 0&&Ae(c,d)>=0)throw new Error("VQF query-index posting keys are not strictly sorted.");let l=r.maxPostings-o.value,f=t.length===0?0:Math.min(l,t.length),u=xn(e,{maxCount:f,maxValue:t.length===0?0:t.length-1});if(o.value+=u.length,o.value>r.maxPostings)throw new RangeError("VQF query-index postings exceed their limit.");s[d]=u.map(y=>{if(y>=t.length)throw new RangeError("Invalid VQF query-index object ordinal.");return t[y]}),c=d}return s}function Sr(e,t){let n=Rr(e,t),r=K.build([...n.objectIds,n.stateRoot,n.indexRoot],{maxEntries:t.maxDigests,maxBytes:t.maxTableBytes}),o=M.build(kr(n),{maxEntries:t.maxStrings,maxBytes:t.maxTableBytes}),i=new Map(n.objectIds.map((l,f)=>[l,f])),s=new q(t.maxPhysicalBytes);s.writeByte(kn),s.writeByte(0),Vn(s,r.encode()),Vn(s,o.encode()),s.writeUVarint(n.objectIds.length);for(let l of n.objectIds)s.writeUVarint(r.ordinalOf(l));let c=In(s,n.kindPostings,i,o,t.maxPostings),a=In(s,n.fieldPostings,i,o,t.maxPostings-c);s.writeUVarint(r.ordinalOf(n.stateRoot)),s.writeUVarint(r.ordinalOf(n.indexRoot));let d=s.finish();return{bytes:d,statistics:{logicalBytes:e.length,physicalBytes:d.length,objectCount:n.objectIds.length,kindKeyCount:Object.keys(n.kindPostings).length,fieldKeyCount:Object.keys(n.fieldPostings).length,postingIdCount:c+a,digestCount:r.count,stringCount:o.count}}}function ze(e){let t=BigInt(e);return t<24n?1:t<=0xffn?2:t<=0xffffn?3:t<=0xffffffffn?5:9}function On(e,t){if(e===null||typeof e=="boolean")return 1;if(typeof e=="number"||typeof e=="bigint"){let o=typeof e=="number"?BigInt(e):e;return ze(o>=0n?o:-1n-o)}if(typeof e=="string"){let o=U(e,t).length;return ze(o)+o}if(e instanceof Uint8Array)return ze(e.length)+e.length;let n=ze(Array.isArray(e)?e.length:Object.keys(e).length),r=Array.isArray(e)?e:Object.entries(e).flatMap(([o,i])=>[o,i]);for(let o of r)if(n+=On(o,t),n>t)throw new RangeError("VQF reconstructed query-index payload exceeds its limit.");return n}function Qn(e,t={}){if(!(e instanceof Uint8Array))throw new Error("Expected VQF query-index body bytes.");let n=Ir(t.limits),r=new C(e,n.maxPhysicalBytes);if(r.readByte()!==kn)throw new Error("Unsupported VQF query-index codec version.");if(r.readByte()!==0)throw new Error("Unsupported VQF query-index codec flags.");let o=K.decode(vn(r,n.maxTableBytes),{maxEntries:n.maxDigests,maxBytes:n.maxTableBytes}),i=M.decode(vn(r,n.maxTableBytes),{maxEntries:n.maxStrings,maxBytes:n.maxTableBytes}),s=r.readUVarintNumber(n.maxObjects);if(s>r.remaining)throw new Error("Truncated VQF query-index object IDs.");let c=[];for(let g=0;g<s;g++){let w=o.digestAt(r.readUVarintNumber());if(g>0&&Ae(c[g-1],w)>=0)throw new Error("VQF query-index object IDs are not strictly sorted.");c.push(w)}let a={value:0},d=Rn(r,c,i,n,a),l=Rn(r,c,i,n,a),f=o.digestAt(r.readUVarintNumber()),u=o.digestAt(r.readUVarintNumber());if(r.assertFinished(),x("query-index",b({fieldPostings:l,kindPostings:d,objectIds:c,stateRoot:f,version:1}))!==u)throw new Error("VQF query-index root mismatch.");let m={fieldPostings:l,indexRoot:u,kindPostings:d,objectIds:c,stateRoot:f,version:1},p=On(m,n.maxLogicalBytes);if(p>n.maxLogicalBytes)throw new RangeError("VQF logical query-index payload exceeds its limit.");let h=b(m);if(h.length!==p)throw new Error("VQF query-index payload length accounting mismatch.");let V=Sr(h,n);if(V.bytes.length!==e.length||V.bytes.some((g,w)=>g!==e[w]))throw new Error("Non-canonical VQF query-index body.");return{logicalPayload:h,statistics:V.statistics}}var An=Uint8Array.of(86,81,70,49),Br=1,It=56,Ge=1,We=2,He=3;function Or(e){if(!/^sha256-[0-9a-f]{64}$/.test(e))throw new Error("Invalid VQF digest.");let t=new Uint8Array(32);for(let n=0;n<t.length;n++)t[n]=Number.parseInt(e.slice(7+n*2,9+n*2),16);return t}function Rt(e,t){return e.length===t.length&&e.every((n,r)=>n===t[r])}function Cn(e){return e instanceof Uint8Array&&e.length>=4&&Rt(e.subarray(0,4),An)}function Qr(e){return Or(x("vqf-physical",e))}function Ar(e,t){if(e===Ge)return wn(t);if(e===We)return gn(t);if(e===He)return Qn(t);throw new Error("Unsupported VQF envelope codec kind.")}function Ce(e,t){if(!(e instanceof Uint8Array))throw new Error("Expected VQF envelope bytes.");if(Q(e.length),e.length<It)throw new Error("Truncated VQF envelope.");let n=new C(e);if(!Rt(n.readBytes(4),An))throw new Error("Invalid VQF envelope magic.");if(n.readByte()!==Br)throw new Error("Unsupported VQF envelope version.");let r=n.readByte();if(r!==t)throw new Error("VQF envelope codec kind does not match its segment.");if(n.readUint16LE()!==0)throw new Error("Unsupported VQF envelope flags.");let o=n.readUint64LE(),i=n.readUint64LE();if(o>BigInt(512*1024*1024)||i>BigInt(e.length-It)||i!==BigInt(e.length-It))throw new Error("Invalid VQF envelope lengths.");let s=n.readBytes(32),c=n.readBytes(Number(i));if(n.assertFinished(),!Rt(s,Qr(c)))throw new Error("VQF physical body digest mismatch.");let a=Ar(r,c);if(a.logicalPayload.length!==Number(o))throw new Error("VQF logical payload length mismatch.");return{logicalPayload:a.logicalPayload,body:c,statistics:a.statistics}}ie();function Bt(e){let t=e.objects.map(i=>i.id).sort(Ct),n={},r={};for(let i of e.objects){Kn(n,i.kind,i.id),kt(r,"id",i.id,i.id),kt(r,"kind",i.kind,i.id);for(let[s,c]of Object.entries(i.meta))Ur(c)&&kt(r,`meta.${s.toLowerCase()}`,c,i.id)}Nn(n),Nn(r);let o={fieldPostings:r,kindPostings:n,objectIds:t,stateRoot:e.stateRoot,version:1};return{...o,indexRoot:x("query-index",b(o))}}function Ot(e,t){if(!t||t.version!==1||t.stateRoot!==e.stateRoot||!Array.isArray(t.objectIds)||!Nt(t.indexRoot))throw new Error("Malformed V5 query index.");jt(t.objectIds,"V5 query index object IDs"),Je(t.kindPostings,t.objectIds,"V5 query index kind postings"),Je(t.fieldPostings,t.objectIds,"V5 query index field postings");let n={fieldPostings:t.fieldPostings,kindPostings:t.kindPostings,objectIds:t.objectIds,stateRoot:t.stateRoot,version:1};if(x("query-index",b(n))!==t.indexRoot)throw new Error("V5 query index root mismatch.");if(Bt(e).indexRoot!==t.indexRoot)throw new Error("V5 query index contents do not match the image.")}function Qt(e){let t=e.segments.find(o=>o.kind===129);if(!t)return;let n=e.bytes.slice(t.offset+48,t.offset+t.length),r=Un(n);return Ot(e,r),r}function Un(e){let t=Cn(e)?Ce(e,He).logicalPayload:e,n=_n(A(t)),r={version:Kr(n.version),stateRoot:St(n.stateRoot),objectIds:Ln(n.objectIds),kindPostings:jn(n.kindPostings),fieldPostings:jn(n.fieldPostings),indexRoot:St(n.indexRoot)};if(r.version!==1)throw new Error("Unsupported V5 query index version.");jt(r.objectIds,"V5 query index object IDs"),Je(r.kindPostings,r.objectIds,"V5 query index kind postings"),Je(r.fieldPostings,r.objectIds,"V5 query index field postings");let o={fieldPostings:r.fieldPostings,kindPostings:r.kindPostings,objectIds:r.objectIds,stateRoot:r.stateRoot,version:1};if(x("query-index",b(o))!==r.indexRoot)throw new Error("V5 query index root mismatch.");return r}function At(e,t){let n,r=o=>{if(!o){n=new Set;return}n?n=new Set(o.filter(i=>n?.has(i))):n=new Set(o)};t.kind!==null&&r(e.kindPostings[t.kind]);for(let o of t.filters)r(e.fieldPostings[Fn(o.field,o.value)]);return n??new Set(e.objectIds)}function Kn(e,t,n){(e[t]??=[]).push(n)}function kt(e,t,n,r){Kn(e,Fn(t,n),r)}function Nn(e){for(let t of Object.values(e))t.sort(Ct)}function Fn(e,t){return`${e.length}:${e}|${jr(t)}`}function jr(e){if(e===null)return"null";if(typeof e=="string"){let t=e.toLowerCase().replace(/\s+/gu," ").trim();return`string:${t.length}:${t}`}return typeof e=="boolean"?`boolean:${e?"1":"0"}`:typeof e=="bigint"?`bigint:${e.toString()}`:typeof e=="number"&&Number.isSafeInteger(e)?`number:${e}`:`unsupported:${String(e)}`}function Ur(e){return e===null||typeof e=="boolean"||typeof e=="number"&&Number.isSafeInteger(e)||typeof e=="string"||typeof e=="bigint"}function Ct(e,t){let n=new TextEncoder().encode(e),r=new TextEncoder().encode(t);for(let o=0;o<Math.min(n.length,r.length);o++)if(n[o]!==r[o])return n[o]-r[o];return n.length-r.length}function Nt(e){if(typeof e!="string")return!1;try{return me(e),!0}catch{return!1}}function _n(e){if(!e||typeof e!="object"||Array.isArray(e)||e instanceof Uint8Array)throw new Error("Malformed V5 query index record.");return e}function Kr(e){let t=typeof e=="bigint"?Number(e):e;if(typeof t!="number"||!Number.isSafeInteger(t))throw new Error("Malformed V5 query index integer.");return t}function St(e){if(typeof e!="string"||!Nt(e))throw new Error("Malformed V5 query index digest.");return e}function Ln(e){if(!Array.isArray(e))throw new Error("Malformed V5 query index IDs.");return e.map(St)}function jn(e){let t=_n(e),n={};for(let[r,o]of Object.entries(t))n[r]=Ln(o);return n}function jt(e,t){for(let n=0;n<e.length;n++)if(!Nt(e[n])||n>0&&Ct(e[n-1],e[n])>=0)throw new Error(`${t} are not strictly sorted.`)}function Je(e,t,n){if(!e||typeof e!="object"||Array.isArray(e))throw new Error(`${n} are malformed.`);let r=new Set(t);for(let o of Object.values(e))if(jt(o,n),o.some(i=>!r.has(i)))throw new Error(`${n} reference unknown objects.`)}var Pn="KNLOV5\0\0",Tn=5,Ut=16,we=128;var Mn=1,_r="KNLOSB1\0",Lr="KSEG",Ne=1,_t=2,Kt=3,qn=128,qr=512*1024*1024,Dr=1024;function Ee(e){if(e.version!==1||e.default!=="allow"&&e.default!=="deny")throw new Error("Unsupported V5 policy.");let t=e.rules??[];for(let o of t){if(o.effect!=="allow"&&o.effect!=="deny"||o.action!=="query"&&o.action!=="read")throw new Error("Invalid V5 policy rule.");if(o.principal!==void 0&&(!o.principal||typeof o.principal!="string"))throw new Error("Invalid V5 policy principal.");if(o.kind!==void 0&&(!o.kind||typeof o.kind!="string"))throw new Error("Invalid V5 policy kind.")}let n=[...t].sort((o,i)=>yt(Dn(o),Dn(i))).map(o=>{let i={action:o.action,effect:o.effect};return o.kind!==void 0&&(i.kind=o.kind.toLowerCase()),o.principal!==void 0&&(i.principal=o.principal),i}),r=n.length>0?{default:e.default,rules:n}:{default:e.default};return x("policy",b(r))}function Dn(e){return`${e.effect}\0${e.action}\0${e.principal??""}\0${e.kind?.toLowerCase()??""}`}function _(e){let t=Tt(e),n=zn(t);return{bytes:t.slice(),...n}}function Dt(e){let t=Tt(e).slice(),n=_(t),r=new Map(n.objects.map(o=>[o.id,o]));return{stateRoot:n.stateRoot,commitDigest:n.commitDigest,get commit(){return Pr(n.commit)},getObject(o){let i=r.get(o);return i?{...i,bytes:i.bytes.slice(),meta:Lt(i.meta)}:void 0},getObjects(o){let i=[];for(let s of o){let c=r.get(s);c&&i.push({...c,bytes:c.bytes.slice(),meta:Lt(c.meta)})}return i},getQueryIndex(){return Qt(n)},materialize(){return _(t)}}}function Pr(e){return{...e,parents:[...e.parents],views:Lt(e.views)}}function Lt(e){return qt(e)}function qt(e){if(e instanceof Uint8Array)return e.slice();if(Array.isArray(e))return e.map(t=>qt(t));if(e&&typeof e=="object"){let t={};for(let[n,r]of Object.entries(e))Object.defineProperty(t,n,{configurable:!0,enumerable:!0,value:qt(r),writable:!0});return t}return e}function $n(e){let t=zn(Tt(e));return{valid:!0,stateRoot:t.stateRoot,commitDigest:t.commitDigest,activeSuperblock:t.activeSuperblock,segments:t.segments}}function Pt(e){return $n(e)}function zn(e){if(e.length<Ut+we*2)throw new Error("Invalid V5 image: truncated header.");if(T().decode(e.slice(0,8))!==Pn)throw new Error("Invalid V5 image magic.");let t=new DataView(e.buffer,e.byteOffset,e.byteLength);if(t.getUint16(8,!0)!==Tn||t.getUint16(12,!0)!==we)throw new Error("Unsupported V5 image header.");let n=["A","B"].map((h,V)=>Tr(e,Ut+V*we,h)).filter(h=>h!==void 0);if(!n.length)throw new Error("No valid V5 superblock.");let r=[],o=Ut+we*2,i=new Set;for(;o<e.length;){if(r.length>=Dr)throw new Error("V5 image exceeds the segment limit.");if(e.length-o<48)throw new Error("Invalid V5 segment header bounds.");let h=Mr(e,o);if(![Ne,_t,Kt].includes(h.kind)&&h.kind<qn)throw new Error(`Unknown non-optional V5 segment: ${h.kind}.`);if(h.kind<=Kt&&h.schema!==1)throw new Error(`Unsupported required V5 segment schema: ${h.kind}/${h.schema}.`);if(i.has(h.kind)&&h.kind<qn)throw new Error(`Duplicate required V5 segment: ${h.kind}.`);i.add(h.kind),r.push(h),o+=h.length}if(o!==e.length)throw new Error("Invalid V5 segment alignment.");let s=r.find(h=>h.kind===Kt),c=r.find(h=>h.kind===Ne),a=r.find(h=>h.kind===_t);if(!s||!c||!a)throw new Error("V5 image is missing a required segment.");let d=Ft(e,s),l=Gr(d),f=x("commit",d),u=x("state",me(f));n.sort((h,V)=>Number(V.generation-h.generation));let y=n.find(h=>h.commitOffset===s.offset&&h.commitLength===s.length&&h.commitDigest===f&&h.stateRoot===u);if(!y)throw new Error("No V5 superblock points to a valid commit.");if(y.commitDigest!==f||y.stateRoot!==u)throw new Error("V5 commit/state root mismatch.");if(l.objectSegmentDigest!==c.digest||l.eventSegmentDigest!==a.digest)throw new Error("V5 commit segment digest mismatch.");let m=$r(Ft(e,c)),p=zr(Ft(e,a));if(x("object-root",b(m.map(h=>h.id)))!==l.objectRoot)throw new Error("V5 object root mismatch.");if(x("event-root",b(p.map(h=>h.id)))!==l.eventRoot)throw new Error("V5 event root mismatch.");return{stateRoot:u,commitDigest:f,commit:l,objects:m,events:p,segments:r,activeSuperblock:y.slot}}function Tr(e,t,n){let r=e.slice(t,t+we);if(r.length!==we||T().decode(r.slice(0,8))!==_r)return;let o=new DataView(r.buffer,r.byteOffset,r.byteLength),i=o.getBigUint64(8,!0),s=Number(o.getBigUint64(16,!0)),c=Number(o.getBigUint64(24,!0));if(!Number.isSafeInteger(s)||!Number.isSafeInteger(c)||c<48||s+c>e.length)return;let a=Se(r.slice(32,64)),d=Se(r.slice(64,96));if(Se(r.slice(96,128))===x("superblock",r.slice(0,96)))return{slot:n,generation:i,commitOffset:s,commitLength:c,commitDigest:a,stateRoot:d}}function Mr(e,t){let n=e.slice(t,t+48);if(T().decode(n.slice(0,4))!==Lr)throw new Error("Invalid V5 segment magic.");let r=new DataView(n.buffer,n.byteOffset,n.byteLength),o=r.getUint8(4),i=r.getUint8(5),s=r.getUint16(6,!0),c=Number(r.getBigUint64(8,!0));if(!Number.isSafeInteger(c)||c>qr||t+48+c>e.length)throw new Error("Invalid V5 segment length.");let a=48+c,d=e.slice(t+48,t+a),l=Se(n.slice(16,48));if(s===0){if(l!==x("segment",d))throw new Error(`V5 segment digest mismatch: ${o}.`)}else{if(s!==Mn||![Ne,_t].includes(o)||i!==1)throw new Error(`Unsupported V5 segment encoding: ${o}/${s}.`);let u=Ce(d,o===Ne?Ge:We).logicalPayload;if(l!==x("segment",u))throw new Error(`V5 segment logical digest mismatch: ${o}.`)}return{kind:o,schema:i,flags:s,offset:t,length:a,payloadLength:c,digest:l}}function Ft(e,t){let n=e.slice(t.offset+48,t.offset+t.length);if(t.flags===0)return n;let r=t.kind===Ne?Ge:We;return Ce(n,r).logicalPayload}function $r(e){let t=Fe(e);if(!Array.isArray(t))throw new Error("Invalid V5 object segment.");return t.map(n=>{let r=be(n),o=xe(r.id),i=xe(r.kind),s=Wr(r.bytes),c=be(r.meta);if(x("object",b({kind:i,bytes:s,meta:c}))!==o)throw new Error("V5 object identity mismatch.");return{id:o,kind:i,bytes:s,meta:c}})}function zr(e){let t=Fe(e);if(!Array.isArray(t))throw new Error("Invalid V5 event segment.");return t.map(n=>{let r=be(n),o=F(r.id),i={version:Xe(r.version),transactionId:F(r.transactionId),parents:Gn(r.parents),actor:xe(r.actor),actorCounter:Xe(r.actorCounter),kind:xe(r.kind),target:F(r.target),payload:F(r.payload),provenance:be(r.provenance)};if(i.version!==1||i.actor.length===0||i.actorCounter<1||x("event",b({...i}))!==o)throw new Error("V5 event identity mismatch.");return{...i,version:1,id:o}})}function Gr(e){let t=be(Fe(e)),n={version:Xe(t.version),parents:Gn(t.parents),transactionRoot:F(t.transactionRoot),objectRoot:F(t.objectRoot),eventRoot:F(t.eventRoot),views:Hr(t.views),schemaRoot:F(t.schemaRoot),policyRoot:F(t.policyRoot),runtimeContract:F(t.runtimeContract),sequence:Xe(t.sequence),actor:xe(t.actor),objectSegmentDigest:F(t.objectSegmentDigest),eventSegmentDigest:F(t.eventSegmentDigest)};if(n.version!==1||n.sequence<1||n.actor.length===0||new Set(n.parents).size!==n.parents.length)throw new Error("Malformed V5 commit.");return{...n,version:1}}function be(e){if(!e||typeof e!="object"||Array.isArray(e)||e instanceof Uint8Array)throw new Error("Expected V5 CBOR map.");return e}function xe(e){if(typeof e!="string")throw new Error("Expected V5 text value.");return e}function Xe(e){if(typeof e!="number"&&typeof e!="bigint")throw new Error("Expected V5 integer value.");let t=Number(e);if(!Number.isSafeInteger(t))throw new Error("V5 integer exceeds safe range.");return t}function Wr(e){if(!(e instanceof Uint8Array))throw new Error("Expected V5 byte string.");return e}function F(e){let t=xe(e);return me(t),t}function Gn(e){if(!Array.isArray(e))throw new Error("Expected V5 digest array.");return e.map(t=>F(t))}function Hr(e){let t=be(e??null);return Object.fromEntries(Object.entries(t).map(([n,r])=>[n,F(r)]))}function Tt(e){return e instanceof Uint8Array?e:new Uint8Array(e)}ge();function Wn(e,t){Ot(Jr(e),t)}function Jr(e){return Xr(e)?e:_(e)}function Xr(e){return typeof e=="object"&&e!==null&&"stateRoot"in e&&"objects"in e}var Yr=100,Hn=1e3;function Zr(e){if(typeof e!="string"||!e.trim())throw new Error("V5 EQL query must be a non-empty string.");let t=to(e),n=0;no(t,n++,"FROM");let r=t[n++];if(!r||r.type!=="word")throw new Error("V5 EQL FROM requires an object kind or *.");let o=r.value==="*"?null:X(r.value);if(o!==null&&!o)throw new Error("V5 EQL object kind cannot be empty.");let i=[],s=[];for(;$(t[n],"JOIN");){n++;let l=t[n++];if(!l||l.type!=="word")throw new Error("V5 EQL JOIN requires an object kind or *.");let f=l.value==="*"?null:X(l.value);if(f!==null&&!f)throw new Error("V5 EQL JOIN object kind cannot be empty.");if(!$(t[n],"ON"))throw new Error("V5 EQL JOIN requires ON.");n++;let u=t[n++];if(!u||u.type!=="word"||!Ye(u.value))throw new Error(`Unsupported V5 EQL join field: ${u?.value??""}.`);let y=t[n++];if(!y||y.type!=="equals")throw new Error("V5 EQL JOIN currently supports only equality (=).");let m=t[n++];if(!m||m.type!=="word"||!Ye(m.value))throw new Error(`Unsupported V5 EQL join field: ${m?.value??""}.`);if(s.push({kind:f,leftField:Ze(u.value),rightField:Ze(m.value)}),s.length>4)throw new Error("V5 EQL JOIN is limited to 4 clauses.")}if($(t[n],"WHERE"))for(n++;;){let l=t[n++];if(!l||l.type!=="word"||!Ye(l.value))throw new Error(`Unsupported V5 EQL field: ${l?.value??""}.`);let f=t[n++];if(!f||f.type!=="equals")throw new Error("V5 EQL WHERE currently supports only equality (=).");if(i.push({field:Ze(l.value),op:"=",value:ro(t[n++])}),$(t[n],"AND")){n++;continue}break}let c=null;if($(t[n],"SEARCH")){n++;let l=t[n++];if(!l||l.type!=="string")throw new Error("V5 EQL SEARCH requires a quoted string.");if(c=X(l.value),!c)throw new Error("V5 EQL SEARCH cannot be empty.")}let a;if($(t[n],"ORDER")){if(n++,!$(t[n],"BY"))throw new Error("V5 EQL ORDER requires BY.");n++;let l=t[n++];if(!l||l.type!=="word"||!Ye(l.value))throw new Error(`Unsupported V5 EQL order field: ${l?.value??""}.`);let f="asc";($(t[n],"ASC")||$(t[n],"DESC"))&&(f=t[n++].value.toLowerCase()),a={field:Ze(l.value),direction:f}}let d=Yr;if($(t[n],"LIMIT")){n++;let l=t[n++];if(!l||l.type!=="word"||!/^\d+$/.test(l.value))throw new Error("V5 EQL LIMIT requires a positive integer.");if(d=Number(l.value),!Number.isSafeInteger(d)||d<1||d>Hn)throw new Error(`V5 EQL LIMIT must be between 1 and ${Hn}.`)}if(n!==t.length)throw new Error(`Unexpected V5 EQL token: ${t[n]?.value??""}.`);return i.sort((l,f)=>Ve(l.field,f.field)||Ve(tt(l.value),tt(f.value))),{version:1,source:"knowledge-image-v5",kind:o,filters:i,search:c,limit:d,...a?{orderBy:a}:{},...s.length?{joins:s}:{}}}function eo(e,t,n){let r=Zn(e)?_(e.bytes):_(e),o=typeof t=="string"?Zr(t):t;oo(o),n&&Wn(r,n);let i=n?At(n,o):void 0,s=x("query-plan",b(o)),c=o.textQuery?.rank==="relevance",d=r.objects.filter(u=>i===void 0||i.has(u.id)).filter(u=>io(u,o)).map(u=>({object:u,joinedObjectIds:uo(r.objects,u,o.joins??[]),score:c&&o.textQuery?co(u,o.textQuery.terms):void 0})).filter(u=>u.joinedObjectIds!==void 0).sort((u,y)=>ao(u,y,o)).slice(0,o.limit).map(({object:u,joinedObjectIds:y})=>(y??[]).length?{objectId:u.id,kind:u.kind,joinedObjectIds:y??[]}:{objectId:u.id,kind:u.kind}),l={stateRoot:r.stateRoot,planRoot:s,objectIds:d.map(u=>u.objectId)};o.joins?.length&&(l.joinedObjectIds=d.map(u=>u.joinedObjectIds??[]));let f=x("query-result",b({...l}));return{version:1,stateRoot:r.stateRoot,plan:o,planRoot:s,hits:d,resultRoot:f}}function ot(e,t){let n=Zn(e)?_(e.bytes):_(e);if(!t||t.version!==1||t.stateRoot!==n.stateRoot)throw new Error("V5 query result state root mismatch.");let r=eo(n,t.plan);if(r.planRoot!==t.planRoot||r.resultRoot!==t.resultRoot||JSON.stringify(r.hits)!==JSON.stringify(t.hits))throw new Error("V5 query result root mismatch.")}function to(e){let t=[],n=0;for(;n<e.length;){for(;/\s/u.test(e[n]??"");)n++;if(n>=e.length)break;if(e[n]==="="){t.push({type:"equals",value:"="}),n++;continue}if(e[n]==='"'){n++;let i="",s=!1;for(;n<e.length;){let c=e[n++];if(c==='"'){s=!0;break}if(c==="\\"){let a=e[n++];if(a!=='"'&&a!=="\\")throw new Error("V5 EQL only supports escaped quotes and backslashes.");i+=a}else i+=c}if(!s)throw new Error("Unterminated V5 EQL string literal.");t.push({type:"string",value:i});continue}let r=n;for(;n<e.length&&!/\s/u.test(e[n]??"")&&e[n]!=="=";)n++;let o=e.slice(r,n);if(!/^[A-Za-z0-9_.*-]+$/u.test(o))throw new Error(`Invalid V5 EQL token: ${o}.`);t.push({type:"word",value:o})}return t}function no(e,t,n){if(!$(e[t],n))throw new Error(`V5 EQL query must start with ${n}.`)}function $(e,t){return e?.type==="word"&&e.value.toUpperCase()===t}function ro(e){if(!e)throw new Error("V5 EQL WHERE requires a literal.");if(e.type==="string")return X(e.value);if(e.type!=="word")throw new Error("V5 EQL WHERE requires a scalar literal.");if(e.value==="true")return!0;if(e.value==="false")return!1;if(e.value==="null")return null;if(/^-?\d+$/u.test(e.value)){let t=Number(e.value);if(Number.isSafeInteger(t))return t}throw new Error(`Invalid V5 EQL literal: ${e.value}.`)}function Ye(e){return e.toLowerCase()==="id"||e.toLowerCase()==="kind"||/^meta\.[A-Za-z0-9_-]+$/u.test(e)}function Ze(e){let t=e.toLowerCase();return t==="id"||t==="kind"?t:`meta.${t.slice(5)}`}function X(e){return e.toLowerCase().replace(/\s+/gu," ").trim()}function tt(e){return e===null?"null:":`${typeof e}:${String(e)}`}function Ve(e,t){let n=L().encode(e),r=L().encode(t);for(let o=0;o<Math.min(n.length,r.length);o++)if(n[o]!==r[o])return n[o]-r[o];return n.length-r.length}function oo(e){if(!e||e.version!==1||e.source!=="knowledge-image-v5")throw new Error("Malformed V5 query plan.");if(e.textQuery===void 0)return;if(e.search!==null)throw new Error("V5 query plan cannot set search and textQuery together.");let t=e.textQuery;if(!t||t.mode!=="all"&&t.mode!=="any"&&t.mode!=="partial"||t.rank!=="id"&&t.rank!=="relevance"||!Array.isArray(t.terms))throw new Error("Malformed V5 text query.");for(let n of t.terms)if(!n||typeof n.text!="string"||n.text.length===0||typeof n.phrase!="boolean")throw new Error("Malformed V5 text query term.")}function io(e,t){if(t.kind!==null&&e.kind!==t.kind)return!1;for(let n of t.filters){let r=n.field==="id"?e.id:n.field==="kind"?e.kind:e.meta[n.field.slice(5)];if(!rt(r)||!Yn(r,n.value))return!1}if(t.textQuery)return so(e,t.textQuery);if(t.search!==null){let n=X(T().decode(e.bytes));if(!t.search.split(" ").every(r=>n.includes(r)))return!1}return!0}function so(e,t){if(t.terms.length===0)return!1;let n=et(Xn(e),t.terms).matched;return t.mode==="all"?n===t.terms.length:n>0}function co(e,t){let n=Xn(e),r=n.split(/\r?\n/u),o=`${lo(e).toLowerCase()}
+${r[0]??""}`;return{matched:et(n,t).matched,title:et(o,t).occurrences,body:et(r.slice(1).join(`
+`),t).occurrences}}function ao(e,t,n){if(n.orderBy){let r=go(nt(e.object,n.orderBy.field),nt(t.object,n.orderBy.field));if(r!==0)return n.orderBy.direction==="desc"?-r:r}if(n.textQuery?.rank==="relevance"&&e.score&&t.score){let r=t.score.matched-e.score.matched;if(r!==0)return r;let o=t.score.title-e.score.title;if(o!==0)return o;let i=t.score.body-e.score.body;if(i!==0)return i}return Ve(e.object.id,t.object.id)}function Xn(e){return T().decode(e.bytes).toLowerCase()}function lo(e){let t=e.meta.path;if(typeof t!="string")return"";let n=t.split(/[\\/]/u).filter(r=>r.length>0);return n[n.length-1]??""}function et(e,t){let n=0,r=0;for(let o of t){let i=fo(e,o.text);i>0&&(n+=1),r+=i}return{matched:n,occurrences:r}}function fo(e,t){let n=X(t),r=X(e);if(!n)return 0;let o=0,i=0;for(;i<=r.length-n.length;){let s=r.indexOf(n,i);if(s<0)break;let c=s===0?"":r[s-1]??"",a=s+n.length,d=a>=r.length?"":r[a]??"";!Jn(c)&&!Jn(d)&&(o+=1),i=s+1}return o}function Jn(e){return e!==""&&/\p{L}/u.test(e)}function uo(e,t,n){if(!n.length)return[];let r=[];for(let o of n){let i=nt(t,o.leftField),s=e.filter(c=>(o.kind===null||c.kind===o.kind)&&rt(i)&&Yn(nt(c,o.rightField),i)).map(c=>c.id).sort(Ve);if(!s.length)return;r.push(...s)}return[...new Set(r)].sort(Ve)}function nt(e,t){return t==="id"?e.id:t==="kind"?e.kind:e.meta[t.slice(5)]}function go(e,t){let n=!rt(e),r=!rt(t);if(n||r)return n===r?0:n?1:-1;if(e===t)return 0;if(typeof e=="number"&&typeof t=="number")return e<t?-1:1;if((typeof e=="number"||typeof e=="bigint")&&(typeof t=="number"||typeof t=="bigint")){let o=typeof e=="bigint"?e:BigInt(e),i=typeof t=="bigint"?t:BigInt(t);return o<i?-1:1}return typeof e=="string"&&typeof t=="string"?Ve(X(e),X(t)):typeof e=="boolean"&&typeof t=="boolean"?e?1:-1:tt(e).localeCompare(tt(t))}function rt(e){return e===null||typeof e=="boolean"||typeof e=="number"||typeof e=="string"||typeof e=="bigint"}function Yn(e,t){return typeof e=="bigint"&&typeof t=="number"?Number.isSafeInteger(t)&&e===BigInt(t):typeof e=="string"&&typeof t=="string"?X(e)===t:e===t||typeof e=="number"&&typeof t=="number"&&Object.is(e,t)}function Zn(e){return typeof e=="object"&&e!==null&&"stateRoot"in e&&"objects"in e}function er(e,t,n,r,o="query"){let i=mo(e)?e:_(e);if(!r||typeof r!="string")throw new Error("V5 authorization principal must be non-empty.");if(o!=="query"&&o!=="read")throw new Error("Unsupported V5 authorization action.");ot(i,t);let s=Ee(n);if(s!==i.commit.policyRoot)throw new Error("V5 policy root does not match the committed image.");let c=[],a=[];for(let f of t.hits)ho(f,n,r,o)?c.push(f):a.push(f);let d=a.length===0?"allow":c.length===0?"deny":"partial",l=x("authorization",b({action:o,allowedObjectIds:c.map(f=>f.objectId),decision:d,deniedObjectIds:a.map(f=>f.objectId),planRoot:t.planRoot,policyRoot:s,principal:r,stateRoot:i.stateRoot}));return{version:1,stateRoot:i.stateRoot,policyRoot:s,planRoot:t.planRoot,principal:r,action:o,decision:d,allowedHits:c,deniedHits:a,authorizationRoot:l}}function ho(e,t,n,r){let o=(t.rules??[]).filter(i=>i.action===r&&(i.principal===void 0||i.principal===n)&&(i.kind===void 0||i.kind.toLowerCase()===e.kind));return o.some(i=>i.effect==="deny")?!1:o.some(i=>i.effect==="allow")?!0:t.default==="allow"}function mo(e){return typeof e=="object"&&e!==null&&"stateRoot"in e&&"objects"in e}ie();Re();ge();var ct="knolo-receipt-bundle-v1",je="openclaw-knolo-query-v1",Gt="knolo-mcp-evidence-receipt-v1",yo="openclaw-query-receipt",it=/^[a-f0-9]{64}$/,Mt=/^sha256-[a-f0-9]{64}$/,po=/^qr_[a-f0-9]{24}$/,wo=/^er_[a-f0-9]{24}$/,bo=/^[a-z0-9-]+\/[a-z0-9-]+@[^@\s]+$/,xo=new Set(["all","any","partial","none"]),Eo=new Set(["knolo_kar_evaluate","knolo_kar_verify","knolo_cortex_verify","knolo_kite_evaluate","knolo_kite_verify"]),Vo=["version","receiptId","recordDigest","createdAt","imageId","byteSha256","stateRoot","caller","query","match","hitCount","durationMs","queryResult","authorization","returned"],vo=["version","receiptId","recordDigest","createdAt","imageId","byteSha256","stateRoot","caller","tool","graphSha256","outcome"];function at(e,t){let n=ko(e),r=Co(t),o=te(r);if(o!==n.pack.byteSha256||o!==n.receiptByteSha256)throw new Error("Receipt bundle pack byte digest mismatch.");Pt(r);let i=_(r);if(i.stateRoot!==n.pack.stateRoot||i.stateRoot!==n.receiptStateRoot)throw new Error("Receipt bundle state root mismatch.");if(Ee(n.policy)!==i.commit.policyRoot)throw new Error("Receipt bundle policy root mismatch.");return n.type===je?Io(n,i):Ro(n,i)}function Io(e,t){let n=e.receipt;if(st(n,["query","queryResult","authorization","returned"],"Query receipt"),e.redactedCaller)nr(n,["caller","recordDigest"],"Redacted query receipt"),ve(n,Vo,"Redacted query receipt");else{st(n,["caller","recordDigest"],"Query receipt");let c=B(n,"recordDigest","Query receipt");if(!Mt.test(c)||c!==Oo(n))throw new Error("Receipt bundle record digest mismatch.");tr(n.caller)}if(!B(n,"query","Query receipt"))throw new Error("Query receipt is missing the query text.");let o=n.queryResult,i=n.authorization;try{ot(t,o)}catch(c){throw new Error(`Receipt bundle query result mismatch: ${zt(c)}`)}let s;try{s=er(t,o,e.policy,e.principal,"query")}catch(c){throw new Error(`Receipt bundle authorization mismatch: ${zt(c)}`)}if(JSON.stringify(s)!==JSON.stringify(i))throw new Error("Receipt bundle authorization mismatch.");return Bo(n,t,s),{ok:!0,version:ct,type:je,receiptId:B(n,"receiptId","Query receipt"),byteSha256:e.pack.byteSha256,stateRoot:t.stateRoot,principal:e.principal,redactedCaller:e.redactedCaller,integrity:"record-and-replay",decision:s.decision}}function Ro(e,t){let n=e.receipt;if(st(n,["tool","graphSha256","outcome"],"Evidence receipt"),e.redactedCaller)nr(n,["caller","recordDigest"],"Redacted evidence receipt"),ve(n,vo,"Redacted evidence receipt"),ve(re(n.outcome,"Evidence outcome"),["status","ok","code","roots"],"Redacted evidence outcome");else{st(n,["caller","recordDigest"],"Evidence receipt");let o=B(n,"recordDigest","Evidence receipt");if(!it.test(o)||o!==Qo(n))throw new Error("Receipt bundle record digest mismatch.");tr(n.caller)}let r=B(n,"tool","Evidence receipt");if(!Eo.has(r))throw new Error("Evidence receipt tool is not a Knolo evidence tool.");if(!(n.graphSha256===null||it.test(String(n.graphSha256))))throw new Error("Evidence receipt graph digest is invalid.");return Ao(n.outcome),{ok:!0,version:ct,type:Gt,receiptId:B(n,"receiptId","Evidence receipt"),byteSha256:e.pack.byteSha256,stateRoot:t.stateRoot,principal:e.principal,redactedCaller:e.redactedCaller,integrity:"record-and-pins",tool:r,toolReplayed:!1}}function ko(e){let t=re(e,"Receipt bundle");if(ve(t,["version","type","pack","principal","policy","redacted","receipt"],"Receipt bundle"),t.version!==ct)throw new Error("Unsupported receipt bundle.");if(t.type!==je&&t.type!==Gt)throw new Error("Unsupported receipt bundle type.");let n=re(t.pack,"Receipt bundle pack");ve(n,["byteSha256","stateRoot","reference"],"Receipt bundle pack");let r=B(n,"byteSha256","Receipt bundle pack"),o=B(n,"stateRoot","Receipt bundle pack");if(!it.test(r)||!Mt.test(o))throw new Error("Receipt bundle pack pin is invalid.");if(n.reference!==void 0){let h=B(n,"reference","Receipt bundle pack");if(!bo.test(h))throw new Error("Receipt bundle pack reference is invalid.")}let i=B(t,"principal","Receipt bundle");if(!i)throw new Error("Receipt bundle principal is empty.");let s=t.policy;try{Ee(s)}catch(h){throw new Error(`Receipt bundle policy is invalid: ${zt(h)}`)}let c=So(t.redacted),a=re(t.receipt,"Receipt");if(B(a,"version","Receipt")!==t.type)throw new Error("Receipt version does not match the bundle type.");let l=B(a,"receiptId","Receipt");if(!(t.type===je?po:wo).test(l))throw new Error("Receipt id is invalid.");if(!B(a,"createdAt","Receipt"))throw new Error("Receipt createdAt is empty.");if(!B(a,"imageId","Receipt"))throw new Error("Receipt imageId is empty.");let m=B(a,"byteSha256","Receipt"),p=B(a,"stateRoot","Receipt");if(!it.test(m)||!Mt.test(p))throw new Error("Receipt image pin is invalid.");if(a.match!==void 0&&!xo.has(String(a.match)))throw new Error("Query receipt match is invalid.");return{type:t.type,pack:n,principal:i,policy:s,redactedCaller:c,receipt:a,receiptByteSha256:m,receiptStateRoot:p}}function So(e){if(e===null)return!1;let t=re(e,"Receipt bundle redaction");if(ve(t,["caller"],"Receipt bundle redaction"),t.caller!==!0)throw new Error("Receipt bundle redaction must name the caller.");return!0}function Bo(e,t,n){if(e.hitCount!==void 0&&(!Number.isSafeInteger(e.hitCount)||e.hitCount<0||e.hitCount!==n.allowedHits.length))throw new Error("Receipt bundle hit count mismatch.");if(e.durationMs!==void 0&&(!Number.isSafeInteger(e.durationMs)||e.durationMs<0))throw new Error("Receipt bundle duration is invalid.");if(!Array.isArray(e.returned))throw new Error("Query receipt returned entries are invalid.");for(let r of e.returned){let o=re(r,"Query receipt span"),i=B(o,"objectId","Query receipt span"),s=o.start,c=o.end;if(!n.allowedHits.some(d=>d.objectId===i)||!Number.isSafeInteger(s)||!Number.isSafeInteger(c))throw new Error("Receipt bundle returned an unauthorized object.");let a=t.objects.find(d=>d.id===i);if(!a||s<0||c<s||c>a.bytes.length)throw new Error("Receipt bundle evidence range is invalid.")}}function Oo(e){let t={...e};return delete t.recordDigest,x(yo,b(t))}function Qo(e){let t={...e};return delete t.recordDigest,te(L().encode(JSON.stringify($t(t))))}function $t(e){if(Array.isArray(e))return e.map($t);if(e&&typeof e=="object"){let t=e,n={};for(let r of Object.keys(t).sort())t[r]!==void 0&&(n[r]=$t(t[r]));return n}return e}function tr(e){let t=re(e,"Receipt caller");if(!B(t,"agentId","Receipt caller"))throw new Error("Receipt caller agentId is empty.");for(let r of["runId","sessionId"])if(t[r]!==void 0&&typeof t[r]!="string")throw new Error(`Receipt caller ${r} is invalid.`)}function Ao(e){let t=re(e,"Evidence outcome");if(t.status!==void 0&&typeof t.status!="string")throw new Error("Evidence outcome status is invalid.");if(t.ok!==void 0&&typeof t.ok!="boolean")throw new Error("Evidence outcome ok is invalid.");if(t.code!==void 0&&typeof t.code!="string")throw new Error("Evidence outcome code is invalid.");if(t.roots!==void 0){let n=re(t.roots,"Evidence outcome roots");for(let r of Object.values(n))if(typeof r!="string")throw new Error("Evidence outcome roots are invalid.")}}function st(e,t,n){for(let r of t)if(e[r]===void 0)throw new Error(`${n} is missing ${r}.`)}function nr(e,t,n){for(let r of t)if(r in e)throw new Error(`${n} still contains ${r}.`)}function ve(e,t,n){for(let r of Object.keys(e))if(!t.includes(r))throw new Error(`${n} has unknown field ${r}.`)}function re(e,t){if(!e||typeof e!="object"||Array.isArray(e))throw new Error(`${t} must be an object.`);return e}function B(e,t,n){if(typeof e[t]!="string")throw new Error(`${n} ${t} must be a string.`);return e[t]}function Co(e){return e instanceof Uint8Array?e:new Uint8Array(e)}function zt(e){return e instanceof Error?e.message:String(e)}Re();var P=Object.freeze(["-","A/480000","A/479999","B/480000","B/479999"]),Y=Object.freeze(["P1","P2","P3","C1","C2","C3"]);function z(e,t){if(!e)throw new Error(t)}function rr(e){let t=e.split("```json\n");z(t.length===2&&t[1].trim().endsWith("\n```"),"one JSON object required");let n=t[1].trim().slice(0,-4),r=JSON.parse(n);return z(JSON.stringify(r,null,2)===n,"noncanonical order or duplicate key"),or(r),r}function or(e){z(e&&typeof e=="object"&&Object.keys(e).sort().join()==="claim,clean,order,program,uploads","bad fields"),z(typeof e.order=="string"&&/^[a-z]{3,24}$/.test(e.order),"bad order"),z(typeof e.claim=="string","bad claim"),z(Number.isInteger(e.uploads)&&e.uploads>=0&&e.uploads<=6,"bad count");for(let t of[e.program,e.clean]){z(Array.isArray(t)&&t.length===3,"three slots required per lane");for(let n of t)z(n==="?"||P.includes(n),"invalid cell")}}function Wt(e){z(Array.isArray(e)&&e.length===6&&[...e].every(i=>P.includes(i)),"incomplete history");let t=i=>{for(let s=i+2;s>=i;--s)if(e[s]!=="-")return{slot:Y[s],file:e[s]};return null},n=t(0),r=t(3),o="matching_edits";return!n||!r?o="absent_lane":[n,r].some(i=>i.file.split("/")[1]!=="480000")?o="short_file":n.file[0]!==r.file[0]&&(o="split_edit"),{program:n,clean:r,reason:o,ok:o==="matching_edits"}}function Ht(e){or(e);let t=[...e.program,...e.clean],n=[];function r(o,i){if(i<0||i>t.length-o)return;if(o===t.length){n.push({cells:[...t],...Wt(t)});return}let s=t[o];for(let c of s==="?"?P:[s])t[o]=c,r(o+1,i-+(c!=="-"));t[o]=s}return r(0,e.uploads),z(n.length>0,"inconsistent buyer count"),n}function No(e){return e.every(t=>t.ok)?"met":e.every(t=>!t.ok)?"not_met":"unresolved"}function ir(e,t,n=new Map){let r=No(e);if(r!=="unresolved")return{reads:0,best:[],cost:{},status:r};let o=t.join("")+":"+e.map(a=>a.cells.join("|")).join(";");if(n.has(o))return n.get(o);let i={};for(let a of t){let d=new Map;for(let f of e){let u=f.cells[a];d.has(u)||d.set(u,[]),d.get(u).push(f)}if(d.size<2)continue;let l=t.filter(f=>f!==a);i[Y[a]]=1+Math.max(...[...d.values()].map(f=>ir(f,l,n).reads))}let s=Math.min(...Object.values(i));z(Number.isFinite(s),"no distinguishing cell");let c={reads:s,best:Object.keys(i).filter(a=>i[a]===s),cost:i,status:r};return n.set(o,c),c}function Ue(e){let t=Ht(e),n=[...e.program,...e.clean].flatMap((f,u)=>f==="?"?[u]:[]),{status:r,reads:o,best:i,cost:s}=ir(t,n),c=t.filter(f=>f.ok),a=t.filter(f=>!f.ok),d={met:c[0]??null,not_met:a[0]??null};if(c.length&&a.length){let f=new Map(a.map(u=>[u.cells.join("|"),u]));e:for(let u of c)for(let y of n){if(!u.cells[y].endsWith("480000"))continue;let m=[...u.cells];m[y]=m[y][0]+"/479999";let p=f.get(m.join("|"));if(p){d.met=u,d.not_met=p;break e}}}let l={};for(let{reason:f}of t)l[f]=(l[f]??0)+1;return{order:e.order,verdict:r,histories:t.length,met:c.length,not_met:a.length,reasons:l,reads:o,best:i,cost:s,witness:d}}function Jt(e){let t=n=>n.filter(r=>r!=="-").sort();return[t(e.slice(0,3)),t(e.slice(3))]}function sr(){let e=new Map,t=0,n=0,r=0,o=0;for(let s of P)for(let c of P)for(let a of P)for(let d of P)for(let l of P)for(let f of P){let u=[s,c,a,d,l,f],[y,m]=Jt(u),p=JSON.stringify([y,m]);e.has(p)||e.set(p,{pass:0,fail:0});let h=e.get(p),V=Wt(u).ok;h[V?"pass":"fail"]++,t++,n+=Number(V),y.some(g=>g.endsWith("/480000")&&m.includes(g))&&(r++,o+=+!V)}let i={met:0,not_met:0,unresolved:0};for(let{pass:s,fail:c}of e.values())i[s&&c?"unresolved":s?"met":"not_met"]++;return{histories:t,passed:n,inventories:e.size,withoutSequence:i,anyMatchingPair:{approved:r,falseApprovals:o}}}var v=e=>document.getElementById(e),{names:oe,pin:dt,image:jo,records:lr}=JSON.parse(v("data").textContent),Zt=Uint8Array.from(atob(jo),e=>e.charCodeAt(0)),fr=e=>e.charAt(0).toUpperCase()+e.slice(1),en={met:"Met",not_met:"Not met",unresolved:"Unresolved"},Xt=e=>e==="-"?"Empty":e[0]+" \xB7 "+(e.endsWith("480000")?"480,000":"479,999"),R=(e,t)=>{v(e).textContent=t};function se(e){if(!e)throw Error("Unexpected evidence or citation")}function cr(e){let{raw:t,cite:n}=lr[e],r=JSON.parse(t),o=r.receipt,i=at(r,Zt);se(i.ok&&i.integrity==="record-and-replay"&&i.decision==="allow"),se(i.byteSha256===dt.sha256&&i.stateRoot===dt.stateRoot),se(n.version==="knolo-verified-answer-v1"&&n.pack.stateRoot===dt.stateRoot&&n.pack.byteSha256===dt.sha256&&n.bundleSha256==="sha256-"+te(new TextEncoder().encode(t))),se(o.query===oe[e]+" OR spliceprotocol"&&o.hitCount===2&&o.returned.length===2);let s=Dt(Zt);function c(d){let l=o.returned.find(u=>s.getObject(u.objectId)?.meta.path==="pack/"+d+".md");se(l&&o.authorization.allowedHits.some(u=>u.objectId===l.objectId));let f=s.getObject(l.objectId);return se(l.start===0&&l.end===f.bytes.length&&f.kind==="chunk"),new TextDecoder().decode(f.bytes)}let a=rr(c(oe[e]));return se(a.order===oe[e]),{order:a,contract:c("contract"),check:i,cite:n,query:o.query}}var N=0,tn,G,ce,nn,ue,ft=e=>e<3?"program":"clean",ar=e=>nn[ft(e)][e%3],dr=e=>G[ft(e)][e%3];function Uo(e,t,n,r,o){let i=document.createElement(o?"button":"div");i.className="cell "+r;let s=document.createElement("span");if(s.textContent=t,i.append(s),n){let c=document.createElement("small");c.textContent=n,i.append(c)}o&&(i.ariaLabel="Inspect "+Y[e],i.onclick=()=>{ce=e,ut(),v("actions").firstChild?.focus()}),v("grid").append(i)}function lt(e,t){let n=document.createElement("button");n.textContent=e,n.onclick=t,v("actions").append(n)}function ut(){let e=Ue(G),t=Y.some((a,d)=>dr(d)!==ar(d));v("reset").disabled=!t&&ce===void 0,R("number",String(N+1).padStart(2,"0")+" / 09"),R("total",G.uploads+" certified upload"+(G.uploads===1?"":"s")),R("claim","\u201C"+G.claim+"\u201D"),v("grid").innerHTML='<div></div><div class="hd">Open</div><div class="hd">Middle</div><div class="hd">Close</div>';for(let a=0;a<6;a++){if(a%3===0){let y=document.createElement("div");y.className="rowname",y.textContent=fr(ft(a)),v("grid").append(y)}let d=dr(a),l=d==="?"&&e.reads>0&&!!e.cost[Y[a]],f=ce===void 0?e.best.includes(Y[a]):ce===a,u=(d==="?"?"unknown ":d==="-"?"empty ":"")+(f?"opt ":"")+(d!==ar(a)?"restored":"");Uo(a,d==="-"?"\u2014":d[0],d==="?"?Y[a]:d==="-"?"":Xt(d).slice(4),u,l)}R("state",t?"Simulated verdict":"Delivery verdict"),R("verdict",en[e.verdict]),v("verdict").className=e.verdict,v("pass").style.width=100*e.met/e.histories+"%",v("counts").innerHTML="<span>"+e.met+" pass</span><span>"+e.not_met+" fail</span>";let n={matching_edits:"Both final files match on edit and length.",short_file:"A final file falls one frame short. The earlier version cannot replace it.",absent_lane:"At least one mix is missing. One upload cannot fill both lanes.",split_edit:"The final files have different edit letters."},r=e.reads?"The same inbox permits both outcomes. A verified query alone cannot settle this order.":Object.keys(e.reasons).length===1?n[Object.keys(e.reasons)[0]]:"Every possible history breaks at least one requirement.";R("why",e.histories+" possible "+(e.histories===1?"history. ":"histories. ")+r);let o=ce??Y.indexOf(e.best[0]),i=e.reads?"Read "+e.best.join(" or ")+" first":"Stop here",s=e.reads?Object.entries(e.cost).map(([a,d])=>a+" \u2192 "+d).join("   /   ")+"  \xB7  worst-case reads":"No additional records could change this verdict.";v("readout").replaceChildren();let c=document.createElement("b");if(c.textContent=i,v("readout").append(c,s),v("actions").replaceChildren(),ce!==void 0){R("try","Simulate a read of "+Y[o]),R("explain","Choose any reply consistent with the buyer\u2019s count.");let a=new Set(Ht(G).map(d=>d.cells[o]));for(let d of P)a.has(d)&&lt(Xt(d),()=>{G[ft(o)][o%3]=d,ce=void 0,ut()})}else if(e.reads){R("try",N===0?"Change one frame":"Try two possible histories"),R("explain",N===0?"Simulate the closing program file at P3. The original receipt stays fixed.":"Fill every gap in two ways, or select an unreadable cell above to inspect it.");for(let[a,d]of Object.entries(e.witness))lt(N===0?Xt(d.cells[2]):"Show "+en[a].toLowerCase(),()=>{N===0?G.program[2]=d.cells[2]:(G.program=d.cells.slice(0,3),G.clean=d.cells.slice(3)),ut()})}else R("try",t?"What changed?":"Evidence is sufficient"),R("explain",t?"Only the simulated cells changed. The original query still verifies.":"The inbox and total already determine the outcome."),t&&lt("Restore original",()=>ae(N)),lt("Next order \u2192",()=>ae(N+1));R("examples",JSON.stringify(e,null,2))}function ae(e){N=(e+oe.length)%oe.length,v("order").value=String(N),ue=tn[N],nn=ue.order,G=structuredClone(nn),ce=void 0,R("short",ue.check.receiptId.slice(0,11)+"\u2026  \u2713"),R("scope","The receipt covers the original inbox and contract. The GENESIS checker evaluates delivery separately. A simulation adds hypothetical evidence outside the receipt."),R("rule",ue.contract),R("report",JSON.stringify({query:ue.query,verification:ue.check,citation:ue.cite},null,2)),R("checked",""),ut()}function Yt(e){v("review").hidden=!0,R("integrity","Check failed"),v("integrity").className="mono",R("message","Stopped. "+e.message)}try{tn=oe.map((o,i)=>cr(i)),R("integrity","9 / 9 queries verified"),v("integrity").classList.add("ok"),oe.forEach((o,i)=>v("order").add(new Option(fr(o),String(i)))),v("prev").onclick=()=>ae(N-1),v("next").onclick=()=>ae(N+1),v("order").onchange=o=>ae(Number(o.target.value)),v("reset").onclick=()=>ae(N),v("replay").onclick=()=>{try{let o=cr(N);R("checked","Verified locally. Original verdict is "+en[Ue(o.order).verdict].toLowerCase()+".")}catch(o){Yt(o)}},v("tamper").onclick=()=>{let o=JSON.parse(lr[N].raw);o.receipt.query="changed query";try{at(o,Zt)}catch{R("checked","Altered query rejected. The original receipt is intact.");return}Yt(Error("Modified copy unexpectedly passed."))};let e=["cobalt","saffron"].map(o=>tn[oe.indexOf(o)].order),t=o=>JSON.stringify(Jt([...o.program,...o.clean]));se(t(e[0])===t(e[1])&&Ue(e[0]).verdict!==Ue(e[1]).verdict);for(let o of e)v(o.order).onclick=()=>{ae(oe.indexOf(o.order)),document.querySelector(".switcher").scrollIntoView({block:"start"})};let n=sr(),r=o=>o.toLocaleString("en-US");R("census","Across all "+r(n.histories)+" complete histories, a checker that accepts any matching pair approves "+r(n.anyMatchingPair.approved)+". Of those, "+r(n.anyMatchingPair.falseApprovals)+" approvals are wrong. Without sequence, "+r(n.withoutSequence.unresolved)+" of "+r(n.inventories)+" distinct inventories permit opposite verdicts. These counts describe this synthetic model only."),ae(0),v("review").hidden=!1}catch(e){Yt(e)}})();
+</script>
+</body>
+</html>

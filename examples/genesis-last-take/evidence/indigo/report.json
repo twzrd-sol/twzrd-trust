@@ -1,0 +1,43 @@
+{
+  "query": "indigo OR spliceprotocol",
+  "orderObject": "sha256-02f6db76f41322af87497f1440993c43f1f57918698555d985a20d603ea85563",
+  "contractObject": "sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08",
+  "planRoot": "sha256-e4374fcf395645ec14a1d32ae2810b0de3261844129c5add48569eaa7a52145b",
+  "resultRoot": "sha256-820aac7690d4ba0dc98220b18d9108caf2bb9d87ea5ed3acd4bfa8dad7f198d7",
+  "decision": {
+    "order": "indigo",
+    "verdict": "met",
+    "histories": 1,
+    "met": 1,
+    "not_met": 0,
+    "reasons": {
+      "matching_edits": 1
+    },
+    "reads": 0,
+    "best": [],
+    "cost": {},
+    "witness": {
+      "met": {
+        "cells": [
+          "-",
+          "A/480000",
+          "-",
+          "-",
+          "A/480000",
+          "-"
+        ],
+        "program": {
+          "slot": "P2",
+          "file": "A/480000"
+        },
+        "clean": {
+          "slot": "C2",
+          "file": "A/480000"
+        },
+        "reason": "matching_edits",
+        "ok": true
+      },
+      "not_met": null
+    }
+  }
+}

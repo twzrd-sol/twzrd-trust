@@ -1,0 +1,70 @@
+{
+  "query": "copper OR spliceprotocol",
+  "orderObject": "sha256-eaf5fe3f4a909b7255bfc591ed08852a2a9ffcf57cfa6f167d0b3f31fe6e446f",
+  "contractObject": "sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08",
+  "planRoot": "sha256-14c49e9dbd53e09ed289baa561ae8bfbec11e391f7b9be313eb5796d3ac78369",
+  "resultRoot": "sha256-d8030cd211aefcce4f27cb0216954413e35376c26e8bdf9af8a97983ac2c5c10",
+  "decision": {
+    "order": "copper",
+    "verdict": "unresolved",
+    "histories": 16,
+    "met": 2,
+    "not_met": 14,
+    "reasons": {
+      "matching_edits": 2,
+      "short_file": 12,
+      "split_edit": 2
+    },
+    "reads": 2,
+    "best": [
+      "P3",
+      "C3"
+    ],
+    "cost": {
+      "P3": 2,
+      "C3": 2
+    },
+    "witness": {
+      "met": {
+        "cells": [
+          "-",
+          "A/480000",
+          "A/480000",
+          "-",
+          "B/480000",
+          "A/480000"
+        ],
+        "program": {
+          "slot": "P3",
+          "file": "A/480000"
+        },
+        "clean": {
+          "slot": "C3",
+          "file": "A/480000"
+        },
+        "reason": "matching_edits",
+        "ok": true
+      },
+      "not_met": {
+        "cells": [
+          "-",
+          "A/480000",
+          "A/479999",
+          "-",
+          "B/480000",
+          "A/480000"
+        ],
+        "program": {
+          "slot": "P3",
+          "file": "A/479999"
+        },
+        "clean": {
+          "slot": "C3",
+          "file": "A/480000"
+        },
+        "reason": "short_file",
+        "ok": false
+      }
+    }
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "query": "juniper OR spliceprotocol",
+  "orderObject": "sha256-5f43a7c70fa23d3e17a53de0e4141f0cdf85ce90517356e09b69f4ccd19ba981",
+  "contractObject": "sha256-64b078e823c6cb408e6e0333d725154b12f1e063687ee982fac21d1ba7217f08",
+  "planRoot": "sha256-b866b257cdeb63f6a417491c5a166c1b64bdeec63f0c94260d8abad35e8a6e28",
+  "resultRoot": "sha256-5853d881545357ad3b44fecdbdec211f23d0801828cb6e2362c40c005a6a1c5e",
+  "decision": {
+    "order": "juniper",
+    "verdict": "unresolved",
+    "histories": 12,
+    "met": 9,
+    "not_met": 3,
+    "reasons": {
+      "matching_edits": 9,
+      "short_file": 2,
+      "split_edit": 1
+    },
+    "reads": 1,
+    "best": [
+      "P3"
+    ],
+    "cost": {
+      "P1": 2,
+      "P3": 1,
+      "C1": 2
+    },
+    "witness": {
+      "met": {
+        "cells": [
+          "-",
+          "A/480000",
+          "A/480000",
+          "-",
+          "A/480000",
+          "-"
+        ],
+        "program": {
+          "slot": "P3",
+          "file": "A/480000"
+        },
+        "clean": {
+          "slot": "C2",
+          "file": "A/480000"
+        },
+        "reason": "matching_edits",
+        "ok": true
+      },
+      "not_met": {
+        "cells": [
+          "-",
+          "A/480000",
+          "A/479999",
+          "-",
+          "A/480000",
+          "-"
+        ],
+        "program": {
+          "slot": "P3",
+          "file": "A/479999"
+        },
+        "clean": {
+          "slot": "C2",
+          "file": "A/480000"
+        },
+        "reason": "short_file",
+        "ok": false
+      }
+    }
+  }
+}

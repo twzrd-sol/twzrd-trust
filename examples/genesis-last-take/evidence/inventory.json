@@ -1,0 +1,14 @@
+{
+  "histories": 15625,
+  "passed": 1922,
+  "inventories": 1225,
+  "withoutSequence": {
+    "met": 18,
+    "not_met": 800,
+    "unresolved": 407
+  },
+  "anyMatchingPair": {
+    "approved": 6866,
+    "falseApprovals": 4944
+  }
+}
