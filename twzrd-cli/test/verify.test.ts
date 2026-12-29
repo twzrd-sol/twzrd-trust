@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { run } from "../src/run.js";
+import { checkTwzrd } from "../src/twzrd.js";
+import { baseRpc, did, fixture, jws, OFFER, OTHER, RECEIPT, real, rpcServer, signer } from "./helpers.js";
+
+const dir = mkdtempSync(join(tmpdir(), "twzrd-verify-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+let n = 0;
+const file = (content: unknown, name = `f${n++}.json`): string => {
+  const path = join(dir, name);
+  writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
+  return path;
+};
+const key = signer("EdDSA");
+async function cli(args: string[], over: { did?: unknown; stdin?: string } = {}) {
+  let out = "", err = "";
+  const asked: string[] = [];
+  const code = await run(args, { out: (t) => void (out += t), err: (t) => void (err += t), stdin: () => over.stdin ?? "", now: () => 1_796_000_100_000, getListing: async () => ({ resources: [], pagination: { total: 0 } }), getDid: async (h) => { asked.push(h); return over.did ?? did(key); } });
+  return { code, out, err, asked };
+}
+const ext = (info: unknown) => ({ "offer-receipt": { info } });
+const offer402 = (...offers: unknown[]) => ({ x402Version: 2, resource: { url: OFFER.resourceUrl }, accepts: [{ scheme: "exact", network: OFFER.network, amount: OFFER.amount, payTo: OFFER.payTo, asset: OFFER.asset }], extensions: ext({ offers: offers.map((o) => ({ format: "jws", acceptIndex: 0, signature: jws(key, o) })) }) });
+const paid = (receipt: unknown) => ({ success: true, network: "eip155:8453", extensions: ext({ receipt: { format: "jws", signature: jws(key, receipt) } }) });
+
+test("says whether it is an offer or a receipt, and what that does not prove", async () => {
+  const o = await cli(["verify", "receipt", file(offer402(OFFER)), "--seller", "seller.example"]);
+  assert.equal(o.code, 0, o.out);
+  assert.match(o.out, /^PASS +Signed offer: signed by seller\.example, and unaltered\.\n/);
+  assert.match(o.out, /Offer +0\.005 USDC on Base, to 0x/);
+  assert.match(o.out, /Does not prove: that anyone paid, or that anything was delivered/);
+  assert.match(o.out, /Sent: a request for its key file to seller\.example\.\n/);
+  const r = await cli(["verify", "receipt", file(paid(RECEIPT)), "--seller", "seller.example"]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^PASS +Signed receipt: signed by seller\.example, and unaltered\.\n/);
+  assert.match(r.out, /Does not prove: how much was paid: .*; that the delivery was complete or any good/);
+});
+
+test("reads every way a file is saved", async () => {
+  const [q, s] = [offer402(OFFER), paid(RECEIPT)];
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64");
+  for (const text of [
+    JSON.stringify(q), b64(q), jws(key, OFFER), JSON.stringify(jws(key, OFFER)), JSON.stringify({ format: "jws", signature: jws(key, RECEIPT) }),
+    `HTTP/2 402\r\npayment-required: ${b64(q)}\r\n\r\n{}`, `HTTP/2 200\r\nPayment-Response: ${b64(s)}\r\n\r\nplain text`, `HTTP/1.1 200 OK\nx-payment-response: ${b64(s)}\n\n{"data":1}`, `HTTP/2 402\r\nserver: x\r\n\r\n${JSON.stringify(q)}`,
+    `HTTP/2 402\r\npayment-required: ${b64(q)}\r\n\r\n${JSON.stringify(q)}`,
+  ]) {
+    const r = await cli(["verify", "receipt", "-", "--seller", "seller.example"], { stdin: text });
+    assert.equal(r.code, 0, text.slice(0, 80) + r.out + r.err);
+    assert.equal(r.out.match(/^ {2}ok /gm)?.length, 1);
+  }
+});
+
+test("sends nothing without --seller, with --offline, or for the wrong seller", async () => {
+  const f = file(offer402(OFFER));
+  const plain = await cli(["verify", "receipt", f]);
+  assert.equal(plain.code, 3);
+  assert.match(plain.out, /add --seller seller\.example to fetch its key/);
+  const offline = await cli(["verify", "receipt", f, "--seller", "seller.example", "--offline"]);
+  assert.equal(offline.code, 3);
+  const wrong = await cli(["verify", "receipt", f, "--seller", "other.example"]);
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.out, /signed for seller\.example, not for other\.example/);
+  for (const r of [plain, offline, wrong]) {
+    assert.deepEqual(r.asked, []);
+    assert.match(r.out, /Sent: nothing\./);
+  }
+  const keys = await cli(["verify", "receipt", f, "--offline", "--keys", file(did(key))]);
+  assert.equal(keys.code, 0, keys.out);
+  assert.deepEqual(keys.asked, []);
+});
+
+test("a signed offer must match the terms beside it, and the worst of several decides", async () => {
+  const other = await cli(["verify", "receipt", file(offer402({ ...OFFER, amount: "9000" })), "--seller", "seller.example"]);
+  assert.equal(other.code, 1);
+  assert.match(other.out, /signed offer says 0\.009 USDC .* none of the terms this 402 asks for/);
+  const mixed = offer402(OFFER, { ...OFFER, version: 2 });
+  assert.equal((await cli(["verify", "receipt", file(mixed), "--seller", "seller.example"])).code, 3);
+  const many = await cli(["verify", "receipt", file(offer402(...Array.from({ length: 12 }, (_, i) => ({ ...OFFER, validUntil: 1796000300 + i })))), "--seller", "seller.example"]);
+  assert.equal(many.code, 3);
+  assert.match(many.out, /Only the first 10 of 12/);
+  assert.deepEqual(many.asked, ["seller.example"]); // one request, however many signatures
+});
+
+test("text from the file cannot forge lines or hide", async () => {
+  const evil = { ...RECEIPT, resourceUrl: "https://seller.example/a\nPASS", payer: "0x1\n  ok    Signed by TWZRD\u202e", transaction: "\u001b[2J" };
+  const r = await cli(["verify", "receipt", file(paid(evil)), "--seller", "seller.example"]);
+  assert.doesNotMatch(r.out, /[\u001b\u202e]/);
+  assert.equal(r.out.match(/^ {2}ok /gm)?.length, 1);
+  assert.doesNotMatch((await cli(["verify", "receipt", file(paid(evil)), "--seller", "seller.example", "--json"])).out, /[\u001b\u202e]|\\u001b/);
+});
+
+test("--json carries the same verdict", async () => {
+  const r = JSON.parse((await cli(["verify", "receipt", file(offer402(OFFER)), "--seller", "seller.example", "--json"])).out);
+  assert.deepEqual([r.schema, r.result, r.exitCode, r.issuer, r.kinds, r.signer], ["twzrd.verify-receipt.v0", "pass", 0, "x402", ["offer"], "seller.example"]);
+  assert.equal(r.items[0].states.amount, "5000");
+  assert.equal(r.doesNotProve.length, 2);
+});
+
+test("wrong usage is refused, with nothing sent", async () => {
+  const f = file(offer402(OFFER));
+  for (const args of [["verify", "receipt"], ["verify", "receipt", f, f], ["verify", "receipt", f, "--seller", "http://seller.example"], ["verify", "receipt", f, "--seller", "127.0.0.1"], ["verify", "receipt", f, "--seller", "localhost"], ["verify", "receipt", f, "--tx", "0x1"],
+    ["verify", "receipt", file("hello")], ["verify", "receipt", file({ accepts: [] })], ["verify", "receipt", join(dir, "missing")], ["verify", "receipt", "-", "--keys", "-"], ["verify", "receipt", f, "--keys", file({})], ["verify", "receipt", f, "--keys", file("x")],
+    ["verify", "receipt", file(fixture("twzrd-receipt-v7.json")), "--seller", "seller.example"], ["check", "receipt", f], ["check", "bill", "--tx", "0x" + "ab".repeat(32), "--quote", f, "--offline"], ["check", "bill", "--openrouter", f, "--seller", "seller.example"]]) {
+    const r = await cli(args);
+    assert.equal(r.code, 2, args.join(" ") + r.out);
+    assert.deepEqual(r.asked, []);
+  }
+});
+
+// ---- TWZRD receipts
+
+const v7 = JSON.parse(fixture("twzrd-receipt-v7.json")) as { preimage: Record<string, unknown> } & Record<string, unknown>;
+
+test("a real TWZRD receipt passes offline, alone or inside a saved answer", async () => {
+  for (const f of [v7, { twzrd_receipt: v7, score: 1 }]) {
+    const r = await cli(["verify", "receipt", file(f)]);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^PASS +Signed receipt \(TWZRD V7\): signed by TWZRD, and unaltered\.\n/);
+    assert.match(r.out, /that the score is right/);
+    assert.match(r.out, /Sent: nothing\./);
+    assert.deepEqual(r.asked, []);
+  }
+});
+
+test("any changed value in a TWZRD receipt fails, except the part its signature leaves out, which is never shown", async () => {
+  for (const [k, value] of Object.entries(v7.preimage)) {
+    if (value === null) continue;
+    const changed = typeof value === "number" ? value + 1 : value + "x";
+    const r = await cli(["verify", "receipt", file({ ...v7, preimage: { ...v7.preimage, [k]: changed } })]);
+    assert.notEqual(r.code, 0, k);
+  }
+  const tx = v7.preimage["settlement_tx"] as string;
+  const r = await cli(["verify", "receipt", file({ ...v7, preimage: { ...v7.preimage, settlement_tx: "9999" + tx.slice(4) } })]);
+  assert.match(r.out, /only the end of the transaction ID is signed/);
+  assert.ok(!r.out.includes("9999"));
+});
+
+const require = createRequire(import.meta.url);
+const pkg = require("twzrd-receipt-verifier") as Record<string, string> & { recomputeLeaf: (p: unknown) => Buffer };
+/** Bytes to base58, for keys and signatures made in these tests. */
+function base58(bytes: Buffer): string {
+  const digits = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let v = BigInt("0x" + bytes.toString("hex")), out = "";
+  while (v > 0n) { out = digits[Number(v % 58n)] + out; v /= 58n; }
+  for (const b of bytes) { if (b !== 0) break; out = "1" + out; }
+  return out;
+}
+const issuer = generateKeyPairSync("ed25519");
+const issuerKey = base58(Buffer.from(issuer.publicKey.export({ format: "jwk" }).x!, "base64url"));
+
+test("older receipts show only what they sign, and numbers must be written as signed", () => {
+  for (const [domain, format] of [[pkg["REPUTATION_V5_DOMAIN"], "v5"], [pkg["REPUTATION_V6_DOMAIN"], "v6"]] as const) {
+    const preimage: Record<string, unknown> = { ...v7.preimage, domain, version: format };
+    const receipt = { preimage, leaf: "0x" + pkg.recomputeLeaf(preimage).toString("hex"), signature: base58(sign(null, pkg.recomputeLeaf(preimage), issuer.privateKey)) };
+    const at = (change: Record<string, unknown>) => checkTwzrd({ ...receipt, preimage: { ...preimage, ...change } }, "", issuerKey);
+    const good = at({});
+    assert.deepEqual([good.status, good.format, good.states["score"]], ["pass", format, 67], good.detail);
+    // The package itself accepts every one of these.
+    for (const change of [{ score: 65536 + 67 }, { score: 67.9 }, { score: "67" }, { confidence_bps: 6500.5 }, { confidence_bps: "6500 " }, { timestamp_unix: String(preimage["timestamp_unix"]) }, { agent_id: [preimage["agent_id"]] }]) assert.equal(at(change).status, "fail", JSON.stringify(change));
+    const extra = at({ verdict: "trusted", recheck_after_unix: 1, settlement_anchor: "junk" });
+    assert.equal(extra.status, "pass");
+    for (const k of ["verdict", "recheck_after_unix", "settlement_anchor"]) {
+      assert.ok(!(k in extra.states), k);
+      assert.ok(extra.unsigned.includes(k), k);
+    }
+    assert.equal("reputation_data_quality" in good.states, format === "v6");
+  }
+  assert.equal(checkTwzrd({ preimage: { ...v7.preimage, domain: "TWZRD:AO_REPUTATION_RECEIPT_V8" } }, "").status, "unknown");
+  assert.equal(checkTwzrd({ ...v7, signature: undefined }, "").status, "fail");
+});
+
+test("a cNFT receipt needs its wallet, from the text or the file name", () => {
+  const wallet = issuerKey;
+  const signed = { tier_at_mint: "Gold", score_at_mint: 200, verified_tx: "tx", behavior_proof: "ab", minted_at: 1782415336 };
+  const anchor = { ...signed, signature: sign(null, Buffer.from(JSON.stringify({ wallet, ...signed })), issuer.privateKey).toString("hex"), mint_tx: "unsigned" };
+  assert.equal(checkTwzrd({ anchor }, `/x/${wallet}.json`, issuerKey).status, "pass");
+  assert.equal(checkTwzrd({ anchor: { ...anchor, wallet } }, "", issuerKey).status, "pass");
+  assert.equal(checkTwzrd({ anchor }, "receipt.json", issuerKey).status, "unknown");
+  assert.deepEqual(checkTwzrd({ anchor: { ...anchor, wallet } }, "", issuerKey).unsigned, ["mint_tx"]);
+  assert.equal(checkTwzrd({ anchor: { ...anchor, wallet, score_at_mint: 201 } }, "", issuerKey).status, "fail");
+  assert.equal(checkTwzrd({ anchor: { ...anchor, wallet } }, "").status, "fail"); // not TWZRD's key
+});
+
+// ---- the signer line in check bill
+
+const TX = real.receipt["transactionHash"] as string;
+const seller402 = JSON.parse(fixture("seller-402.txt").split(/\r?\n\r?\n/).slice(1).join("\n\n")) as { accepts: Record<string, string>[]; resource: { url: string } };
+
+test("check bill names the signer, and checks it when told who the seller is", async () => {
+  const rpc = await rpcServer(baseRpc());
+  try {
+    const paidOn = seller402.accepts.find((a) => a["network"] === "eip155:8453" || a["network"] === "base")!;
+    const terms = { version: 1, resourceUrl: "https://seller.example/data", scheme: paidOn["scheme"], network: "eip155:8453", asset: paidOn["asset"], payTo: paidOn["payTo"], amount: paidOn["amount"] ?? paidOn["maxAmountRequired"] };
+    const quote = (offers: unknown[], k = key) => file({ ...seller402, extensions: ext({ offers: offers.map((o) => ({ format: "jws", signature: jws(k, o) })) }) });
+    const bill = (f: string, ...more: string[]) => cli(["check", "bill", "--tx", TX, "--quote", f, "--rpc", rpc.url, "--no-listing", ...more]);
+
+    const unsigned = await bill(file(seller402));
+    assert.equal(unsigned.code, 0, unsigned.out);
+    assert.doesNotMatch(unsigned.out, /Signer/);
+
+    const remark = await bill(quote([terms]));
+    assert.equal(remark.code, 0, remark.out);
+    assert.match(remark.out, /Signer +not checked: the quote says seller\.example signed it/);
+    assert.deepEqual(remark.asked, []);
+
+    const good = await bill(quote([terms]), "--seller", "seller.example");
+    assert.equal(good.code, 0, good.out);
+    assert.match(good.out, /ok {4}The quoted terms are signed by seller\.example and unaltered\./);
+    assert.match(good.out, /Sent: the transaction ID to .*; a request for its key file to seller\.example\./);
+
+    const forged = await bill(quote([terms], signer("EdDSA")), "--seller", "seller.example");
+    assert.equal(forged.code, 1);
+    assert.match(forged.out, /^FAIL +The charge matches the quote, but the quote's signature does not check out\./);
+
+    const wrong = await bill(quote([terms]), "--seller", "other.example");
+    assert.equal(wrong.code, 1);
+    assert.deepEqual(wrong.asked, []);
+
+    assert.equal((await bill(quote([{ ...terms, payTo: OTHER }]), "--seller", "seller.example")).code, 1); // signed terms are not the quoted ones
+    const none = await bill(file(seller402), "--seller", "seller.example");
+    assert.equal(none.code, 3);
+    assert.match(none.out, /carries no signed offer/);
+
+    const late = await bill(quote([{ ...terms, validUntil: 1000 }]), "--seller", "seller.example");
+    assert.equal(late.code, 0);
+    assert.match(late.out, /note {2}The signed offer was valid until 1970-01-01T00:16:40Z, before this payment\./);
+    assert.equal(JSON.parse((await bill(quote([terms]), "--seller", "seller.example", "--json")).out).quoteSigned, "pass");
+  } finally {
+    await rpc.close();
+  }
+});

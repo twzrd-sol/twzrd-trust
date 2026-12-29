@@ -109,7 +109,7 @@ test("usage errors exit 2 and send nothing", async () => {
 });
 
 test("help and version exit 0", async () => {
-  assert.match((await cli(["--help"])).out, /never asks for a wallet or a key and never pays/);
+  assert.match((await cli(["--help"])).out, /never asks for a wallet or a private key and never pays/);
   assert.equal((await cli(["--version"])).out, "0.1.0\n");
   assert.equal(fixture("seller-402.txt").length > 0, true);
 });

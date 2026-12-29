@@ -1,23 +1,23 @@
-import { readFileSync, statSync } from "node:fs";
-import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { judge, type Bill } from "./bill.js";
 import { DEFAULT_RPC, networkOf, readBase, readSolana, rpcOver } from "./chain.js";
 import { allowedUrl, getJson, hostOf, NetError } from "./http.js";
 import { LISTING_URL, readListing, type Listing } from "./listing.js";
-import { dollars, judgeCost, parseCall, perMillion, pricesUrl, ResponseError, type Call } from "./openrouter.js";
-import { parseQuote, QuoteError, type Quote } from "./quote.js";
+import { dollars, judgeCost, parseCall, perMillion, pricesUrl, type Call } from "./openrouter.js";
+import { parseQuote, type Quote } from "./quote.js";
+import { EXIT, fileName, isoTime, print, read, Usage, type Io } from "./report.js";
 import { clean, usdc } from "./util.js";
+import { quoteSigner, trustFrom, verifyReceipt } from "./verify.js";
 
 export const VERSION = "0.1.0";
-const MB = 1024 * 1024;
 
 const HELP = `twzrd ${VERSION}
 
   twzrd check bill --tx ID --quote FILE
   twzrd check bill --openrouter FILE
+  twzrd verify receipt FILE
 
-Reads only: it never asks for a wallet or a key and never pays.
+Reads only: it never asks for a wallet or a private key and never pays.
 
 An x402 payment: compares what it really cost, read from the chain, with what the
 seller quoted.
@@ -28,6 +28,7 @@ seller quoted.
   --payer ADDR    your wallet, when several wallets paid in one transaction
   --rpc URL       your own RPC server (default: the public one for the network)
   --no-listing    do not look up the seller's public listed price
+  --seller HOST   also check that this site signed the quote
 
 An OpenRouter call: compares the cost in the response with its tokens at the
 price OpenRouter lists for the provider that served it.
@@ -37,28 +38,24 @@ price OpenRouter lists for the provider that served it.
   --model NAME       the OpenRouter model, when a proxy renamed it in the response
   --provider NAME    the provider, when the response does not name it
 
+A signed receipt or offer: checks who signed it and that it was not altered. FILE is
+a TWZRD receipt, or a saved x402 response that carries a signed receipt (after you
+paid) or a signed offer (the 402, before you pay). "-" reads stdin.
+
+  --seller HOST   the site you dealt with, such as api.example.com. The signer's key
+                  is fetched from this site only, and only when the file names it too
+  --keys FILE     the signer's public key as you saved it: did.json, a JWKS or a JWK
+  --offline       send nothing
+
   --json          machine-readable output
 
-Exit code: 0 the charge matches, 1 it does not, 2 wrong usage, 3 could not be fully
-checked.
+Exit code: 0 it checks out, 1 it does not, 2 wrong usage, 3 could not be fully checked.
 
 Sent out: the transaction ID goes to the RPC server. The seller's address goes to
 Coinbase's public x402 listing, unless you use --no-listing. For an OpenRouter call,
-only the model's name goes to OpenRouter. Nothing goes to TWZRD.
+only the model's name goes to OpenRouter. --seller asks that site for its key file,
+https://HOST/.well-known/did.json. Nothing goes to TWZRD.
 `;
-
-export interface Io {
-  out: (text: string) => void;
-  err: (text: string) => void;
-  stdin: () => string;
-  /** Reads the public listing; replaced in tests. */
-  getListing?: (url: string) => Promise<unknown>;
-  /** Reads OpenRouter's public price page; replaced in tests. */
-  getPrices?: (url: string) => Promise<unknown>;
-  now?: () => number;
-}
-
-class Usage extends Error {}
 
 function options(argv: string[]) {
   try {
@@ -68,6 +65,7 @@ function options(argv: string[]) {
       options: {
         tx: { type: "string" }, quote: { type: "string" }, payer: { type: "string" }, rpc: { type: "string" },
         openrouter: { type: "string" }, prices: { type: "string" }, model: { type: "string" }, provider: { type: "string" },
+        seller: { type: "string" }, keys: { type: "string" }, offline: { type: "boolean" },
         "no-listing": { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" }, version: { type: "boolean" },
       },
     });
@@ -75,44 +73,6 @@ function options(argv: string[]) {
     throw new Usage(e instanceof Error ? e.message : "bad arguments");
   }
 }
-
-function read<T>(file: string, what: string, maxMb: number, io: Io, parse: (text: string) => T): T {
-  let text: string;
-  try {
-    if (file !== "-" && statSync(file).size > maxMb * MB) throw new Usage(`the ${what} file is larger than ${maxMb} MB`);
-    text = file === "-" ? io.stdin() : readFileSync(file, "utf8");
-  } catch (e) {
-    if (e instanceof Usage) throw e;
-    throw new Usage(`cannot read the ${what} file ${file}`);
-  }
-  try {
-    return parse(text);
-  } catch (e) {
-    if (e instanceof QuoteError || e instanceof ResponseError) throw new Usage(e.message);
-    if (e instanceof SyntaxError) throw new Usage(`the ${what} file is not JSON`);
-    throw e;
-  }
-}
-const fileName = (file: string): string => (file === "-" ? "stdin" : clean(basename(file)));
-const isoTime = (unix: number): string => new Date(unix * 1000).toISOString().replace(".000Z", "Z");
-
-const MARK = { pass: "ok  ", fail: "FAIL", unknown: "?   " };
-interface Report {
-  headline: string;
-  rows: [string, string][];
-  checks: { status: keyof typeof MARK; detail: string }[];
-  notes: string[];
-  notChecked: string[];
-  sent: string[];
-}
-const print = (r: Report): string => [
-  r.headline, "",
-  ...r.rows.map(([k, t]) => `  ${k.padEnd(9)}${t}`), ...(r.rows.length ? [""] : []),
-  ...r.checks.map((c) => `  ${MARK[c.status]}  ${clean(c.detail, 1000)}`),
-  ...r.notes.map((n) => `  note  ${n}`), "",
-  `  Not checked: ${r.notChecked.join("; ")}.`,
-  `  Sent: ${r.sent.length ? r.sent.join("; ") : "nothing"}.`, "",
-].join("\n");
 
 function listingLine(bill: Bill, listing: Listing | null, why: string | null): string | null {
   if (listing === null) return why === null ? null : `not checked: ${why}`;
@@ -131,9 +91,9 @@ const HEADLINE = {
   pass: "PASS        You were charged what you were quoted.",
   warn: "PASS, BUT CHECK THE PRICE   You were charged what you were quoted, and that is more than the seller lists today.",
   fail: "FAIL        This charge does not match the quote.",
+  signature: "FAIL        The charge matches the quote, but the quote's signature does not check out.",
   incomplete: "INCOMPLETE  This bill could not be fully checked.",
 };
-const EXIT = { pass: 0, fail: 1, incomplete: 3 };
 
 const COST_HEADLINE = {
   pass: "PASS        This call cost what the provider's listed price comes to.",
@@ -152,6 +112,9 @@ async function openrouter(v: { openrouter: string; prices?: string; model?: stri
   let problem: string | null = null;
   let readUnix: number | null = null;
   const sent: string[] = [];
+  /** What --model or --provider replaced. */
+  const named = (given: string | undefined, was: string | null): string =>
+    given === undefined || given === was ? "" : `  (you named it; the response ${was === null ? "names none" : `says ${clean(was)}`})`;
   if (v.prices !== undefined) page = read(v.prices, "price", 8, io, (t) => JSON.parse(t) as unknown);
   else if (url === null) problem = `The response names the model ${call.model === null ? "nowhere" : `"${clean(call.model)}"`}, which is not an OpenRouter model name. Name it with --model.`;
   else {
@@ -178,6 +141,8 @@ async function openrouter(v: { openrouter: string; prices?: string; model?: stri
     io.out(JSON.stringify({
       schema: "twzrd.check-bill-openrouter.v0", result: bill.result, exitCode: code,
       id: call.id === null ? null : clean(call.id), model: call.model === null ? null : clean(call.model), provider: call.provider === null ? null : clean(call.provider),
+      // As the response has them, before --model and --provider.
+      inResponse: { model: saved.model === null ? null : clean(saved.model), provider: saved.provider === null ? null : clean(saved.provider) },
       serviceTier: call.tier === null ? null : clean(call.tier), createdAtUnix: call.createdUnix, pricesReadAtUnix: readUnix,
       // Dollars as exact decimal strings.
       costUsd: cost === null ? null : dollars(cost), listedUsd: bill.expected === null ? null : dollars(bill.expected),
@@ -196,8 +161,8 @@ async function openrouter(v: { openrouter: string; prices?: string; model?: stri
     const { prompt, completion, cacheRead } = bill.price;
     rows.push(["Price", `${perMillion(prompt)} in, ${cacheRead === null ? "" : `${perMillion(cacheRead)} cached, `}${perMillion(completion)} out, USD per million  (${v.prices === undefined ? `openrouter.ai, ${clean(bill.endpoint)}` : fileName(v.prices)})`]);
   }
-  if (call.model !== null) rows.push(["Model", clean(call.model) + (v.model === undefined ? "" : "  (you named it)")]);
-  if (call.provider !== null) rows.push(["Provider", `${clean(call.provider)}${v.provider === undefined ? "" : "  (you named it)"}`]);
+  if (call.model !== null) rows.push(["Model", clean(call.model) + named(v.model, saved.model)]);
+  if (call.provider !== null) rows.push(["Provider", clean(call.provider) + named(v.provider, saved.provider)]);
   if (call.createdUnix !== null) rows.push(["Date", isoTime(call.createdUnix)]);
   if (call.id !== null) rows.push(["Call", clean(call.id)]);
   io.out(print({ headline: COST_HEADLINE[bill.result], rows, checks: bill.checks, notes: [], notChecked, sent }));
@@ -210,13 +175,20 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const { values: v, positionals: p } = options(argv);
     if (v.version) return io.out(VERSION + "\n"), 0;
     if (v.help || (argv.length === 0)) return io.out(HELP), 0;
-    if (p.length !== 2 || p[0] !== "check" || p[1] !== "bill") throw new Usage('the only command is "check bill"');
-    const only = (names: ("tx" | "quote" | "payer" | "rpc" | "no-listing" | "prices" | "model" | "provider")[], why: string): void => {
+    const only = (names: Exclude<keyof typeof v, "json" | "help" | "version">[], why: string): void => {
       const extra = names.find((n) => v[n] !== undefined);
       if (extra !== undefined) throw new Usage(`--${extra} ${why}`);
     };
+    const command = p.slice(0, 2).join(" ");
+    if (command === "verify receipt") {
+      only(["tx", "quote", "payer", "rpc", "no-listing", "openrouter", "prices", "model", "provider"], "is for check bill");
+      if (p.length !== 3) throw new Usage("verify receipt needs one file");
+      return await verifyReceipt(v, p[2]!, io);
+    }
+    if (command !== "check bill" || p.length !== 2) throw new Usage('the commands are "check bill" and "verify receipt"');
+    only(["offline"], "is for verify receipt");
     if (v.openrouter !== undefined) {
-      only(["tx", "quote", "payer", "rpc", "no-listing"], "is for x402 payments and cannot be used with --openrouter");
+      only(["tx", "quote", "payer", "rpc", "no-listing", "seller", "keys"], "is for x402 payments and cannot be used with --openrouter");
       return await openrouter({ ...v, openrouter: v.openrouter }, io);
     }
     only(["prices", "model", "provider"], "needs --openrouter");
@@ -226,6 +198,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
     if (v.payer !== undefined && !(network === "base" ? /^0x[0-9a-fA-F]{40}$/ : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/).test(v.payer)) throw new Usage(`--payer is not a ${network} address`);
     const rpcUrl = v.rpc ?? DEFAULT_RPC[network];
     if (!allowedUrl(rpcUrl)) throw new Usage("--rpc must be an https URL, or http on this machine");
+    if (v.quote === "-" && v.keys === "-") throw new Usage("only one file can come from stdin");
+    const sent = [`the transaction ID to ${hostOf(rpcUrl)}`];
+    const trust = trustFrom(v, io, sent);
     const quote = read(v.quote, "quote", 1, io, parseQuote);
 
     let bill: Bill;
@@ -241,9 +216,16 @@ export async function run(argv: string[], io: Io): Promise<number> {
       bill = { result: "incomplete", checks: [{ id: "transaction", status: "unknown", detail: `Could not read the chain: ${e.message}.` }], settled: null, payer: null, payTo: null, offer: null };
     }
 
+    const matches = bill.result === "pass";
+    const signer = await quoteSigner(quote, bill.offer, settlement?.timeUnix ?? null, trust);
+    if (signer.check !== null) {
+      bill.checks.push(signer.check);
+      if (signer.check.status === "fail") bill.result = "fail";
+      else if (signer.check.status === "unknown" && matches) bill.result = "incomplete";
+    }
+
     let listing: Listing | null = null;
     let listingWhy: string | null = null;
-    const sent = [`the transaction ID to ${hostOf(rpcUrl)}`];
     if (bill.settled !== null && bill.payTo !== null) {
       if (v["no-listing"]) listingWhy = "you used --no-listing";
       else if (quote.resource === null) listingWhy = "the quote names no URL";
@@ -260,6 +242,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const listed = listingLine(bill, listing, listingWhy);
     const above = aboveListing(bill, listing);
     const notes = quote.headerBodyDiffer ? ["The 402's PAYMENT-REQUIRED header and its body quote different terms. The header was used."] : [];
+    notes.push(...signer.notes);
     const notChecked = ["whether the seller delivered what you bought", quote.dateUnix === null ? "when your quote was issued: it has no date, and if you saved it after paying, the seller may have changed it since" : "the date on your quote, which comes from the seller's server and is not signed"];
     const code = EXIT[bill.result];
 
@@ -272,6 +255,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         settledAtomic: bill.settled?.toString() ?? null, quotedAtomic: bill.offer?.amount?.toString() ?? null, scheme: bill.offer ? clean(bill.offer.scheme) : null,
         payer: bill.payer, payTo: bill.payTo === null ? null : clean(bill.payTo), resource: quote.resource === null ? null : clean(quote.resource, 2000),
         listing: listing === null ? { state: "not_checked" } : listing.state === "listed" ? { state: "listed", amountsAtomic: listing.amounts.map(String) } : listing,
+        quoteSigned: signer.check !== null ? signer.check.status : signer.remark === null ? "not_signed" : "not_checked",
         notes, notChecked, sent, chainError: problem === null ? null : clean(problem),
       }, null, 2) + "\n");
       return code;
@@ -282,10 +266,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
     if (bill.offer?.amount != null) rows.push(["Quoted", `${bill.offer.scheme === "upto" ? "up to " : ""}${usdc(bill.offer.amount)} USDC  (${fileName(v.quote)})`]);
     if (listed !== null) rows.push(["Listed", clean(listed, 400) + (listing === null ? "" : "  (Coinbase x402 listing)")]);
     if (quote.resource !== null) rows.push(["For", `${clean(quote.resource)}  (your quote)`]);
+    if (signer.remark !== null) rows.push(["Signer", signer.remark]);
     if (bill.payTo !== null) rows.push(["Paid to", clean(bill.payTo)]);
     if (bill.payer !== null) rows.push(["Paid by", clean(bill.payer)]);
     if (settlement?.timeUnix != null) rows.push(["Date", isoTime(settlement.timeUnix)]);
-    io.out(print({ headline: HEADLINE[bill.result === "pass" && above ? "warn" : bill.result], rows, checks: bill.checks, notes, notChecked, sent }));
+    io.out(print({ headline: HEADLINE[bill.result === "pass" && above ? "warn" : bill.result === "fail" && matches ? "signature" : bill.result], rows, checks: bill.checks, notes, notChecked, sent }));
     return code;
   } catch (e) {
     if (e instanceof Usage) {

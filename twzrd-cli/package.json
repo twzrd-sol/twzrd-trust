@@ -1,7 +1,7 @@
 {
   "name": "twzrd",
   "version": "0.1.0",
-  "description": "Check what you were charged against the price you were given: x402 payments and OpenRouter calls. No wallet, no key, no payment.",
+  "description": "Check what you were charged against the price you were given, and who signed a receipt: x402 payments, OpenRouter calls and signed receipts. No wallet, no private key, no payment.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/src/index.js",
@@ -31,9 +31,12 @@
     "url": "git+https://github.com/twzrd-sol/twzrd-trust.git",
     "directory": "twzrd-cli"
   },
-  "keywords": ["x402", "usdc", "base", "solana", "openrouter", "billing", "payments", "cli"],
+  "keywords": ["x402", "usdc", "base", "solana", "openrouter", "billing", "payments", "receipts", "cli"],
   "engines": {
     "node": ">=18.3"
+  },
+  "dependencies": {
+    "twzrd-receipt-verifier": "1.4.6"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

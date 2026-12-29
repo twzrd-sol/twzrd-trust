@@ -1,9 +1,9 @@
 # twzrd
 
 Check a bill against the price you were given: an [x402](https://github.com/x402-foundation/x402) payment against the
-seller's quote, or an [OpenRouter](https://openrouter.ai) call against the listed price.
+seller's quote, or an [OpenRouter](https://openrouter.ai) call against the listed price. Check who signed a receipt or an offer.
 
-It never asks for a wallet or a key, and it never pays.
+It never asks for a wallet or a private key, and it never pays.
 
 ## An x402 payment
 
@@ -71,16 +71,63 @@ curl -s https://openrouter.ai/api/v1/models/openai/gpt-5.2/endpoints > prices.js
 
 After 10 minutes a cost that equals today's price still passes, with the time of the call shown. A different cost is INCOMPLETE,
 because the price may have changed. So is a cost below the list price, and any call that tokens alone do not price: your own
-provider key, server tools, web search, images, audio. If a proxy renamed the model or dropped the provider, name them with
-`--model` and `--provider`.
+provider key, server tools, web search, images, audio.
+
+The price page has to be for the model the response names. OpenRouter prices `:free`, `:batch` and other variants on pages of
+their own, so those are never compared with each other. If a proxy renamed the model or dropped the provider, name them with
+`--model` and `--provider`; the output shows what the response said.
+
+## A signed receipt or offer
+
+Some x402 sellers sign their terms (an offer, in the 402 before you pay) or sign that they served you (a receipt, in the answer
+after you pay). This checks that the text is unaltered and that the seller's own site published the key that signed it.
+
+```bash
+npx twzrd verify receipt answer.txt --seller api.example.com
+```
+
+```text
+PASS        Signed offer: signed by api.example.com, and unaltered.
+
+  Offer    0.001 USDC on Base, to 0x..., until 2026-12-29T09:58:27Z (passed)
+  For      https://api.example.com/v1/data
+  Signer   did:web:api.example.com#key-1
+
+  ok    Unaltered, and signed by api.example.com with a key in api.example.com's published key file.
+
+  Does not prove: that anyone paid, or that anything was delivered; that the site still offers these terms.
+  Sent: a request for its key file to api.example.com.
+```
+
+The file is the 402 or the paid answer as you saved it: JSON, a `PAYMENT-REQUIRED` or `PAYMENT-RESPONSE` header value, the
+output of `curl -i`, or the signature on its own.
+
+`--seller` is the site you dealt with. If the file is signed for another site, or names another signer, the result is FAIL before
+anything is sent. Otherwise the key is read from `https://HOST/.well-known/did.json` on that site and from nowhere else: no
+address in the file is ever followed. Without `--seller`, or with `--offline`, nothing is sent and the result is INCOMPLETE. To
+check offline, save the key file and pass it with `--keys`.
+
+A signature by a bare `did:key` names no site, so it is INCOMPLETE unless you pass that key with `--keys`. So is a signature by
+one site about another, and a key the site no longer lists. Signatures in the EIP-712 format are not verified yet.
+
+`check bill` takes the same `--seller` and `--keys`, and then also checks that the seller signed the terms you were charged on.
+
+**TWZRD receipts** (V5, V6, V7 and cNFT) need no options and no network: the keys are built in.
+
+```bash
+npx twzrd verify receipt twzrd-receipt.json
+```
+
+It shows only the values the signature covers and lists the rest. The payment's transaction ID is signed in part, its last 32
+characters, so only those are shown.
 
 ## Results
 
 | Exit code | Result | Meaning |
 |---|---|---|
-| 0 | PASS | The charge matches the quote or the listed price |
+| 0 | PASS | The charge matches the quote or the listed price; the signature is genuine and from the site you named |
 | 1 | FAIL | It does not |
-| 2 | | Wrong usage, or the file cannot be read as a quote or a response |
+| 2 | | Wrong usage, or the file cannot be read as what it should be |
 | 3 | INCOMPLETE | Something could not be checked; the output says what |
 
 `--json` prints the same facts for scripts. For x402, amounts are strings of atomic USDC (6 decimals) and
@@ -88,7 +135,9 @@ provider key, server tools, web search, images, audio. If a proxy renamed the mo
 
 ## What it cannot tell you
 
-- **Whether the seller delivered.** It checks the money only.
+- **Whether the seller delivered.** A signed receipt is the seller's own word.
+- **What a receipt was for in money.** An x402 receipt names no amount. Use `check bill` for that.
+- **Whether a TWZRD score is right.** The signature shows that TWZRD wrote it.
 - **Whether OpenRouter counted your tokens correctly.** The counts and the cost come from the same response.
 - **What you were quoted, if you saved the quote after paying.** Sellers change prices. When the saved response has a `date`
   header more than two minutes after the payment, the result is INCOMPLETE, whether or not the amounts agree. Without a date it
@@ -100,6 +149,8 @@ provider key, server tools, web search, images, audio. If a proxy renamed the mo
 
 The transaction ID goes to the RPC server: `mainnet.base.org`, `api.mainnet-beta.solana.com` or your `--rpc`. The seller's
 address goes to Coinbase's public x402 listing; `--no-listing` turns that off. For an OpenRouter call, only the model's name goes
-to OpenRouter, and with `--prices` nothing is sent. Nothing goes to TWZRD.
+to OpenRouter, and with `--prices` nothing is sent. With `--seller`, that site gets one request for its key file. Nothing goes to
+TWZRD.
 
-Node 18.3 or newer. No dependencies. MIT.
+Node 18.3 or newer. One dependency, [`twzrd-receipt-verifier`](https://www.npmjs.com/package/twzrd-receipt-verifier), pinned to
+one version. MIT.

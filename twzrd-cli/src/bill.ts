@@ -4,7 +4,7 @@ import { sameAddress, usdc } from "./util.js";
 
 export type Status = "pass" | "fail" | "unknown";
 export interface Check {
-  id: "transaction" | "quote" | "seller" | "amount" | "wallet";
+  id: "transaction" | "quote" | "seller" | "amount" | "wallet" | "signature";
   status: Status;
   detail: string;
 }
@@ -121,7 +121,7 @@ export function judge(quote: Quote, s: Settlement, network: Network, onlyPayer?:
   const back = incoming > 0n ? ` ${usdc(incoming)} USDC also came in.` : "";
   // Each signed authorization moves USDC once, so as many as there are transfers cover them all.
   const signed = s.authorizers.filter((a) => sameAddress(a, payment.from)).length;
-  if (extra.length === 0) add("wallet", "pass", "No other USDC left the paying wallet in this transaction.");
+  if (extra.length === 0) add("wallet", "pass", `No other USDC left the paying wallet in this transaction.${back}`);
   else if (signed >= outgoing.length) add("wallet", "pass", `${usdc(sum(extra))} USDC more left the paying wallet, under ${extra.length} other payment authorization(s) it signed.${back}`);
   else add("wallet", "unknown", `${usdc(sum(extra))} USDC more left the paying wallet in the same transaction, to ${unique(extra.map((t) => t.to)).join(", ")}. The quote does not explain it.${back}`);
   return done();

@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -41,3 +42,21 @@ export const baseRpc = (over: Record<string, unknown> = {}) => (method: string, 
   if (key in over) return over[key];
   return { eth_chainId: "0x2105", eth_getTransactionReceipt: real.receipt, block: real.block, finalized: { ...real.block, number: "0x5f5e100" } }[key];
 };
+
+// ---- signed offers and receipts, with throwaway keys
+
+type Alg = "EdDSA" | "ES256" | "ES256K";
+export const signer = (alg: Alg) => {
+  const { privateKey, publicKey } = alg === "EdDSA" ? generateKeyPairSync("ed25519") : generateKeyPairSync("ec", { namedCurve: alg === "ES256" ? "prime256v1" : "secp256k1" });
+  return { alg, privateKey, jwk: publicKey.export({ format: "jwk" }) as Record<string, unknown> };
+};
+export const b64 = (v: unknown) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
+export const DID = "did:web:seller.example";
+export const KID = `${DID}#k1`;
+export function jws(s: { alg: string; privateKey: KeyObject }, payload: unknown, header: Record<string, unknown> = {}): string {
+  const input = `${b64({ alg: s.alg, kid: KID, ...header })}.${b64(payload)}`;
+  return `${input}.${sign(s.alg === "EdDSA" ? null : "sha256", Buffer.from(input), s.alg === "EdDSA" ? s.privateKey : { key: s.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
+}
+export const OFFER = { version: 1, resourceUrl: "https://seller.example/data", scheme: "exact", network: "eip155:8453", asset: USDC.base, payTo: SELLER, amount: "5000", validUntil: 1796000300 };
+export const RECEIPT = { version: 1, resourceUrl: "https://seller.example/data", network: "eip155:8453", payer: "0x" + "a1".repeat(20), issuedAt: 1796000000, transaction: "0x" + "ab".repeat(32) };
+export const did = (...keys: { jwk: Record<string, unknown>; id?: string }[]) => ({ id: DID, verificationMethod: keys.map((k) => ({ id: k.id ?? KID, publicKeyJwk: k.jwk })) });

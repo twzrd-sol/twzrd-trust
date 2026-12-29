@@ -23,7 +23,7 @@ const answer = (usage: Row = {}, over: Row = {}): string => JSON.stringify({
 });
 const openai = (over: Row = {}, pricing: Row = {}): Row => row({ provider_name: "OpenAI", tag: "openai", ...over }, { prompt: "0.000002", completion: "0.00001", input_cache_read: "0.0000002", ...pricing });
 const at = (usage: Row = {}, over: Row = {}, rows: Row[] = [openai()], readAfter: number | null = 60) =>
-  judgeCost(parseCall(answer(usage, over)), page(...rows), readAfter === null ? null : 1796000000 + readAfter);
+  judgeCost(parseCall(answer(usage, over)), { data: { id: "openai/gpt-5.2", endpoints: rows } }, readAfter === null ? null : 1796000000 + readAfter);
 const last = (b: ReturnType<typeof at>) => b.checks[b.checks.length - 1]!.detail;
 
 test("a real answer matches the listed price of its time, cached input included", () => {
@@ -58,6 +58,65 @@ test("a cost below the list, or none, is reported and never fails", () => {
   assert.match(last(at({ cost: 0.0015 })), /^The cost is 0\.5 times .*batch price or a discount/);
   assert.match(last(at({ cost: 0 })), /cost nothing/);
   for (const cost of [0.0015, 0]) assert.equal(at({ cost }).result, "incomplete");
+});
+
+test("a saved price page for another model, or for no stated model, prices nothing", () => {
+  const saved = (id: unknown, over: Row = {}, cost = 0.003) => judgeCost(parseCall(answer({ cost }, over)), { data: { id, endpoints: [openai()] } }, null);
+  assert.equal(saved("openai/gpt-5.2").result, "pass");
+  assert.equal(saved("OpenAI/GPT-5.2").result, "pass");
+  // The same rates and dearer ones: neither a match nor a mismatch.
+  for (const cost of [0.003, 0.006]) for (const id of ["openai/gpt-5.2-mini", "openai/gpt-5.2:free", "openai/gpt-5.2-20251211"]) {
+    const b = saved(id, {}, cost);
+    assert.deepEqual([b.result, b.expected], ["incomplete", null]);
+    assert.equal(last(b), `The price page is for ${id}, and the response is from openai/gpt-5.2. If they are the same model, add --model ${id}.`);
+  }
+  assert.equal(saved("openai/gpt-5.2", { model: "openai/gpt-5.2:batch" }).result, "incomplete");
+  for (const id of [undefined, null, "", 7]) assert.match(last(saved(id)), /does not say which model it is for/);
+  assert.match(last(saved("openai/gpt-5.2", { model: null })), /does not name its model\. Name it with --model/);
+});
+
+test("a dated name is answered with its model's page, but never with another variant's", () => {
+  // OpenRouter answers openai/gpt-5.2-20251211 with the page whose id is openai/gpt-5.2.
+  assert.equal(at({}, { model: "openai/gpt-5.2-20251211" }).result, "pass");
+  assert.match(last(at({}, { model: "openai/gpt-5.2:batch" })), /^The price page is for openai\/gpt-5\.2, and the response is from openai\/gpt-5\.2:batch\.$/);
+});
+
+test("a listed fee per request is part of the price", () => {
+  const rows = [openai({}, { request: "0.01" })];
+  const whole = at({ cost: 0.013 }, {}, rows);
+  assert.equal(whole.result, "pass");
+  assert.match(last(whole), /plus the listed fee per request\.$/);
+  // Without the fee, or above it, the response does not say what was billed.
+  for (const cost of [0.003, 0.02]) {
+    assert.equal(at({ cost }, {}, rows).result, "incomplete");
+    assert.match(last(at({ cost }, {}, rows)), /a fee per request/);
+  }
+  assert.equal(at({}, {}, [openai({}, { request: "free" })]).result, "incomplete");
+});
+
+test("a response dated after this computer's clock never fails", () => {
+  const twice = (readAfter: number) => at({ cost: 0.006 }, {}, [openai()], readAfter);
+  for (const s of [-120, 0, 600]) assert.equal(twice(s).result, "fail", String(s));
+  for (const s of [-86400, -121, 601]) assert.equal(twice(s).result, "incomplete", String(s));
+  assert.match(last(twice(-86400)), /dated 24 hours after this computer's clock/);
+});
+
+test("a very small call cannot hide a markup in rounding, and is not accused over rounding either", () => {
+  const tiny = (cost: number) => at({ prompt_tokens: 1, completion_tokens: 0, prompt_tokens_details: { cached_tokens: 0 }, cost }, {}, [openai({}, { prompt: "0.00000006" })]);
+  assert.equal(tiny(0.00000006).result, "pass");
+  for (const cost of [0.00000007, 0.00000005]) {
+    assert.equal(tiny(cost).result, "incomplete");
+    assert.match(last(tiny(cost)), /which rounding could explain/);
+  }
+  assert.equal(tiny(0.00000008).result, "fail");
+  // On an ordinary call the same gap is rounding.
+  assert.equal(at({ cost: 0.003000009 }).result, "pass");
+});
+
+test("reasoning with its own listed price is never called a match", () => {
+  const b = at({ completion_tokens_details: { reasoning_tokens: 50 } }, {}, [openai({}, { internal_reasoning: "0.000003" })]);
+  assert.equal(b.result, "incomplete");
+  assert.match(last(b), /its own price for reasoning/);
 });
 
 test("the tier in the answer picks the price, and another tier's price is named", () => {
@@ -122,7 +181,7 @@ test("streams, curl -i output and Responses API answers are read; other files ar
   for (const t of [JSON.stringify(responses), `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: responses })}\n\n`]) {
     const c = parseCall(t);
     assert.deepEqual([c.usage, c.createdUnix, c.provider], [{ prompt: 1000, completion: 100, cached: 400, cacheWrite: 0, reasoning: 0 }, 1796000000, null]);
-    assert.equal(judgeCost({ ...c, provider: "openai" }, page(openai()), 1796000060).result, "pass");
+    assert.equal(judgeCost({ ...c, provider: "openai" }, { data: { id: "openai/gpt-5.2", endpoints: [openai()] } }, 1796000060).result, "pass");
   }
   for (const t of ["", "[]", "null", "not json", "{}", '{"usage":null}', "data: [DONE]", answer({ prompt_tokens: -1 }), answer({ completion_tokens: 1.5 }), JSON.stringify({ usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 9 } })]) assert.throws(() => parseCall(t), ResponseError, t);
 });
@@ -170,6 +229,10 @@ test("a saved price page is used without the network, and names can be given", a
   assert.deepEqual([r.code, r.asked], [0, []]);
   assert.match(r.out, /Sent: nothing\./);
   assert.match(r.out, /when the price page you saved was in force/);
+  assert.match(r.out, /Model +poolside\/laguna-xs-2\.1 {2}\(you named it; the response says laguna-mini\)/);
+  assert.match(r.out, /Provider +poolside {2}\(you named it; the response names none\)/);
+  const j = JSON.parse((await cli(["--openrouter", "-", "--prices", file, "--model", "poolside/laguna-xs-2.1", "--provider", "poolside", "--json"], renamed)).out) as Row;
+  assert.deepEqual([j["model"], j["inResponse"]], ["poolside/laguna-xs-2.1", { model: "laguna-mini", provider: null }]);
   const unnamed = await cli(["--openrouter", "-"], renamed);
   assert.deepEqual([unnamed.code, unnamed.asked], [3, []]);
   assert.match(unnamed.out, /Name it with --model/);

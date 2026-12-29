@@ -1,0 +1,142 @@
+{
+ "note": "Public data, fetched without paying on 2026-12-29: two sellers' real 402 responses with signed offers, and the key files they published that day. Used to check that this tool verifies signatures it did not make.",
+ "offers": {
+  "mart402.com": {
+   "x402Version": 2,
+   "resource": {
+    "url": "https://mart402.com/v1/pdf-info"
+   },
+   "accepts": [
+    {
+     "scheme": "exact",
+     "network": "eip155:8453",
+     "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+     "amount": "1000",
+     "payTo": "0xE3244a21D0d68bFa78b7CAd8C3b8777aDFbB3188",
+     "maxTimeoutSeconds": 120,
+     "extra": {
+      "name": "USD Coin",
+      "version": "2"
+     }
+    }
+   ],
+   "extensions": {
+    "offer-receipt": {
+     "info": {
+      "offers": [
+       {
+        "format": "jws",
+        "acceptIndex": 0,
+        "signature": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6bWFydDQwMi5jb20ja2V5LTEifQ.eyJhbW91bnQiOiIxMDAwIiwiYXNzZXQiOiIweDgzMzU4OWZDRDZlRGI2RTA4ZjRjN0MzMkQ0ZjcxYjU0YmRBMDI5MTMiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMiLCJwYXlUbyI6IjB4RTMyNDRhMjFEMGQ2OGJGYTc4YjdDQWQ4QzNiODc3N2FERmJCMzE4OCIsInJlc291cmNlVXJsIjoiaHR0cHM6Ly9tYXJ0NDAyLmNvbS92MS9wZGYtaW5mbyIsInNjaGVtZSI6ImV4YWN0IiwidmFsaWRVbnRpbCI6MTc5ODUzODMwNywidmVyc2lvbiI6MX0.AGSKF-K12hpucD3OfX6ZDy4S7vomUMgjvCpkVndiuX44aVLfTSxFEl0hD5ttIj8vBHZE-JV0cufxG_L0GheuDQ"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "api.chit402.com": {
+   "x402Version": 2,
+   "resource": {
+    "url": "https://api.xfuel.app/v1/chat/completions"
+   },
+   "accepts": [
+    {
+     "scheme": "exact",
+     "network": "eip155:8453",
+     "amount": "2000",
+     "maxAmountRequired": "2000",
+     "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+     "payTo": "0x23f713411c30BBd9A989c9cbC22EB0b55F7f7334",
+     "maxTimeoutSeconds": 120,
+     "extra": {
+      "name": "USD Coin",
+      "version": "2",
+      "taskId": "chit-87a751fc-818b-4622-9b04-0fa185f64f11",
+      "nonce": "0x092c9959188fe347b6497db3f21e3f083e55dc56f3e3ba480202c02e8b998efa",
+      "expiresAt": 1798538119851
+     }
+    },
+    {
+     "scheme": "exact",
+     "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+     "amount": "2000",
+     "maxAmountRequired": "2000",
+     "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+     "payTo": "ALLdmmAsbUnhHS7x2556449syP5Wz73Gng4gzzLHqsC7",
+     "maxTimeoutSeconds": 120,
+     "extra": {
+      "feePayer": "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww",
+      "taskId": "chit-87a751fc-818b-4622-9b04-0fa185f64f11",
+      "nonce": "0xb4a542f2d545b5ba60cbd6848e855563fa5e8466745f5eec72d2455cafafba34",
+      "expiresAt": 1798538119851
+     }
+    }
+   ],
+   "extensions": {
+    "offer-receipt": {
+     "info": {
+      "offers": [
+       {
+        "format": "jws",
+        "acceptIndex": 0,
+        "signature": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImNoaXQ0MDIteDQwMi1vZmZlcitqd3QiLCJraWQiOiJkaWQ6d2ViOmFwaS5jaGl0NDAyLmNvbSNJdkZwbUMtdlBoa1lfdjB2aWRzcldWVDl1emxFNVhXS1pnQUVPZUpUcTFRIn0.eyJhbW91bnQiOiIyMDAwIiwiYXNzZXQiOiIweDgzMzU4OWZDRDZlRGI2RTA4ZjRjN0MzMkQ0ZjcxYjU0YmRBMDI5MTMiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMiLCJwYXlUbyI6IjB4MjNmNzEzNDExYzMwQkJkOUE5ODljOWNiQzIyRUIwYjU1RjdmNzMzNCIsInJlc291cmNlVXJsIjoiaHR0cHM6Ly9hcGkuY2hpdDQwMi5jb20vdjEvY2hhdC9jb21wbGV0aW9ucyIsInNjaGVtZSI6ImV4YWN0IiwidmFsaWRVbnRpbCI6MTc5ODUzODExOSwidmVyc2lvbiI6MX0.bMmui1i9pmaV20OyjhcdGUTaIPl5hrog4mHOzaVkcoBdzldnp-0MMHXnWD52P2i0HacKu-WKeV9vNy6pmGCNTg"
+       },
+       {
+        "format": "jws",
+        "acceptIndex": 1,
+        "signature": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImNoaXQ0MDIteDQwMi1vZmZlcitqd3QiLCJraWQiOiJkaWQ6d2ViOmFwaS5jaGl0NDAyLmNvbSNJdkZwbUMtdlBoa1lfdjB2aWRzcldWVDl1emxFNVhXS1pnQUVPZUpUcTFRIn0.eyJhbW91bnQiOiIyMDAwIiwiYXNzZXQiOiJFUGpGV2RkNUF1ZnFTU3FlTTJxTjF4enliYXBDOEc0d0VHR2tad3lURHQxdiIsIm5ldHdvcmsiOiJzb2xhbmE6NWV5a3Q0VXNGdjhQOE5KZFRSRXBZMXZ6cUtxWkt2ZHAiLCJwYXlUbyI6IkFMTGRtbUFzYlVuaEhTN3gyNTU2NDQ5c3lQNVd6NzNHbmc0Z3p6TEhxc0M3IiwicmVzb3VyY2VVcmwiOiJodHRwczovL2FwaS5jaGl0NDAyLmNvbS92MS9jaGF0L2NvbXBsZXRpb25zIiwic2NoZW1lIjoiZXhhY3QiLCJ2YWxpZFVudGlsIjoxNzk4NTM4MTE5LCJ2ZXJzaW9uIjoxfQ.adTYFfnMtICcYOs0kEhsEyREXBL4MNJdCMYy2pTul65YF6IiVeBOGl_bIekmMRFv2CUqYXt-mmAiHfV3kbV1GQ"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "dids": {
+  "mart402.com": {
+   "@context": [
+    "https://www.w3.org/ns/did/v1",
+    "https://w3id.org/security/suites/jws-2020/v1"
+   ],
+   "id": "did:web:mart402.com",
+   "verificationMethod": [
+    {
+     "id": "did:web:mart402.com#key-1",
+     "type": "JsonWebKey2020",
+     "controller": "did:web:mart402.com",
+     "publicKeyJwk": {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "osdiih4mXxHQPfVzCNz8StRgc-_Aozr2ReqOhOuLhJQ"
+     }
+    }
+   ],
+   "assertionMethod": [
+    "did:web:mart402.com#key-1"
+   ]
+  },
+  "api.chit402.com": {
+   "@context": [
+    "https://www.w3.org/ns/did/v1",
+    "https://w3id.org/security/suites/jws-2020/v1"
+   ],
+   "id": "did:web:api.chit402.com",
+   "verificationMethod": [
+    {
+     "id": "did:web:api.chit402.com#IvFpmC-vPhkY_v0vidsrWVT9uzlE5XWKZgAEOeJTq1Q",
+     "type": "JsonWebKey2020",
+     "controller": "did:web:api.chit402.com",
+     "publicKeyJwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "_H7J9niXF2tez_MnF25pnrDN7iJ_VC9gBzYYW9gzSPk",
+      "y": "jiorfRc9wtNaRmaFHsQaXNzcWteUA0RnpvD4SWdVl34"
+     }
+    }
+   ],
+   "assertionMethod": [
+    "did:web:api.chit402.com#IvFpmC-vPhkY_v0vidsrWVT9uzlE5XWKZgAEOeJTq1Q"
+   ]
+  }
+ }
+}

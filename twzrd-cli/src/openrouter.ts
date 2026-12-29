@@ -3,10 +3,12 @@ import type { Status } from "./bill.js";
 
 /** Dollars are BigInt units of 1e-30 USD, so every price OpenRouter publishes and every product of it is exact. */
 const DIGITS = 30;
-/** Costs arrive as JSON numbers. A hundredth of a millionth of a dollar covers their rounding. */
+/** A hundredth of a millionth of a dollar: the most that rounding is taken to explain. */
 const TOLERANCE = 10n ** BigInt(DIGITS - 8);
 /** A price list read this soon after a call counts as the price of that call. */
 export const PRICE_SLACK_SECONDS = 600;
+/** How far a response may be dated after this computer's clock before its price list counts as read at another time. */
+const CLOCK_SKEW_SECONDS = 120;
 
 export class ResponseError extends Error {}
 
@@ -172,6 +174,8 @@ interface Priced {
   totals: bigint[];
   pricing: Json;
   doubt: string | null;
+  /** Reasoning has its own listed price, so no total here is the listed one. */
+  split: boolean;
 }
 function priced(e: Endpoint, call: Call): Priced | null {
   const p = priceFor(e.pricing, call);
@@ -181,20 +185,29 @@ function priced(e: Endpoint, call: Call): Priced | null {
   if (input === null || output === null) return null;
   const read = usd(p["input_cache_read"]);
   const writes = ["input_cache_write", "input_cache_write_1h"].map((k) => usd(p[k])).filter((x): x is bigint => x !== null);
-  const base = input * BigInt(prompt - cached - cacheWrite) + output * BigInt(completion) + (read ?? input) * BigInt(cached);
   const fee = usd(p["request"] ?? "0");
+  if (fee === null) return null;
+  const base = input * BigInt(prompt - cached - cacheWrite) + output * BigInt(completion) + (read ?? input) * BigInt(cached) + fee;
   const differs = (key: string, from: bigint): boolean => p[key] !== undefined && usd(p[key]) !== 0n && usd(p[key]) !== from;
+  const split = reasoning > 0 && differs("internal_reasoning", output);
   const doubt = cacheWrite > 0 ? "the response does not say how long the cached text was stored, which changes its price"
     : cached > 0 && read === null ? "this provider lists no price for cached input"
     : positive(p["discount"]) ? "the listed price carries a discount"
     : fee !== 0n ? "the listed price carries a fee per request"
-    : reasoning > 0 && differs("internal_reasoning", output) ? "this provider lists its own price for reasoning"
+    : split ? "this provider lists its own price for reasoning"
     : differs("image", input) ? "this provider lists its own price for images, and the response does not say whether you sent any"
     : differs("audio", input) ? "this provider lists its own price for audio, and the response does not say whether you sent any" : null;
-  return { endpoint: e, totals: cacheWrite > 0 && writes.length > 0 ? writes.map((w) => base + w * BigInt(cacheWrite)) : [base + input * BigInt(cacheWrite)], pricing: p, doubt };
+  return { endpoint: e, totals: cacheWrite > 0 && writes.length > 0 ? writes.map((w) => base + w * BigInt(cacheWrite)) : [base + input * BigInt(cacheWrite)], pricing: p, doubt, split };
 }
 
-const close = (a: bigint, b: bigint): boolean => (a > b ? a - b : b - a) <= TOLERANCE;
+const apart = (a: bigint, b: bigint): bigint => (a > b ? a - b : b - a);
+/** Close enough for rounding to explain. */
+const near = (a: bigint, b: bigint): boolean => apart(a, b) <= TOLERANCE;
+/** The same amount: near, and within a tenth of a percent, so that a tiny call cannot hide a large markup. */
+const same = (a: bigint, b: bigint): boolean => near(a, b) && apart(a, b) * 1000n <= b;
+/** ":free", ":batch" and the like are priced apart from the model they are a variant of. */
+const variant = (model: string): string => /:[^/:]*$/.exec(model)?.[0].toLowerCase() ?? "";
+
 /** How many times b goes into a, to four decimals. */
 export function times(a: bigint, b: bigint): string {
   const n = (a * 100000n / b + 5n) / 10n;
@@ -227,6 +240,13 @@ export function judgeCost(call: Call, page: unknown, readUnix: number | null): C
 
   const all = endpoints(page);
   if (all === null) return done("price", "unknown", "The price page could not be read.");
+  if (call.model === null) return done("price", "unknown", "The response does not name its model. Name it with --model.");
+  const listed = text(record(record(page)["data"])["id"]);
+  if (listed === null) return done("price", "unknown", "The price page does not say which model it is for.");
+  // OpenRouter answers a dated or older name with the page of the model it stands for, under that model's own name.
+  if (readUnix === null ? listed.toLowerCase() !== call.model.toLowerCase() : variant(listed) !== variant(call.model)) {
+    return done("price", "unknown", `The price page is for ${listed}, and the response is from ${call.model}.${readUnix === null ? ` If they are the same model, add --model ${listed}.` : ""}`);
+  }
   if (call.provider === null) return done("price", "unknown", "The response does not name the provider that served the call. Name it with --provider; your OpenRouter activity page shows it.");
   const mine = all.filter((e) => e.provider.toLowerCase() === call.provider!.toLowerCase());
   if (mine.length === 0) return done("price", "unknown", `${call.provider} is not on this model's price page${readUnix === null ? "" : " today"}, so there is no price to compare with.${all.length === 0 ? "" : ` Listed: ${[...new Set(all.map((e) => e.provider))].join(", ")}.`}`);
@@ -234,31 +254,34 @@ export function judgeCost(call: Call, page: unknown, readUnix: number | null): C
   if (known.some((k) => k === null)) return done("price", "unknown", `${call.provider}'s listed price has conditions this tool cannot read.`);
   const tier = tierName(call.tier);
   const rows = known as Priced[];
-  const same = rows.filter((k) => k.endpoint.tier === tier);
-  const matches = (k: Priced) => k.totals.some((t) => close(t, cost));
+  const served = rows.filter((k) => k.endpoint.tier === tier);
+  const matches = (k: Priced) => !k.split && k.totals.some((t) => same(cost, t));
   const use = (k: Priced, total: bigint): void => {
     bill.expected = total;
     bill.endpoint = k.endpoint.tag;
     bill.price = { prompt: String(k.pricing["prompt"]), completion: String(k.pricing["completion"]), cacheRead: text(k.pricing["input_cache_read"]) };
   };
   // The dearest listing of the tier that served the call: a cost above it is above all of them.
-  const top = (same.length > 0 ? same : rows).reduce((a, b) => (max(b.totals) > max(a.totals) ? b : a));
-  const hit = same.find(matches);
+  const top = (served.length > 0 ? served : rows).reduce((a, b) => (max(b.totals) > max(a.totals) ? b : a));
+  const hit = served.find(matches);
   const shown = hit ?? top;
-  use(shown, hit ? hit.totals.find((t) => close(t, cost))! : max(top.totals));
+  use(shown, hit ? hit.totals.find((t) => same(cost, t))! : max(top.totals));
 
   const age = readUnix === null || call.createdUnix === null ? null : readUnix - call.createdUnix;
+  const early = age !== null && age < -CLOCK_SKEW_SECONDS;
   const old = readUnix !== null && (age === null || age > PRICE_SLACK_SECONDS);
-  checks.push({ id: "price", status: "pass", detail: `${call.provider} is on the price page${readUnix === null ? " you saved" : age === null || !old ? "" : `, read ${span(age)} after the call`}.` });
-  if (hit) return done("cost", "pass", "The cost equals the tokens times the listed price.");
+  checks.push({ id: "price", status: "pass", detail: `${call.provider} is on the price page${readUnix === null ? " you saved" : age === null ? "" : early ? `, though the response is dated ${span(-age)} after this computer's clock` : old ? `, read ${span(age)} after the call` : ""}.` });
+  if (hit) return done("cost", "pass", `The cost equals the tokens times the listed price${positive(Number(hit.pricing["request"] ?? 0)) ? ", plus the listed fee per request" : ""}.`);
 
   const expected = bill.expected!;
   const ratio = expected === 0n ? "The listed price is zero" : `The cost is ${times(cost, expected)} times what the tokens come to at the listed price`;
   const other = rows.find((k) => k.endpoint.tier !== tier && matches(k));
   if (other) return done("cost", "unknown", `The cost equals ${call.provider}'s ${other.endpoint.tier} price, but the response reports the ${tier} tier. OpenRouter can bill the tier it routed to when the provider served another one.`);
   if (cost === 0n) return done("cost", "unknown", "This call cost nothing. OpenRouter does not charge for empty answers or for answers from its response cache.");
-  if (same.length === 0) return done("cost", "unknown", `${ratio}, but ${call.provider} lists no ${tier} price, the tier the response reports.`);
+  if (served.length === 0) return done("cost", "unknown", `${ratio}, but ${call.provider} lists no ${tier} price, the tier the response reports.`);
   if (shown.doubt !== null) return done("cost", "unknown", `${ratio}, but ${shown.doubt}.`);
+  if (shown.totals.some((t) => near(cost, t))) return done("cost", "unknown", `${ratio}, but the difference is less than a hundredth of a millionth of a dollar, which rounding could explain.`);
+  if (early) return done("cost", "unknown", `${ratio}. The response is dated ${span(-age!)} after this computer's clock, so that price may not be the one you were charged at.`);
   if (old) return done("cost", "unknown", `${ratio}. That price was read ${age === null ? "at an unknown time after the call" : `${span(age)} after the call`}, so it may not be the price you were charged at.`);
   if (cost < expected) return done("cost", "unknown", `${ratio}. A batch price or a discount would explain a lower cost; the response does not say.`);
   return done("cost", "fail", `${ratio}.`);

@@ -86,6 +86,12 @@ test("money coming in never hides money going out", () => {
   assert.equal(why(judge(quote(), settled({ transfers: [pay(5000n), pay(1n, PAYER), pay(250n, OTHER)], authorizers: [PAYER, PAYER] }), "base")), "wallet:unknown");
 });
 
+test("a refund coming back in the same transaction is reported, not hidden", () => {
+  const b = judge(quote(), settled({ transfers: [pay(5000n), { from: SELLER, to: PAYER, amount: 5000n }] }), "base");
+  assert.equal(b.result, "pass");
+  assert.match(b.checks.at(-1)!.detail, /No other USDC left the paying wallet in this transaction\. 0\.005 USDC also came in\.$/);
+});
+
 test("a quote dated after the payment proves neither a match nor a mismatch", () => {
   const s = settled();
   const dated = (over: Record<string, unknown>, seconds: number) => judge({ ...quote(entry(over)), dateUnix: s.timeUnix! + seconds }, s, "base");
