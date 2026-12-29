@@ -15,9 +15,10 @@ lives nowhere is one cleanup away from being unrepeatable.
   `GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs` on Solana `mainnet`, `solana`/`charge`;
 - no second challenge arrives — `maxPaymentRetries: 1` and an `approved` guard that throws.
 
-It prints public values only. It never retries. It does **not** cap the sponsor's fee: the
-seller enforces that (`mpp.py`: compute-unit limit 200,000 and price 10,000 microlamports,
-i.e. ~12,000 lamports per payment, measured 10,001 on 2026-11-11).
+It prints public values only: a key file it cannot load gives one fixed message, never the
+parser's own error, which can quote the key. It never retries. It does **not** cap the
+sponsor's fee: the seller enforces that (`mpp.py`: compute-unit limit 200,000 and price
+10,000 microlamports, i.e. ~12,000 lamports per payment, measured 10,001 on 2026-11-11).
 
 ## Zero-spend check
 

@@ -43,7 +43,7 @@ import { registerExactSvmScheme as registerSvmServerScheme } from "@x402/svm/exa
 import { z } from "zod";
 
 import { resolveConfig } from "../src/config.js";
-import { assertNotHousePayerKey } from "../src/foreign-key.js";
+import { assertNotHousePayerKey, HousePayerKeyError } from "../src/foreign-key.js";
 import { twzrdOnPaymentRequested } from "../src/mcp-hook.js";
 
 const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
@@ -88,11 +88,28 @@ function instrumentSigner(inner: TransactionSigner, tl: Timeline): TransactionSi
   return wrapped as unknown as TransactionSigner;
 }
 
+async function loadPayer() {
+  try {
+    assertNotHousePayerKey(KEYPAIR_PATH);
+    return await createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(KEYPAIR_PATH, "utf8"))));
+  } catch (err) {
+    if (err instanceof HousePayerKeyError) throw err;
+    // The error can quote the key, or the path if the key was set in its place: never print it.
+    console.error(
+      "cannot load the key file in TWZRD_E2E_PAYER_KEYPAIR. Check the path, and that it is a JSON array of 64 bytes.",
+    );
+    process.exit(2);
+  }
+}
+
 async function buildHarness(opts: {
   payTo: string;
   gateConfig: ReturnType<typeof resolveConfig>;
   tl: Timeline;
 }) {
+  // Loaded first: a key that cannot be loaded stops the run before any request.
+  const kp = await loadPayer();
+
   // ---- server side: real x402ResourceServer + PayAI facilitator ----
   const facilitator = new HTTPFacilitatorClient({ url: PAYAI_FACILITATOR });
   const rs = new x402ResourceServer(facilitator);
@@ -126,9 +143,6 @@ async function buildHarness(opts: {
   );
 
   // ---- client side: real signer (instrumented) + real @x402/mcp client ----
-  assertNotHousePayerKey(KEYPAIR_PATH);
-  const secret = new Uint8Array(JSON.parse(readFileSync(KEYPAIR_PATH, "utf8")));
-  const kp = await createKeyPairSignerFromBytes(secret);
   const signer = instrumentSigner(kp, opts.tl);
 
   const paymentClient = new x402Client();
