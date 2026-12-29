@@ -56,7 +56,21 @@ test("--payer picks one wallet out of a shared settlement", () => {
   const s = settled({ transfers: [pay(5000n), pay(9000n, SELLER, OTHER)], authorizers: [PAYER, OTHER] });
   assert.equal(judge(quote(), s, "base", PAYER).result, "pass");
   assert.equal(judge(quote(), s, "base", OTHER).result, "fail");
-  assert.equal(why(judge(quote(), s, "base", "0x" + "d4".repeat(20))), "seller:fail");
+  const nobody = judge(quote(), s, "base", "0x" + "d4".repeat(20));
+  assert.equal(why(nobody), "seller:unknown");
+  assert.match(nobody.checks.at(-1)!.detail, /sent no USDC in this transaction, and another wallet paid the seller/);
+});
+
+test("a buyer who paid a router in something other than USDC is not told the charge is wrong", () => {
+  // The buyer pays a router in ether, a pool hands the router the quoted 5000, and the router pays the seller.
+  const pool = "0x" + "d4".repeat(20);
+  const s = settled({ transfers: [pay(5000n, OTHER, pool), pay(5000n, SELLER, OTHER)], authorizers: [] });
+  assert.equal(why(judge(quote(), s, "base")), "wallet:unknown");
+  assert.equal(why(judge(quote(), s, "base", PAYER)), "seller:unknown");
+  // Nobody paid the seller: that is a mismatch, unless the quote is from after the payment.
+  const missed = settled({ transfers: [pay(5000n, OTHER, pool)] });
+  assert.equal(why(judge(quote(), missed, "base", PAYER)), "seller:fail");
+  assert.equal(why(judge({ ...quote(), dateUnix: missed.timeUnix! + 3600 }, missed, "base", PAYER)), "quote:unknown,seller:unknown");
 });
 
 test("any one of several offers may match; none matching fails; one unreadable offer does not hide behind a mismatch", () => {

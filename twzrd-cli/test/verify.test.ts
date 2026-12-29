@@ -107,8 +107,12 @@ test("terms that cannot be compared, or sit elsewhere in the file, are never ski
   // Both list terms: another network is fine, another price on the same one is not.
   const [code, out] = await at(saved({ accepts: [asks("9000")] }, q));
   assert.equal(code, 3);
-  assert.match(out, /the header and the body of this 402 ask for different terms/);
+  assert.match(out, /the header and the body of this 402 do not show the same terms/);
   assert.equal((await at(saved({ accepts: [{ ...listed, network: "eip155:137", amount: "9000" }] }, q)))[0], 0);
+
+  // A signature repeated in the header and the body is one signature.
+  const repeated = await cli(["verify", "receipt", file(saved(q, q)), "--seller", "seller.example", "--json"]);
+  assert.equal(JSON.parse(repeated.out).items.length, 1);
 
   // x402 v1 writes "polygon" in the 402 and "eip155:137" in the signature.
   const polygon = offer402({ ...OFFER, network: "eip155:137" });
@@ -117,6 +121,23 @@ test("terms that cannot be compared, or sit elsewhere in the file, are never ski
   assert.equal((await v1({ amount: "9000" }))[0], 1);
   assert.equal((await v1({ network: "eip155:1" }))[0], 1);
   assert.equal((await v1({ network: "base" }))[0], 1);
+  // The same across header and body: "polygon" at another price is not passed over, and at the same price is no difference.
+  const v2 = { ...polygon, accepts: [{ ...listed, network: "eip155:137" }] };
+  const beside = (...entries: object[]) => at(saved(v2, { accepts: entries.map((e) => ({ ...listed, network: "polygon", ...e })) }));
+  assert.equal((await beside({ amount: "9000" }))[0], 3);
+  assert.equal((await beside({}))[0], 0);
+  assert.equal((await beside({}, { network: "arbitrum", amount: "9000" }))[0], 0);
+  assert.equal((await beside({ network: "base", amount: "9000" }))[0], 0);
+});
+
+test("a file full of signatures costs little memory and is still counted", async () => {
+  // Each header is its own JSON document with its own accepts[]. 8,000 lists copied for 8,000 items would be 64 million.
+  const line = (i: number) => `payment-required: ${Buffer.from(JSON.stringify({ accepts: [i], format: "" })).toString("base64")}`;
+  const before = process.memoryUsage().heapUsed;
+  const r = await cli(["verify", "receipt", file(`HTTP/2 402\r\n${Array.from({ length: 8000 }, (_, i) => line(i)).join("\r\n")}`)]);
+  assert.equal(r.code, 3);
+  assert.match(r.out, /Only the first 10 of 8000 signatures were checked/);
+  assert.ok(process.memoryUsage().heapUsed - before < 100e6);
 });
 
 test("text from the file cannot forge lines or hide", async () => {
@@ -269,6 +290,12 @@ test("check bill names the signer, and checks it when told who the seller is", a
     const elsewhere = await bill(quote([terms], key, { url: "https://seller.example/other" }), "--seller", "seller.example");
     assert.equal(elsewhere.code, 3);
     assert.match(elsewhere.out, /signed offer is for https:\/\/seller\.example\/data, but the quote is for https:\/\/seller\.example\/other/);
+    // x402 v1 names the address on each entry: the one that was paid on counts, wherever it stands in the list.
+    const entries = file({ ...seller402, resource: undefined, accepts: [{ ...paidOn, amount: "7", maxAmountRequired: "7", resource: terms.resourceUrl }, { ...paidOn, resource: "https://elsewhere.example/x" }], extensions: ext({ offers: [{ format: "jws", signature: jws(key, terms) }] }) });
+    const second = await bill(entries, "--seller", "seller.example");
+    assert.equal(second.code, 3, second.out);
+    assert.match(second.out, /For +https:\/\/elsewhere\.example\/x/);
+    assert.match(second.out, /signed offer is for https:\/\/seller\.example\/data, but the quote is for https:\/\/elsewhere\.example\/x/);
     const nowhere = await bill(quote([terms], key, null), "--seller", "seller.example");
     assert.equal(nowhere.code, 0, nowhere.out);
     assert.match(nowhere.out, /signed by seller\.example, for https:\/\/seller\.example\/data, and unaltered/);

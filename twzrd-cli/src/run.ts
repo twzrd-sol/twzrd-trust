@@ -4,7 +4,7 @@ import { DEFAULT_RPC, networkOf, readBase, readSolana, rpcOver } from "./chain.j
 import { allowedUrl, getJson, hostOf, NetError } from "./http.js";
 import { LISTING_URL, readListing, type Listing } from "./listing.js";
 import { dollars, judgeCost, parseCall, perMillion, pricesUrl, type Call } from "./openrouter.js";
-import { parseQuote, type Quote } from "./quote.js";
+import { parseQuote, resourceOf, type Quote } from "./quote.js";
 import { EXIT, fileName, isoTime, print, read, Usage, type Io } from "./report.js";
 import { clean, usdc } from "./util.js";
 import { quoteSigner, trustFrom, verifyReceipt } from "./verify.js";
@@ -225,15 +225,16 @@ export async function run(argv: string[], io: Io): Promise<number> {
       else if (signer.check.status === "unknown" && charge === "pass") bill.result = "incomplete";
     }
 
+    const resource = resourceOf(quote, bill.offer);
     let listing: Listing | null = null;
     let listingWhy: string | null = null;
     if (bill.settled !== null && bill.payTo !== null) {
       if (v["no-listing"]) listingWhy = "you used --no-listing";
-      else if (quote.resource === null) listingWhy = "the quote names no URL";
+      else if (resource === null) listingWhy = "the quote names no URL";
       else {
         sent.push(`the seller's address to ${hostOf(LISTING_URL)}`);
         try {
-          listing = await readListing(quote.resource, bill.payTo, network, bill.offer?.scheme ?? "exact", io.getListing);
+          listing = await readListing(resource, bill.payTo, network, bill.offer?.scheme ?? "exact", io.getListing);
         } catch (e) {
           if (!(e instanceof NetError)) throw e;
           listingWhy = e.message;
@@ -254,7 +255,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         checks: bill.checks.map((c) => ({ ...c, detail: clean(c.detail, 1000) })),
         // Atomic USDC (6 decimals) as strings.
         settledAtomic: bill.settled?.toString() ?? null, quotedAtomic: bill.offer?.amount?.toString() ?? null, scheme: bill.offer ? clean(bill.offer.scheme) : null,
-        payer: bill.payer, payTo: bill.payTo === null ? null : clean(bill.payTo), resource: quote.resource === null ? null : clean(quote.resource, 2000),
+        payer: bill.payer, payTo: bill.payTo === null ? null : clean(bill.payTo), resource: resource === null ? null : clean(resource, 2000),
         listing: listing === null ? { state: "not_checked" } : listing.state === "listed" ? { state: "listed", amountsAtomic: listing.amounts.map(String) } : listing,
         quoteSigned: signer.check !== null ? signer.check.status : signer.remark === null ? "not_signed" : "not_checked",
         notes, notChecked, sent, chainError: problem === null ? null : clean(problem),
@@ -266,7 +267,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     if (bill.settled !== null) rows.push(["Charged", `${usdc(bill.settled)} USDC  (chain, read through ${hostOf(rpcUrl)})`]);
     if (bill.offer?.amount != null) rows.push(["Quoted", `${bill.offer.scheme === "upto" ? "up to " : ""}${usdc(bill.offer.amount)} USDC  (${fileName(v.quote)})`]);
     if (listed !== null) rows.push(["Listed", clean(listed, 400) + (listing === null ? "" : "  (Coinbase x402 listing)")]);
-    if (quote.resource !== null) rows.push(["For", `${clean(quote.resource)}  (your quote)`]);
+    if (resource !== null) rows.push(["For", `${clean(resource)}  (your quote)`]);
     if (signer.remark !== null) rows.push(["Signer", signer.remark]);
     if (bill.payTo !== null) rows.push(["Paid to", clean(bill.payTo)]);
     if (bill.payer !== null) rows.push(["Paid by", clean(bill.payer)]);

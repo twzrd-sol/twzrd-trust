@@ -140,9 +140,12 @@ test("conditional prices follow OpenRouter's rules", () => {
   assert.equal(at({ cost: 0.002 }, {}, [night({ utc_start: now, utc_end: now - 1 })]).result, "pass", "a window that wraps past midnight");
   assert.equal(at({}, {}, [night({ utc_start: now - 100, utc_end: now })]).result, "pass", "the end is exclusive");
   assert.equal(at({ cost: 0.002 }, {}, [night({ utc_days: [day] })]).result, "pass");
-  assert.equal(at({}, {}, [night({ utc_days: ["someday"] })]).result, "pass");
+  const others = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].filter((d) => d !== day);
+  assert.equal(at({}, {}, [night({ utc_days: others })]).result, "pass", "not today");
   for (const o of [{ min_unit_index: 5 }, { max_new_thing: 1 }, { utc_start: 1 }]) assert.equal(at({}, {}, [night(o)]).result, "incomplete", "a condition it does not know");
-  for (const o of [{ utc_start: "02:00", utc_end: "03:00" }, { utc_start: null, utc_end: null }, { utc_days: "monday" }, { utc_days: null }]) assert.equal(at({}, {}, [night(o)]).result, "incomplete", JSON.stringify(o));
+  for (const o of [{ utc_start: "02:00", utc_end: "03:00" }, { utc_start: null, utc_end: null }, { utc_days: "monday" }, { utc_days: null }, { utc_days: ["Monday"] }, { utc_days: [1] }, { utc_days: [] }, { utc_days: [day, "someday"] }]) assert.equal(at({}, {}, [night(o)]).result, "incomplete", JSON.stringify(o));
+  for (const o of [{ weekdays: ["monday"] }, { region: "eu" }, { above_tokens: 5 }]) assert.equal(at({ cost: 0.002 }, {}, [night(o)]).result, "incomplete", JSON.stringify(o));
+  for (const entry of ["prompt", 5, null, []]) assert.equal(at({}, {}, [openai({}, { overrides: [entry] })]).result, "incomplete", `an entry that is ${JSON.stringify(entry)}`);
 });
 
 test("what tokens alone cannot price is never compared", () => {
@@ -180,6 +183,11 @@ test("a cost that is off by exactly the listed web searches is not an overcharge
   }
   for (const cost of [0.006, 0.0125, 0.0134]) assert.equal(at({ cost }, {}, rows).result, "fail", String(cost));
   assert.equal(at({ cost: 0.013 }).result, "fail", "no search price listed");
+  // A tiny search price goes into any difference: 20 searches can explain it, more do not.
+  const tiny = [openai({}, { web_search: "0.000003" })];
+  assert.equal(at({ cost: 0.00306 }, {}, tiny).result, "incomplete");
+  assert.equal(at({ cost: 0.003063 }, {}, tiny).result, "fail");
+  assert.equal(at({ cost: 0.006 }, {}, tiny).result, "fail");
   assert.equal(at({}, {}, rows).result, "pass");
 });
 

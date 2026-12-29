@@ -108,13 +108,15 @@ const fits = (s: Signed, key: PublishedKey): boolean => {
   }
 };
 
-/** The x402 rule: a key carried in the token must be the very key that was looked up. */
-const carriesOther = (s: Signed, key: PublishedKey): boolean => {
-  if (s.jwk === undefined) return false;
-  const [carried, looked] = [isRecord(s.jwk) ? keyFor(s.alg, { ...s.jwk, use: undefined }) : null, keyFor(s.alg, key.jwk)];
-  return carried === null || looked === null || !carried.equals(looked);
+/** The x402 rule: a key carried in the token must be the very key that was looked up. null when it is, or none is carried. */
+const carriedProblem = (s: Signed, key: PublishedKey): [Status, string] | null => {
+  if (s.jwk === undefined || s.jwk === null) return null;
+  const inside = isRecord(s.jwk) ? s.jwk : {};
+  const [carried, looked] = [keyFor(s.alg, { ...inside, use: undefined }), keyFor(s.alg, key.jwk)];
+  const otherKind = typeof inside["kty"] === "string" && !sameKind(s.alg, inside);
+  if (!otherKind && (carried === null || looked === null)) return ["unknown", "The signature fits, but the token also carries a key this version cannot read. The x402 rules require that key to be the one that signed."];
+  return !otherKind && carried!.equals(looked!) ? null : ["fail", "The key inside the token is not the key that signed it, which the x402 rules do not allow."];
 };
-const OTHER_KEY = "The key inside the token is not the key that signed it, which the x402 rules do not allow.";
 
 export interface Trust {
   /** The site the user says they dealt with. The only place a key is ever fetched from. */
@@ -160,7 +162,8 @@ export async function checkSigned(found: Found, trust: Trust): Promise<Verdict> 
     const jwk = multibaseKey(s.did.slice("did:key:".length));
     if (jwk === null) return say("unknown", "The signature was not checked: its key is written in a form this version does not read.", s);
     if (!fits(s, { id: s.kid, jwk })) return say("fail", "The signature does not match the text. It was altered, or signed with another key.", s);
-    if (carriesOther(s, { id: s.kid, jwk })) return say("fail", OTHER_KEY, s);
+    const carried = carriedProblem(s, { id: s.kid, jwk });
+    if (carried !== null) return say(...carried, s);
     if (keys?.list.some((k) => fits(s, k))) return say("pass", `Unaltered, and signed with a key in ${keys.from}.`, s, `a key in ${keys.from}`);
     return say("unknown", `Unaltered since it was signed, but the signer is a bare key that names no site. Nothing here ties it to ${s.host}.`, s);
   }
@@ -187,7 +190,8 @@ export async function checkSigned(found: Found, trust: Trust): Promise<Verdict> 
     if (list.length === 0) return say("unknown", `The signature was not checked: ${signerHost} does not list the key it names today. Sites change keys, so this can be an older one.`, s);
   }
   const match = list.find((k) => fits(s, k));
-  if (match !== undefined && carriesOther(s, match)) return say("fail", OTHER_KEY, s);
+  const carried = match === undefined ? null : carriedProblem(s, match);
+  if (carried !== null) return say(...carried, s);
   // A saved key without a name says nothing about whose it is; only the text claims that, unless the user named the seller.
   if (match?.id === null && seller === undefined) return say("pass", `Unaltered, and signed with a key in ${from}. That key names no site: that it belongs to ${signerHost} is only what the text says.`, s, `a key in ${from}`);
   if (match !== undefined) return say("pass", `Unaltered, and signed by ${signerHost} with a key in ${from}.`, s, signerHost);

@@ -1,4 +1,4 @@
-import { atomic, isRecord, sameAddress, unixTime, type Json } from "./util.js";
+import { atomic, isRecord, sameAddress, unixTime } from "./util.js";
 
 export type Network = "base" | "solana";
 
@@ -24,6 +24,8 @@ export interface Offer {
   amount: bigint | null;
   payTo: string;
   asset: string;
+  /** What this entry is for: x402 v1 says it on each entry, v2 once for all of them. */
+  resource: string | null;
 }
 
 export interface Quote {
@@ -37,7 +39,12 @@ export interface Quote {
   docs: unknown[];
 }
 
+/** What the quote is for: the address of the entry the payment was judged against, when there is one. */
+export const resourceOf = (quote: Quote, judged: Offer | null): string | null => (judged === null ? quote.resource : judged.resource);
+
 export class QuoteError extends Error {}
+
+const url = (r: unknown): string | null => (typeof r === "string" ? r : isRecord(r) && typeof r["url"] === "string" ? r["url"] : null);
 
 export function offer(v: unknown): Offer {
   if (!isRecord(v)) throw new QuoteError("an entry of accepts[] is not an object");
@@ -52,6 +59,7 @@ export function offer(v: unknown): Offer {
     amount: atomic(v["amount"] ?? v["maxAmountRequired"]),
     payTo,
     asset,
+    resource: url(v["resource"]),
   };
 }
 
@@ -61,8 +69,9 @@ export function fromJson(v: unknown): Quote {
   const list = Array.isArray(v["accepts"]) ? v["accepts"] : isRecord(v["accepted"]) ? [v["accepted"]] : "payTo" in v ? [v] : null;
   if (list === null) throw new QuoteError("no accepts[] in the quote: this does not look like an x402 402 response");
   if (list.length === 0) throw new QuoteError("accepts[] is empty: the seller quoted nothing");
-  const url = (r: unknown): string | null => (typeof r === "string" ? r : isRecord(r) && typeof r["url"] === "string" ? r["url"] : null);
-  return { offers: list.map(offer), resource: url(v["resource"]) ?? url((list[0] as Json)["resource"]), headerBodyDiffer: false, dateUnix: null, docs: [v] };
+  const all = url(v["resource"]);
+  const offers = list.map(offer).map((o) => ({ ...o, resource: o.resource ?? all }));
+  return { offers, resource: all ?? offers[0]!.resource, headerBodyDiffer: false, dateUnix: null, docs: [v] };
 }
 
 export function parseJson(text: string): unknown {
@@ -82,9 +91,19 @@ export function fromBase64(text: string): unknown {
 export const sameTerms = (a: Offer, b: Offer): boolean =>
   (a.network ?? a.networkName) === (b.network ?? b.networkName) && a.scheme === b.scheme && a.amount === b.amount && sameAddress(a.payTo, b.payTo) && sameAddress(a.asset, b.asset);
 
-/** Whether an accepts[] entry is for the network an offer names, in either spelling. */
-export const onNetwork = (entry: unknown, o: Offer): boolean =>
-  isRecord(entry) && typeof entry["network"] === "string" && (Object.hasOwn(NETWORK, entry["network"]) ? NETWORK[entry["network"]] : entry["network"]) === (o.network ?? o.networkName);
+/**
+ * The accepts[] entries for the network an offer names. An entry that names a network this tool does not know in the
+ * other spelling can be for the same one, so it is included under the offer's own name for it.
+ */
+export const onNetwork = (accepts: unknown[], o: Offer): unknown[] =>
+  accepts.flatMap((entry) => {
+    if (!isRecord(entry) || typeof entry["network"] !== "string") return [];
+    const name = entry["network"];
+    if ((Object.hasOwn(NETWORK, name) ? NETWORK[name] : name) === (o.network ?? o.networkName)) return [entry];
+    return o.network === null && !Object.hasOwn(NETWORK, name) && otherSpelling(name, o.networkName) ? [{ ...entry, network: o.networkName }] : [];
+  });
+/** One name as x402 v1 wrote networks ("polygon"), the other as v2 does ("eip155:137"). */
+const otherSpelling = (a: string, b: string): boolean => a.includes(":") !== b.includes(":");
 
 /**
  * How a signed offer compares with the terms listed in a 402. "unknown" when a listed entry cannot be read, or names a
@@ -102,7 +121,7 @@ export function listedIn(accepts: unknown[], terms: Offer): "yes" | "no" | "unkn
       continue;
     }
     if (sameTerms(o, terms)) return "yes";
-    const spelled = o.network === null && terms.network === null && o.networkName.includes(":") !== terms.networkName.includes(":");
+    const spelled = o.network === null && terms.network === null && otherSpelling(o.networkName, terms.networkName);
     if (o.amount === null || (spelled && sameTerms({ ...o, networkName: terms.networkName }, terms))) doubt = true;
   }
   return doubt ? "unknown" : "no";

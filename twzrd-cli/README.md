@@ -39,7 +39,8 @@ It checks that:
 4. No other USDC left your wallet in the same transaction.
 
 A router or a relayer can take your payment and pay the seller for you, in one transaction. When the wallet that paid the seller
-was itself handed USDC in that transaction, the result is INCOMPLETE until you name your own wallet with `--payer`.
+was itself handed USDC in that transaction, the result is INCOMPLETE. If that wallet is yours, name it with `--payer`. If it is
+not, the result stays INCOMPLETE when you name yours: the chain does not show that its payment was made for you.
 
 It also shows the seller's public listed price today. A charge above it does not fail the bill, because you were quoted that
 price, but the first line says so.
@@ -147,7 +148,7 @@ characters, so only those are shown.
 - **What a receipt was for in money.** An x402 receipt names no amount. Use `check bill` for that.
 - **Whether a TWZRD score is right.** The signature shows that TWZRD wrote it.
 - **Whether OpenRouter counted your tokens correctly.** The counts and the cost come from the same response.
-- **Whether a web search was billed.** When a cost is off by exactly the listed price of one or more searches and the response
+- **Whether a web search was billed.** When a cost is off by exactly the listed price of up to 20 searches and the response
   does not mention any, the result is INCOMPLETE.
 - **What you were quoted, if you saved the quote after paying.** Sellers change prices. When the saved response has a `date`
   header more than two minutes after the payment, the result is INCOMPLETE, whether or not the amounts agree. Without a date it

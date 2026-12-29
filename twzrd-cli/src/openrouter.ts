@@ -155,17 +155,18 @@ function endpoints(page: unknown): Endpoint[] | null {
 const tierName = (t: string | null): string => (t === null || t === "standard" || t === "auto" ? "default" : t === "fast" ? "priority" : t);
 
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-/** Applies the documented conditional prices. null when a condition is not one this tool knows. */
+const CONDITIONS = ["min_prompt_tokens", "utc_start", "utc_end", "utc_days"];
+/** Applies the documented conditional prices. null when a condition is not one this tool knows: all else in an entry is a price. */
 function priceFor(pricing: Json, call: Call): Json | null {
   const list = pricing["overrides"] ?? [];
-  if (!Array.isArray(list)) return null;
+  if (!Array.isArray(list) || !list.every(isRecord)) return null;
   let out = pricing;
   let long: { above: number; entry: Json } | null = null;
-  for (const o of list.filter(isRecord)) {
+  for (const o of list) {
     const start = o["utc_start"], end = o["utc_end"], days = o["utc_days"], above = o["min_prompt_tokens"];
-    if (Object.keys(o).some((k) => /^(min_|max_|utc_)/.test(k) && !["min_prompt_tokens", "utc_start", "utc_end", "utc_days"].includes(k))) return null;
+    if (Object.entries(o).some(([k, v]) => !CONDITIONS.includes(k) && (/^(min_|max_|utc_)/.test(k) || typeof v !== "string" || usd(v) === null))) return null;
     if (start !== undefined || end !== undefined || days !== undefined) {
-      if (call.createdUnix === null || typeof start !== typeof end || !["number", "undefined"].includes(typeof start) || !(days === undefined || Array.isArray(days))) return null;
+      if (call.createdUnix === null || typeof start !== typeof end || !["number", "undefined"].includes(typeof start) || !(days === undefined || (Array.isArray(days) && days.length > 0 && days.every((d) => DAYS.includes(d))))) return null;
       const at = new Date(call.createdUnix * 1000);
       const now = at.getUTCHours() * 100 + at.getUTCMinutes();
       if (Array.isArray(days) && !days.includes(DAYS[at.getUTCDay()])) continue;
@@ -217,6 +218,8 @@ const apart = (a: bigint, b: bigint): bigint => (a > b ? a - b : b - a);
 const near = (a: bigint, b: bigint): boolean => apart(a, b) <= TOLERANCE;
 /** The same amount: near, and within a tenth of a percent, so that a tiny call cannot hide a large markup. */
 const same = (a: bigint, b: bigint): boolean => near(a, b) && apart(a, b) * 1000n <= b;
+/** A small enough search price goes into any difference a whole number of times. One answer does not take more than this. */
+const MAX_SEARCHES = 20n;
 /** ":free", ":batch" and the like are priced apart from the model they are a variant of. */
 const variant = (model: string): string => /:[^/:]*$/.exec(model)?.[0].toLowerCase() ?? "";
 
@@ -296,7 +299,7 @@ export function judgeCost(call: Call, page: unknown, readUnix: number | null): C
   // Searches are billed on top of the tokens, and a response does not always say that it searched.
   const extra = cost - expected;
   const searches = extra > 0n && shown.search > 0n ? (extra + shown.search / 2n) / shown.search : 0n;
-  if (searches > 0n && near(extra, searches * shown.search)) return done("cost", "unknown", `${ratio}. The difference is exactly the listed price of ${searches} web search${searches === 1n ? "" : "es"}, and the response does not say whether it searched.`);
+  if (searches > 0n && searches <= MAX_SEARCHES && near(extra, searches * shown.search)) return done("cost", "unknown", `${ratio}. The difference is exactly the listed price of ${searches} web search${searches === 1n ? "" : "es"}, and the response does not say whether it searched.`);
   if (early) return done("cost", "unknown", `${ratio}. The response is dated ${span(-age!)} after this computer's clock, so that price may not be the one you were charged at.`);
   if (old) return done("cost", "unknown", `${ratio}. That price was read ${age === null ? "at an unknown time after the call" : `${span(age)} after the call`}, so it may not be the price you were charged at.`);
   if (cost < expected) return done("cost", "unknown", `${ratio}. A batch price or a discount would explain a lower cost; the response does not say.`);

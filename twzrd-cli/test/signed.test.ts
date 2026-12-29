@@ -114,7 +114,11 @@ test("a key carried in the token must be the published one", async () => {
     const at = async (jwk: unknown) => (await checkSigned(found(jws(s, OFFER, { jwk })), trust(did(s)))).status;
     assert.equal(await at(s.jwk), "pass");
     assert.equal(await at({ ...s.jwk, kid: "any", use: "sig" }), "pass");
-    for (const other of [signer(alg).jwk, { ...s.jwk, x: "AA" }, {}, null, "text"]) assert.equal(await at(other), "fail", JSON.stringify(other));
+    assert.equal(await at(null), "pass", "null is no key");
+    for (const other of [signer(alg).jwk, signer(alg === "ES256" ? "EdDSA" : "ES256").jwk]) assert.equal(await at(other), "fail", JSON.stringify(other));
+    // Nothing shows that an unreadable key differs, and nothing shows that it does not.
+    for (const odd of [{ ...s.jwk, x: "AA" }, {}, "text", 5]) assert.equal(await at(odd), "unknown", JSON.stringify(odd));
+    assert.equal((await checkSigned(found(jws(signer(alg), OFFER, { jwk: {} })), trust(did(s)))).status, "fail", "a forgery stays one");
   }
 });
 
