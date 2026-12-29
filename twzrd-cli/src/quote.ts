@@ -1,4 +1,4 @@
-import { atomic, isRecord, type Json } from "./util.js";
+import { atomic, isRecord, sameAddress, type Json } from "./util.js";
 
 export type Network = "base" | "solana";
 
@@ -29,7 +29,7 @@ export interface Offer {
 export interface Quote {
   offers: Offer[];
   resource: string | null;
-  /** The PAYMENT-REQUIRED header and the body of one saved response disagree. */
+  /** The body of a saved response has an offer, on a network this tool reads, that its PAYMENT-REQUIRED header does not. */
   headerBodyDiffer: boolean;
   /** The saved response's own Date header, when it has one. Set by the seller's server, not signed. */
   dateUnix: number | null;
@@ -76,8 +76,9 @@ function fromBase64(text: string): unknown {
   return /^[A-Za-z0-9+/_-]+={0,2}$/.test(t) ? parseJson(Buffer.from(t, "base64").toString("utf8")) : undefined;
 }
 
-const terms = (q: Quote): string =>
-  JSON.stringify(q.offers.map((o) => [o.scheme, o.networkName, String(o.amount), o.payTo, o.asset]).sort());
+/** Same terms, however spelled: v1 and v2 name one network differently, and Base addresses ignore case. */
+const sameTerms = (a: Offer, b: Offer): boolean =>
+  a.network === b.network && a.scheme === b.scheme && a.amount === b.amount && sameAddress(a.payTo, b.payTo) && sameAddress(a.asset, b.asset);
 
 /**
  * Accepts what people actually save: the 402 body, the PAYMENT-REQUIRED header value, a whole
@@ -102,7 +103,7 @@ export function parseQuote(text: string): Quote {
     const decoded = fromBase64(header[1]!);
     if (decoded === undefined) throw new QuoteError("the PAYMENT-REQUIRED header is not base64 JSON");
     const quote = fromJson(decoded);
-    return { ...quote, dateUnix, headerBodyDiffer: fromBody !== null && terms(fromBody) !== terms(quote) };
+    return { ...quote, dateUnix, headerBodyDiffer: fromBody !== null && fromBody.offers.some((o) => o.network !== null && !quote.offers.some((h) => sameTerms(h, o))) };
   }
   if (fromBody) return { ...fromBody, dateUnix };
   throw new QuoteError("the quote is not JSON, a PAYMENT-REQUIRED header or a saved 402 response");

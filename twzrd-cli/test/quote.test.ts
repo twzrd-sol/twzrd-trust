@@ -43,6 +43,20 @@ test("reports a header and body that quote different terms, and uses the header"
   assert.equal(q.offers[0]!.amount, 5000n);
 });
 
+test("the same terms spelled another way in the body are not a difference", () => {
+  const both = (header: string, body: string) => parseQuote(`HTTP/2 402 \r\npayment-required: ${b64(header)}\r\n\r\n${body}`).headerBodyDiffer;
+  const { amount: _, ...rest } = entry({ network: "base", payTo: SELLER.toLowerCase(), asset: USDC.base.toLowerCase() });
+  const v1 = { ...rest, maxAmountRequired: "5000" };
+  const polygon = entry({ network: "polygon" });
+  assert.equal(both(quoteText(), JSON.stringify({ accepts: [v1] })), false);
+  assert.equal(both(JSON.stringify({ accepts: [entry(), entry({ amount: "9" })] }), quoteText()), false, "the body lists fewer offers");
+  assert.equal(both(quoteText(), JSON.stringify({ accepts: [entry(), polygon] })), false, "a network this tool does not read");
+  const changed = [{ maxAmountRequired: "5001" }, { payTo: "0x" + "9".repeat(40) }, { asset: "0x" + "9".repeat(40) }, { scheme: "upto" }];
+  for (const change of changed) assert.equal(both(quoteText(), JSON.stringify({ accepts: [{ ...v1, ...change }] })), true, JSON.stringify(change));
+  const [a, b] = ["EjwKsavtpL4MeboquZgFerQy6voUbKqJv5TyukEH8vPN", "ejwKsavtpL4MeboquZgFerQy6voUbKqJv5TyukEH8vPN"].map((payTo) => quoteText(entry({ network: "solana", asset: USDC.solana, payTo })));
+  assert.equal(both(a!, b!), true, "Solana addresses are case-sensitive");
+});
+
 test("an amount that is not a string of base units is not a price", () => {
   for (const amount of [5000, "0.005", "5e3", "-5", "0x10", " 5000", "05000", "", null, "9".repeat(40)]) {
     assert.equal(parseQuote(quoteText(entry({ amount }))).offers[0]!.amount, null, String(amount));
