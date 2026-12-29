@@ -1,7 +1,7 @@
 {
   "name": "twzrd",
   "version": "0.1.0",
-  "description": "Check what you were charged for an x402 payment against what you were quoted. No wallet, no key, no payment.",
+  "description": "Check what you were charged against the price you were given: x402 payments and OpenRouter calls. No wallet, no key, no payment.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/src/index.js",
@@ -31,7 +31,7 @@
     "url": "git+https://github.com/twzrd-sol/twzrd-trust.git",
     "directory": "twzrd-cli"
   },
-  "keywords": ["x402", "usdc", "base", "solana", "billing", "payments", "cli"],
+  "keywords": ["x402", "usdc", "base", "solana", "openrouter", "billing", "payments", "cli"],
   "engines": {
     "node": ">=18.3"
   },

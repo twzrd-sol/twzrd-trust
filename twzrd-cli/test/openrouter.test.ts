@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { dollars, judgeCost, parseCall, pricesUrl, ResponseError, run, usd } from "../src/index.js";
+import { fixture } from "./helpers.js";
+
+// A real saved answer (psdhali/agent-evals, MIT) with its text removed and OpenRouter's name for the model put back:
+// the client that saved it had renamed the model. 2026-09 list price from the Internet Archive's copy of OpenRouter's list.
+const SAVED = fixture("openrouter-response.json");
+const real = JSON.parse(SAVED) as { created: number; model: string; usage: { cost: number } & Record<string, unknown> };
+const LIST = { prompt: "0.00000006", completion: "0.00000012", input_cache_read: "0.00000003", discount: 0 };
+type Row = Record<string, unknown>;
+const row = (over: Row = {}, pricing: Row = {}): Row => ({ provider_name: "Poolside", tag: "poolside", service_tier: null, pricing: { ...LIST, ...pricing }, ...over });
+const page = (...rows: Row[]) => ({ data: { id: real.model, endpoints: rows.length ? rows : [row()] } });
+const NOW = real.created + 60;
+
+// A made-up call: 1,000 tokens in, 100 out, at 2 and 10 dollars per million: 0.003 dollars.
+const answer = (usage: Row = {}, over: Row = {}): string => JSON.stringify({
+  id: "gen-1", object: "chat.completion", created: 1796000000, model: "openai/gpt-5.2", provider: "OpenAI", service_tier: "default", choices: [],
+  usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100, cost: 0.003, is_byok: false, ...usage }, ...over,
+});
+const openai = (over: Row = {}, pricing: Row = {}): Row => row({ provider_name: "OpenAI", tag: "openai", ...over }, { prompt: "0.000002", completion: "0.00001", input_cache_read: "0.0000002", ...pricing });
+const at = (usage: Row = {}, over: Row = {}, rows: Row[] = [openai()], readAfter: number | null = 60) =>
+  judgeCost(parseCall(answer(usage, over)), page(...rows), readAfter === null ? null : 1796000000 + readAfter);
+const last = (b: ReturnType<typeof at>) => b.checks[b.checks.length - 1]!.detail;
+
+test("a real answer matches the listed price of its time, cached input included", () => {
+  const b = judgeCost(parseCall(SAVED), page(), NOW);
+  assert.equal(b.result, "pass");
+  assert.equal(b.expected, usd(real.usage.cost));
+});
+
+test("changing any one number of the real answer or the price stops it passing", () => {
+  const altered = [
+    ...["prompt_tokens", "completion_tokens", "cost"].map((k) => SAVED.replace(new RegExp(`("${k}": )[\\d.e-]+`), "$17")),
+    SAVED.replace(/("cached_tokens": )\d+/, "$10"),
+  ];
+  for (const a of altered) {
+    assert.notEqual(a, SAVED);
+    assert.notEqual(judgeCost(parseCall(a), page(), NOW).result, "pass");
+  }
+  for (const k of ["prompt", "completion", "input_cache_read"]) assert.notEqual(judgeCost(parseCall(SAVED), page(row({}, { [k]: "0.00000011" })), NOW).result, "pass");
+});
+
+test("a cost above the list fails only when the price was read soon after the call or was supplied", () => {
+  assert.deepEqual([at({ cost: 0.006 }).result, last(at({ cost: 0.006 }))], ["fail", "The cost is 2 times what the tokens come to at the listed price."]);
+  assert.equal(at({ cost: 0.006 }, {}, [openai()], null).result, "fail");
+  const late = at({ cost: 0.006 }, {}, [openai()], 3 * 86400);
+  assert.equal(late.result, "incomplete");
+  assert.match(last(late), /^The cost is 2 times .* read 3 days after the call, so it may not be the price you were charged at\.$/);
+  assert.equal(at({}, {}, [openai()], 3 * 86400).result, "pass", "an equal cost still passes, with the date in the output");
+  assert.equal(at({ cost: 0.006 }, { created: undefined }).result, "incomplete");
+});
+
+test("a cost below the list, or none, is reported and never fails", () => {
+  assert.match(last(at({ cost: 0.0015 })), /^The cost is 0\.5 times .*batch price or a discount/);
+  assert.match(last(at({ cost: 0 })), /cost nothing/);
+  for (const cost of [0.0015, 0]) assert.equal(at({ cost }).result, "incomplete");
+});
+
+test("the tier in the answer picks the price, and another tier's price is named", () => {
+  const rows = [openai({ service_tier: "flex", tag: "openai/flex" }, { prompt: "0.000001", completion: "0.000005" }), openai(), openai({ service_tier: "priority", tag: "openai/fast" }, { prompt: "0.000004", completion: "0.00002" })];
+  assert.equal(at({}, {}, rows).endpoint, "openai");
+  assert.equal(at({ cost: 0.006 }, { service_tier: "priority" }, rows).result, "pass");
+  assert.equal(at({ cost: 0.0015 }, { service_tier: "flex" }, rows).result, "pass");
+  const routed = at({ cost: 0.006 }, {}, rows);
+  assert.equal(routed.result, "incomplete");
+  assert.match(last(routed), /equals OpenAI's priority price, but the response reports the default tier/);
+  assert.equal(at({ cost: 0.009 }, {}, rows).result, "fail");
+  assert.equal(at({ cost: 0.009 }, { service_tier: "ultrafast" }, rows).result, "incomplete");
+});
+
+test("conditional prices follow OpenRouter's rules", () => {
+  const long = openai({}, { overrides: [{ min_prompt_tokens: 999, prompt: "0.000004" }, { min_prompt_tokens: 1000, prompt: "0.000009" }] });
+  assert.equal(at({ cost: 0.005 }, {}, [long]).result, "pass", "strictly above 999, not above 1000; the completion price is inherited");
+  const night = (o: Row) => openai({}, { overrides: [{ prompt: "0.000001", ...o }] });
+  const hhmm = (d: Date) => d.getUTCHours() * 100 + d.getUTCMinutes();
+  const now = hhmm(new Date(1796000000 * 1000)), day = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"][new Date(1796000000 * 1000).getUTCDay()]!;
+  assert.equal(at({ cost: 0.002 }, {}, [night({ utc_start: now, utc_end: now - 1 })]).result, "pass", "a window that wraps past midnight");
+  assert.equal(at({}, {}, [night({ utc_start: now - 100, utc_end: now })]).result, "pass", "the end is exclusive");
+  assert.equal(at({ cost: 0.002 }, {}, [night({ utc_days: [day] })]).result, "pass");
+  assert.equal(at({}, {}, [night({ utc_days: ["someday"] })]).result, "pass");
+  for (const o of [{ min_unit_index: 5 }, { max_new_thing: 1 }, { utc_start: 1 }]) assert.equal(at({}, {}, [night(o)]).result, "incomplete", "a condition it does not know");
+});
+
+test("what tokens alone cannot price is never compared", () => {
+  const cases: [Row, Row?][] = [
+    [{ is_byok: true }], [{ deferred_tools_details: { turns: 2 } }], [{ server_tool_use_details: { web_search_requests: 1 } }],
+    [{ cost_details: { server_tool_cost: 0.01 } }], [{ cost_details: { upstream_inference_request_cost: 0.01 } }], [{ prompt_tokens_details: { audio_tokens: 5 } }],
+    [{ completion_tokens_details: { image_tokens: 5 } }], [{}, { choices: [{ message: { annotations: [{ type: "url_citation" }] } }] }],
+    [{ cost: null }], [{ cost: "0.003x" }], [{ prompt_tokens_details: { cached_tokens: 1001 } }], [{}, { provider: null }], [{}, { provider: "Nobody" }],
+  ];
+  for (const [usage, over] of cases) assert.equal(at(usage, over).result, "incomplete", JSON.stringify([usage, over]));
+  for (const bad of [null, {}, { data: {} }, { data: { endpoints: [] } }]) assert.equal(judgeCost(parseCall(answer()), bad, 1796000060).result, "incomplete");
+  assert.equal(at({}, {}, [openai({}, { prompt: "-1" })]).result, "incomplete");
+});
+
+test("prices this tool cannot tell apart can pass but not fail", () => {
+  const writes = { prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 500 } };
+  const both = openai({}, { input_cache_write: "0.0000025", input_cache_write_1h: "0.000004" });
+  for (const cost of [0.00325, 0.004]) assert.equal(at({ ...writes, cost }, {}, [both]).result, "pass");
+  assert.equal(at({ ...writes, cost: 0.1 }, {}, [both]).result, "incomplete");
+  assert.equal(at({ prompt_tokens_details: { cached_tokens: 500 }, cost: 0.1 }, {}, [openai({}, { input_cache_read: undefined })]).result, "incomplete");
+  assert.equal(at({ cost: 0.1 }, {}, [openai({}, { discount: 0.3 })]).result, "incomplete");
+  assert.equal(at({ cost: 0.1 }, {}, [openai({}, { request: "0.01" })]).result, "incomplete");
+  assert.equal(at({ cost: 0.1 }, {}, [openai({}, { image: "0.001" })]).result, "incomplete");
+  assert.equal(at({ cost: 0.1 }, {}, [openai({}, { image: "0.000002", audio: "0" })]).result, "fail");
+  const reasoned = { completion_tokens_details: { reasoning_tokens: 50 }, cost: 0.1 };
+  assert.equal(at(reasoned, {}, [openai({}, { internal_reasoning: "0.00002" })]).result, "incomplete");
+  assert.equal(at(reasoned, {}, [openai({}, { internal_reasoning: "0.00001" })]).result, "fail");
+});
+
+test("streams, curl -i output and Responses API answers are read; other files are refused", () => {
+  const chunk = JSON.stringify({ ...JSON.parse(answer()), object: "chat.completion.chunk" });
+  const responses = { id: "gen-2", object: "response", created_at: 1796000000, model: "openai/gpt-5.2", usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 400 }, output_tokens: 100, cost: 0.00228 } };
+  for (const t of [`: OPENROUTER PROCESSING\n\ndata: {"choices":[]}\n\ndata: ${chunk}\n\ndata: [DONE]\n`, `HTTP/2 200 \r\ncontent-type: application/json\r\n\r\n\n  ${answer()}`]) assert.deepEqual(parseCall(t), parseCall(answer()));
+  const cited = `data: {"choices":[{"delta":{"annotations":[{"type":"url_citation"}]}}]}\n\ndata: ${chunk}\n\n`;
+  assert.equal(parseCall(cited).unpriced.length, 1, "results in an earlier chunk count");
+  assert.equal(parseCall(JSON.stringify({ ...responses, output: [{ type: "message", content: [{ annotations: [{}] }] }] })).unpriced.length, 1);
+  for (const t of [JSON.stringify(responses), `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: responses })}\n\n`]) {
+    const c = parseCall(t);
+    assert.deepEqual([c.usage, c.createdUnix, c.provider], [{ prompt: 1000, completion: 100, cached: 400, cacheWrite: 0, reasoning: 0 }, 1796000000, null]);
+    assert.equal(judgeCost({ ...c, provider: "openai" }, page(openai()), 1796000060).result, "pass");
+  }
+  for (const t of ["", "[]", "null", "not json", "{}", '{"usage":null}', "data: [DONE]", answer({ prompt_tokens: -1 }), answer({ completion_tokens: 1.5 }), JSON.stringify({ usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 9 } })]) assert.throws(() => parseCall(t), ResponseError, t);
+});
+
+test("dollars are exact in every spelling JSON uses", () => {
+  assert.equal(dollars(usd("0.0000000416666666666667")!), "0.0000000416666666666667");
+  assert.deepEqual([usd(1e-7), usd(1.5e-9), usd(12)].map((v) => dollars(v!)), ["0.0000001", "0.0000000015", "12"]);
+  for (const v of ["-1", "", "0x1", "1e", " 1", null, NaN, Infinity, "1".padEnd(40, "0")]) assert.equal(usd(v), null);
+});
+
+test("only a model name reaches the address of the price page", () => {
+  assert.equal(pricesUrl("poolside/laguna-xs-2.1:free"), "https://openrouter.ai/api/v1/models/poolside/laguna-xs-2.1:free/endpoints");
+  for (const bad of ["laguna", "../../x", "a/..", "a/b/c", "a/b?x=1", "a/b#", "a b/c", "a/b%2f", ""]) assert.equal(pricesUrl(bad), null);
+});
+
+const dir = mkdtempSync(join(tmpdir(), "twzrd-cli-or-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+async function cli(args: string[], stdin = SAVED, prices: unknown = page(), now = NOW) {
+  let [out, err] = ["", ""];
+  const asked: string[] = [];
+  const code = await run(["check", "bill", ...args], { out: (t) => void (out += t), err: (t) => void (err += t), stdin: () => stdin, now: () => now * 1000, getPrices: async (u) => (asked.push(u), prices) });
+  return { code, out, err, asked };
+}
+
+test("the command prints the result, sends the model's name only, and exits 0, 1 or 3", async () => {
+  const ok = await cli(["--openrouter", "-"]);
+  assert.equal(ok.code, 0);
+  assert.match(ok.out, /^PASS /);
+  assert.match(ok.out, /Price +0\.06 in, 0\.03 cached, 0\.12 out, USD per million {2}\(openrouter\.ai, poolside\)/);
+  assert.match(ok.out, /Not checked: whether the token counts are right/);
+  assert.match(ok.out, /Sent: the model's name to openrouter\.ai\./);
+  assert.deepEqual(ok.asked, ["https://openrouter.ai/api/v1/models/poolside/laguna-xs-2.1/endpoints"]);
+  const doubled = SAVED.replace(/("cost": )[\d.e-]+/, `$1${real.usage.cost * 2}`);
+  assert.equal((await cli(["--openrouter", "-"], doubled)).code, 1);
+  const old = await cli(["--openrouter", "-", "--json"], doubled, page(), NOW + 86400);
+  const j = JSON.parse(old.out);
+  assert.deepEqual([old.code, j.schema, j.result, j.exitCode, j.costUsd, j.listedUsd], [3, "twzrd.check-bill-openrouter.v0", "incomplete", 3, dollars(usd(real.usage.cost * 2)!), dollars(usd(real.usage.cost)!)]);
+});
+
+test("a saved price page is used without the network, and names can be given", async () => {
+  const file = join(dir, "prices.json");
+  writeFileSync(file, JSON.stringify(page()));
+  const renamed = SAVED.replace("poolside/laguna-xs-2.1", "laguna-mini").replace('"provider": "Poolside"', '"provider": null');
+  const r = await cli(["--openrouter", "-", "--prices", file, "--model", "poolside/laguna-xs-2.1", "--provider", "poolside"], renamed);
+  assert.deepEqual([r.code, r.asked], [0, []]);
+  assert.match(r.out, /Sent: nothing\./);
+  assert.match(r.out, /when the price page you saved was in force/);
+  const unnamed = await cli(["--openrouter", "-"], renamed);
+  assert.deepEqual([unnamed.code, unnamed.asked], [3, []]);
+  assert.match(unnamed.out, /Name it with --model/);
+});
+
+test("mixed or wrong options exit 2 and send nothing", async () => {
+  const cases = [["--openrouter", "-", "--tx", "0x1"], ["--openrouter", "-", "--rpc", "https://a"], ["--prices", "x"], ["--openrouter", "/none"], ["--openrouter", "-", "--prices", "-"], ["--openrouter", "-", "--model", "../x"], ["--openrouter", "-", "--prices", "/none"]];
+  for (const args of cases) {
+    const r = await cli(args);
+    assert.deepEqual([r.code, r.out, r.asked], [2, "", []], args.join(" "));
+  }
+  assert.equal((await cli(["--openrouter", "-"], "{}")).code, 2);
+});
+
+test("text in the answer or the price page cannot drive the terminal", async () => {
+  const esc = "\u001b[2J\u202e";
+  const r = await cli(["--openrouter", "-"], answer({}, { id: esc, provider: `OpenAI${esc}`, service_tier: esc }), page(openai({ provider_name: `x${esc}`, tag: esc })));
+  assert.equal(r.code, 3);
+  assert.doesNotMatch(r.out, /[\u001b\u202e]/);
+});
