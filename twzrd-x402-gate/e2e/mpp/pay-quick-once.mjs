@@ -19,7 +19,14 @@ const URL_ = `${LOOPBACK || 'https://intel.twzrd.xyz'}/v1/intel/quick/${RECIPIEN
 
 const keyPath = process.argv[2]
 if (!keyPath) { console.error('usage: node pay-quick-once.mjs <proof-payer.json>'); process.exit(2) }
-const signer = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(keyPath, 'utf8'))))
+let signer
+try {
+  signer = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(keyPath, 'utf8'))))
+} catch {
+  // The error can quote the key: never print it, or let it go uncaught.
+  console.error('REFUSE: cannot load the key file. Check the path, and that it is a JSON array of 64 bytes.')
+  process.exit(2)
+}
 console.log('payer', signer.address, LOOPBACK ? '(loopback dry run)' : '')
 if (!LOOPBACK && signer.address !== PAYER) { console.error(`REFUSE: key is not the proof payer ${PAYER}`); process.exit(3) }
 
