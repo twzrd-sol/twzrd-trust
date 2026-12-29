@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
@@ -7,6 +8,15 @@ const read = path => readFileSync(new URL(path, root), 'utf8');
 
 test('the plugin skill is byte-identical to the root SKILL.md', () => {
   assert.equal(read('skills/twzrd-trust/SKILL.md'), read('SKILL.md'));
+});
+
+test('both skill copies match the pinned Intel guide 1.15.2', () => {
+  // Update this pin only when syncing both copies from https://intel.twzrd.xyz/skill.md.
+  const expected = '9bee6152c14160959d1a958973d74510b4c640fd96dd430474e7ee21b86339b7';
+  for (const path of ['SKILL.md', 'skills/twzrd-trust/SKILL.md']) {
+    const bytes = readFileSync(new URL(path, root));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, path);
+  }
 });
 
 test('mcp.json points the plugin at the public intel MCP endpoint', () => {

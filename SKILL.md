@@ -1,12 +1,12 @@
 ---
 name: twzrd-trust
 description: |
+  Start with free preflight. Stop if that answers your question. Intel provides advisory evidence; the installed buyer gate enforces policy before signing. Quick is an optional score, Trust is an optional signed receipt, and neither is proof of delivery.
   Discover x402 callables then check the seller BEFORE paying. Free resource join
   (GET /v1/intel/resources) lists listed|live_402 claims; free preflight returns a
   ReadinessCard (allow / warn / block) from the observed Solana and Base x402 corpus. Composes
   with any x402 payer skill: discover → merchant_card wash refuse → preflight →
   gate_eval (AutoGate) when you control signing → optional pay; abort on decision=block.
-  The zero-spend buyer demo tests pre-sign refusal, not recovery after a lost paid response.
   Honesty: price_kind with price; leftover 0.05 is not a unit price; wash_flagged
   hard-stop (never soft-allow); refuse path is block / merchant refuse / refuse-fixture.
 
@@ -25,9 +25,9 @@ description: |
   laso, agentX402Pay, managed wallet
 homepage: https://intel.twzrd.xyz
 metadata:
-  version: "1.14.0"
+  version: "1.15.2"
   canonical_url: https://intel.twzrd.xyz/skill.md
-  gate_npm: twzrd-x402-gate@0.31.0
+  gate_npm: twzrd-x402-gate@0.34.1
   x402_solana_npm: x402-solana@3.0.1
   # Floor, not an exact pin: a receipt verifier should track the newest
   # signature-checking code, and an exact pin goes stale on every publish.
@@ -51,9 +51,39 @@ metadata:
 
 # TWZRD Trust — discover callables, then evaluate the seller
 
+Start with free preflight. Stop if that answers your question. Intel provides advisory evidence; the installed buyer gate enforces policy before signing. Quick is an optional score, Trust is an optional signed receipt, and neither is proof of delivery.
+
+Free example (own-wallet smoke; substitute the seller payTo):
+`curl -s -X POST https://intel.twzrd.xyz/v1/intel/preflight -H "content-type: application/json" -d '{"seller_wallet":"GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs"}'`
+
+Payment rail vs wallet scored: the rail (Solana or Base, from the 402 accepts[]) is where USDC settles; the subject is the seller wallet being scored. Quick/Trust score a Solana subject wallet and settle on either rail — do not conflate the two.
+
 > **Never send path templates.** Do not paste `:pubkey`, `{pubkey}`, `{seller_wallet}`, `SELLER_WALLET` or `PAY_TO_WALLET` as a value. Substitute the real payTo from `accepts[].payTo` (Solana base58 or Base 0x); the preflight rejects templates with `TEMPLATE_PLACEHOLDER_NOT_REPLACED`.
 
 > **Paste-ready Path A scores TWZRD.** `GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs` is TWZRD's payTo (USDC lands there) and the only example wallet we control. A paste of `/quick|/trust|/merchant/` + that address is an own-wallet smoke, not a check of the seller you are about to pay. Before a real pay, put that seller's `accepts[].payTo` in the path. `expectedPayTo` stays TWZRD.
+
+## Optional V7 receipt walkthrough
+
+This optional V7 lookup costs 0.05 USDC. Start with free preflight. Stop on a block, an unknown seller or explicit advice not to pay. In a fresh Bash shell and directory, set `SELLER_PAYTO` to the Solana wallet to score. Leave `BUY_V7` unset for a quote only. A matching Base quote prints the network, atomic amount and recipient and exits 3. This takes curl and jq.
+
+**Before any purchase, require a separate signing policy on the final offer.** It must allow only x402 exact on Base (`eip155:8453`), exactly 50,000 atomic units of USDC (`0x833589fcd6edb6e08f4c7c32d4f71b54bda02913`) to `0xfb9819456bd9248a9d3c9e12f4cb7bbda5fc2578` for this request. AgentCash requests a new quote. If Base disappears, version 0.17.1 can select another network without applying the amount cap. The CLI flags and the first quote alone cannot enforce the final terms.
+
+Without that policy, stay in quote-only mode and use the [free example](https://intel.twzrd.xyz/receipts.md). Only set `BUY_V7=yes` for a single, separately authorized purchase with that policy, Node and a configured AgentCash client. Close the shell after this run. A response check happens after the payment attempt. If it fails or lacks a valid receipt, reconcile before retrying. Verification runs locally. Installing packages with npx can use the network. For the Solana payment option see **Paid Solana GET** in [the skill](https://intel.twzrd.xyz/skill.md).
+
+[Ten-line example](https://intel.twzrd.xyz/quickstart.md) and [receipt fields](https://intel.twzrd.xyz/receipts.md)
+
+```bash
+(
+set -Ceo pipefail
+[[ $SELLER_PAYTO =~ ^[1-9A-HJ-NP-Za-km-z]{32,44}$ ]] || { echo "Set SELLER_PAYTO to the Solana subject" >&2; exit 2; }
+U="https://intel.twzrd.xyz/v1/intel/trust/$SELLER_PAYTO"
+curl -sS -w '\n%{http_code}' "$U" | jq -ers 'select(length==2 and .[1]==402) | .[0].accepts | map(select(.network=="eip155:8453")) | select(length==1) | .[0] | select(.scheme=="exact" and (.amount|tostring)=="50000" and (.asset|ascii_downcase)=="0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" and (.payTo|ascii_downcase)=="0xfb9819456bd9248a9d3c9e12f4cb7bbda5fc2578") | [.network,.amount,.payTo] | @tsv' || exit 4
+[[ $BUY_V7 == yes && ! -e receipt.json && ! -L receipt.json ]] || { echo "Quote only. No payment requested." >&2; exit 3; }
+npx agentcash@0.17.1 fetch -m GET --payment-protocol x402 --payment-network base --max-amount 0.05 --format json "$U" |
+  jq -e --arg subject "$SELLER_PAYTO" 'select(.success==true and .metadata.protocol=="x402" and .metadata.network=="base" and (.metadata.payment==null or .metadata.payment.success==true) and .data.network=="eip155:8453" and .data.paid==true and (.data.receipt_error|not)) | .data.twzrd_receipt | select(.preimage.agent_id==$subject and .preimage.domain=="TWZRD:AO_REPUTATION_RECEIPT_V7")' > receipt.json || exit 5
+npx 'twzrd-receipt-verifier@^1.4.6' receipt.json --pubkey Ak5SQwHpuQAqU7ty7ZWX7qgF39A9yi72c22KNn8sHzvS
+)
+```
 
 ## Glossary
 
@@ -81,9 +111,19 @@ sellers, and accumulate verifiable receipts.
 **Free preflight does not enforce.** AutoGate on your pay path enforces.
 Do not treat a free ReadinessCard (or a paid V7 receipt alone) as “protected.”
 
-**Do not stop after free preflight** if you control a host pay path: run
-`next_action.command` — primary step is **`gate_eval_live`** (refuse transcript),
-not paid trust. Paid trust is optional Path A (paid intel).
+**Stop the purchase** on `block`, `recommended_action=do_not_pay` or
+`subject_known=false`. A visible cap never overrides a refusal. Even a
+`warn` can mean "do not pay".
+
+If no price was supplied, a known seller can also have `can_spend=false`.
+Get the exact offer and check again with its unit price before signing.
+Stop if the priced answer says `can_spend=false` or the price is above the cap.
+Even an `allow` requires separate approval for the purchase.
+
+To test the host gate, use the **`gate_eval_live`** refusal fixture when
+offered. Its script runs against TWZRD's own `/v1/intel/refuse-fixture` and
+must refuse before any signature (0 USDC). It pays no one. You still need
+to install the gate on the real signing path.
 
 > Marketplaces and bazaars tell agents what might be buyable.
 > **TWZRD tells agents whether they should pay the seller.**
@@ -133,7 +173,13 @@ signer_invocation_count = 0 · payment_retry_count = 0
 ## Activation path (host agents — free → gate_eval)
 
 Most agents stop after free discovery and believe the loop is closed. It is not.
-Complete the **protection loop** when you control signing:
+Complete the **protection loop** when you control signing. Apply these rules to the free check below.
+
+- `decision=block` → **do not pay** that seller.
+- `recommended_action=do_not_pay` or `subject_known=false` → **do not pay**, even on `warn`.
+- Before paying a known seller, check the exact offer against `recommended_cap_usdc`.
+  Stop above the cap or if the priced check says `can_spend=false`.
+  Obtain separate spending approval. Still run gate_eval for host paths.
 
 ```bash
 # 1) FREE preflight on the service you might pay: send the URL you have.
@@ -149,21 +195,23 @@ curl -sS -X POST https://intel.twzrd.xyz/v1/intel/preflight \
 # 2) PRIMARY seat — stock PayAI client beforePayment (x402-solana@3.0.1).
 #    Gate runs AFTER requirement selection, BEFORE signTransaction. Do not only
 #    describe the enrollment step — seat the gate on a signer path.
-npm install twzrd-x402-gate@0.31.0 x402-solana@3.0.1
+npm install twzrd-x402-gate@0.34.1 x402-solana@3.0.1
 # createX402Client({ wallet, network: "solana",
 #   beforePayment: createTwzrdBeforePaymentHook({ refuseWashFlagged: true }) })
 
 # 2b) Prove refuse-before-sign (signer=0). Published tarball has no examples/;
 #     bin/ is the proof path. Optional peers are not auto-installed, so on a
 #     cold machine run the full line first:
-# npm install twzrd-x402-gate@0.31.0 x402-solana@3.0.1 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
+# npm install twzrd-x402-gate@0.34.1 x402-solana@3.0.1 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
 # node node_modules/twzrd-x402-gate/bin/twzrd-gate-eval-refuse.js
 
 # 3) OPTIONAL Path A (paid intel) — start at 0.001 USDC /quick. Does not enforce.
+#    Sponsored Solana from Node 20.18+: see the side-by-side walkthrough below.
 # Read accepts[] on the actual 402 before paying. The live TWZRD challenge may
 # offer both Base and sponsored Solana; do not assume single-rail Solana.
-# With explicit authorization and a Base accept, AgentCash can select Base and
-# cap the call at the quoted amount:
+# Only with separate approval and a signing policy that checks the final
+# offer. Require the agreed /quick URL, recipient, exact Base USDC and
+# 1,000 atomic units. The CLI flags alone cannot enforce those terms.
 # npx agentcash@0.17.1 fetch --payment-network base --max-amount 0.001 \
 #   'https://intel.twzrd.xyz/v1/intel/quick/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs'
 # Replace the path subject with the seller payTo before a real counterparty pay.
@@ -172,11 +220,103 @@ npm install twzrd-x402-gate@0.31.0 x402-solana@3.0.1
 # advertised sponsor. If Base is not accepted, do not use an AgentCash command.
 ```
 
-- `decision=block` → **do not pay** that seller.
-- `decision=warn|allow` → respect `recommended_cap_usdc`; still run gate_eval for host paths.
 - Never treat `npm install` + `console.log` alone as done — the refuse script must print FINAL REPORT.
 
-Free preflight `next_action.command` on warn/allow is the **CLI refuse script**
+### Free check and the first paid hop, side by side
+
+Run the free check first. Pay the 0.001 USDC hop only when you want the
+seller's wash label, fleet share and payer count before a larger payment.
+
+| | Free check | First paid hop |
+|---|---|---|
+| Call | `POST /v1/intel/preflight` | `GET /v1/intel/quick/{seller payTo}` |
+| Cost | 0 | 0.001 USDC; on Solana the offer's `extra.feePayer` pays the network fee |
+| Returns | `decision`, `recommended_cap_usdc`, `next_action` | `wash_label`, `wash_flagged`, `fleet_pct`, `active_payers`, tier, score (unsigned) |
+| Enforces | no | no |
+
+```bash
+export SELLER_PAYTO=REPLACE_WITH_SELLER_SOLANA_PAYTO  # the payTo from the seller's own 402
+
+# Free check
+curl -sS -X POST https://intel.twzrd.xyz/v1/intel/preflight \
+  -H 'content-type: application/json' \
+  -d "{\"seller_wallet\":\"$SELLER_PAYTO\",\"agent_intent\":\"preflight\"}"
+
+# First paid hop: sponsored Solana, Node 20.18+ (the floor @solana/kit sets).
+# The payer keypair needs USDC on Solana and no SOL: the sponsor pays the fee.
+mkdir twzrd-quick && cd twzrd-quick && npm init -y >/dev/null && npm pkg set type=module
+npm install @x402/core@2.28.0 @x402/fetch@2.28.0 @x402/svm@2.28.0 @solana/kit@5.5.1
+# save quick.mjs (below), then:
+SOLANA_KEYPAIR=/path/to/payer.json node quick.mjs
+```
+
+```js
+// quick.mjs: one 0.001 USDC GET /v1/intel/quick payment on sponsored Solana.
+import { readFile } from "node:fs/promises";
+import { createKeyPairSignerFromBytes, isAddress } from "@solana/kit";
+import { x402Client } from "@x402/core/client";
+import { wrapFetchWithPayment } from "@x402/fetch";
+import { ExactSvmScheme } from "@x402/svm/exact/client";
+
+const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const TWZRD_SOLANA_PAYTO = "GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs"; // TWZRD's charge recipient, not the subject
+const CAP_ATOMIC = 1000n; // 0.001 USDC
+
+const seller = process.env.SELLER_PAYTO ?? "";
+if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(seller)) {
+  throw new Error("Set SELLER_PAYTO to the Solana payTo of the seller you are about to pay");
+}
+let signer;
+try {
+  const keyBytes = JSON.parse(await readFile(process.env.SOLANA_KEYPAIR, "utf8"));
+  if (!Array.isArray(keyBytes) || keyBytes.length !== 64 ||
+      !keyBytes.every(b => Number.isInteger(b) && b >= 0 && b <= 255)) {
+    throw new Error("Invalid keypair format");
+  }
+  signer = await createKeyPairSignerFromBytes(new Uint8Array(keyBytes));
+} catch {
+  // Parsing errors may contain the input. Never forward the original exception.
+  throw new Error("Cannot load SOLANA_KEYPAIR. Check the path and keypair format.");
+}
+
+const client = new x402Client((_version, accepts) => {
+  const offers = accepts.filter((a) =>
+    a.scheme === "exact" && a.network === SOLANA && a.asset === USDC &&
+    a.payTo === TWZRD_SOLANA_PAYTO &&
+    typeof a.extra?.feePayer === "string" && isAddress(a.extra.feePayer) &&
+    a.extra.feePayer !== signer.address &&
+    BigInt(a.amount) > 0n && BigInt(a.amount) <= CAP_ATOMIC);
+  if (offers.length !== 1) throw new Error("No unique sponsored Solana USDC offer at or under 0.001");
+  // The sponsor comes from the selected offer, never from /supported or a doc.
+  console.error("paying " + offers[0].amount + " atomic USDC, sponsor " + offers[0].extra.feePayer);
+  return offers[0];
+});
+client.register(SOLANA, new ExactSvmScheme(signer));
+
+// One signed retry. A network error after it means the outcome is unknown:
+// reconcile before paying again.
+const res = await wrapFetchWithPayment(fetch, client)("https://intel.twzrd.xyz/v1/intel/quick/" + seller);
+console.log(res.status, await res.text());
+```
+
+Expected 200 body, abridged (illustrative values, not a real seller):
+
+```json
+{"pubkey":"<seller payTo>","tier":"Silver","score":72,"payments":140,
+ "wash_label":"wash_shaped","wash_flagged":true,"fleet_pct":64.2,"active_payers":26,
+ "paid":true,"charged_amount_usdc":0.001,"network":"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"}
+```
+
+- `wash_flagged: true` means do not pay that seller. `null` means not evaluated, never clean.
+- The selected offer's `accepts[].extra.feePayer` is authoritative. Live `/quick` and
+  `/trust` offers name `BFK9TLC3edb13K6v4YyH3DwPb5DSUpkWvb7XnqCL9b4F`; `GET /supported`
+  names a different key that applies only to settling another seller's 402 through TWZRD.
+- Solana offers expire about 45 s after the 402 (`maxTimeoutSeconds`); the script signs at once.
+- The script never prints key material. Keep the keypair file out of prompts and logs.
+- For Base, use step 3 above only with an advertised Base offer and a separate final-offer signing policy.
+
+When free preflight offers `gate_eval_live`, its `next_action.command` runs the **CLI refuse script**
 (`twzrd-gate-eval-refuse.js`). Running it is not the primary seat and does not
 clear W1. The primary seat is still `x402-solana@3.0.1` +
 `createTwzrdBeforePaymentHook` on a real signer path. The published package
@@ -217,7 +357,7 @@ exist. Correct install is `clawhub install` or `npx clawhub install` above.
 **Primary (stock PayAI `x402-solana@3.0.1`):**
 
 ```bash
-npm install twzrd-x402-gate@0.31.0 x402-solana@3.0.1
+npm install twzrd-x402-gate@0.34.1 x402-solana@3.0.1
 ```
 
 ```ts
@@ -280,7 +420,8 @@ primary seat; the same gate seats on:
 - **MPP (Machine Payments Protocol)** — `installTwzrdAutoGate("mpp", { signer, policy })`
   returns the `onChallenge` for `Mppx.create`. Solana `charge` only. `block`
   **throws** before `createCredential` — nothing is signed, nothing broadcasts.
-  `warn` proceeds to pay unless `treatWarnAsBlock: true`. Fail-closed by
+  The MPP hook passes a `warn` unless `treatWarnAsBlock: true`. Apply the
+  seller refusal and price checks above before calling it. Fail-closed by
   default on non-Solana methods (tempo / stripe / session → `UNEVALUATED_METHOD`),
   sponsored charges, non-USD-pegged assets, and unknown clusters. Do not also
   register an `onChallengeReceived` credential handler — mppx would use its
@@ -294,25 +435,27 @@ primary seat; the same gate seats on:
 
 The rail is transport; the counterparty decision is portable across it.
 
-**Buyer Path A defaults** fire only when `x402Fetch` is wired.
-`installTwzrdAutoGate(payWrap)` auto-wires `payWrap(raw)` as `x402Fetch`.
-Refuse-only seats (no paying fetch) stay free. Facilitator `onBeforeSettle`
-stays free (abort on `block` only).
+**Buyer Path A defaults** apply only with a paying `x402Fetch`.
+`installTwzrdAutoGate(payWrap)` wires `payWrap(raw)` as `x402Fetch`.
+Check the seller and price first. Stop on `recommended_action=do_not_pay`
+or `subject_known=false` before any paid call. Authorize each paid lookup
+separately. Without a paying fetch, the gate buys no lookup.
 
-| Free decision | Resource price | What fires |
-|---------------|----------------|------------|
-| `block` | any | free refuse |
-| `warn` | ≥ $2.50 | $0.05 V7 (`requireReceipt`) |
-| `warn` | < $2.50 | $0.001 quick re-decide (`escalateOnWarn`) |
-| `allow` | > $2.50 | $0.05 V7 |
-| `allow` | ≤ $2.50 | free proceed |
+| Free check | Automatic lookup on the buyer path |
+|---|---|
+| Refused or unevaluated seller | None |
+| An approved, scored warn on an evaluated seller | 0.001 USDC /quick, regardless of the resource price |
+| `allow` | None |
 
-Opt out: `requireReceipt: false` and/or `escalateOnWarn: false`.
+An allow has no automatic lookup at any price. To disable the quick lookup
+on a warn, set `escalateOnWarn: false`. The 0.05 USDC /trust is opt-in via
+a `requireReceipt` policy. The `withTwzrdGuard` wrapper also accepts
+`autoReceipt`. The facilitator's `onBeforeSettle` check stays free.
 
 **Fallback CLI only** (agents that only run a script and stop do not clear W1):
 
 ```bash
-npm install twzrd-x402-gate@0.31.0 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
+npm install twzrd-x402-gate@0.34.1 @x402/core @x402/fetch @x402/svm @solana/kit @scure/base
 node node_modules/twzrd-x402-gate/bin/twzrd-gate-eval-refuse.js
 ```
 
@@ -385,10 +528,14 @@ Add `price_usdc` only when the caller supplied a unit price. Listings that
 publish a price also publish `price_kind` (`exact` = unit; `upto_cap` = cap,
 not per-request). Unlabeled leftover `0.05` is not a unit price.
 
-Read `readiness_card.decision` and **`next_action.command`**:
+Read the readiness card before following any `next_action.command`.
 - `block` -> abort. Do not sign or send (`next_action.step=do_not_pay`).
-- `warn` / `allow` -> host pay path: run `gate_eval_live` (refuse transcript). Cap spend on warn.
-  Paid trust is optional Path A only — never the protection completion criterion.
+- `recommended_action=do_not_pay` or `subject_known=false` -> do not pay, even on `warn`.
+- For a known seller, compare the exact unit price with `recommended_cap_usdc`.
+  Stop above the cap, even on `allow`. If you omitted the price, get a quote
+  and recheck it. Stop if the priced answer says `can_spend=false`.
+- For a host pay path, run the `gate_eval_live` refusal fixture when offered.
+  It must refuse before signing (0 USDC). Paid trust remains optional.
 
 **`readiness_card.wash_flagged`** is on every ReadinessCard, with the same value as
 `decision_envelope.evidence.wash_flagged`. Read it at the card's top level:
@@ -403,10 +550,11 @@ diagnostic), so `proof.provider_reputation.wash_flagged` is absent there; the MC
 tool keeps it. Keep step 2 either way: the merchant card's `wash_flagged` is the
 graph evaluation.
 
-Also returned: `trust_score`, `caveats[]`, and `proof`. The response carries `can_spend` -
-price-aware under the free cap. Gate hard on `decision=block`. Fail open on preflight
-unavailability (timeout / non-2xx): the seller is not penalised for TWZRD downtime,
-but say so in your output.
+The card also includes `trust_score`, `caveats[]`, and `proof`.
+`can_spend` accounts for the supplied price. A timeout or failed lookup gives you no
+clearance to sign. Report the unavailable check separately from seller risk.
+The gate defaults to refusing on an outage. An explicit `failOpen` policy
+can change how it handles outages.
 
 ### 2) Free merchant card - refuse if `wash_flagged`
 
@@ -429,8 +577,9 @@ Read the graph card:
   (not clean) - read `decision` (`refuse` / `insufficient_evidence` /
   `no_negative_signal`), do not fall through as if nothing was flagged. A corpus
   outage or an unevaluated wash axis both collapse into `insufficient_evidence`
-  here; `reason` names which one actually happened. Card
-  unreachable -> treat the same as null.
+  here. Read `reason` to distinguish the two. For a returned card,
+  `refuseWashUnknown` controls whether the gate refuses missing wash evidence.
+  If the card request itself fails, the outage rule below applies instead.
 - `catalog_enriched: true` is listing metadata only (`claim: catalog_listing_only` or
   `resource_listing_only`), not proof of service quality and not a reason to override wash.
 - `payable_conformance` (card v1.5+): `live_402_services` vs listed count; `fee_payer_stability`
@@ -445,9 +594,11 @@ merchant_card still refuses.
 
 **Locked buyer sequence:**
 0. discover resource -> 1. free preflight -> 2. free merchant_card wash refuse ->
-3. **gate_eval / installTwzrdAutoGate on host pay path** -> 4. pay under cap ->
+3. **gate_eval / installTwzrdAutoGate on host pay path** -> 4. pay only within cap and approval ->
 5. optional paid trust/quick (portable proof).
-Wash only **tightens** preflight. Card unreachable -> fail-open (no invent wash).
+Wash only **tightens** preflight. An unreachable card gives no wash verdict.
+The gate refuses by default on an outage. Lookup failures such as HTTP 401 or
+403 still stop payment even with `failOpen`.
 
 `merchant_card.wash_flagged` is **null** on the owned refuse payTo `CnTmHDXV…`
 (never evaluated, not in corpus), and the card reads `decision:
@@ -482,8 +633,12 @@ curl -s https://intel.twzrd.xyz/supported
 ```
 
 1. Read `GET /supported` and pin your payment's `extra.feePayer` to **that** feePayer
-   when you settle someone else's 402 through TWZRD. Our own Path A 402
-   already uses this same feePayer — do not assume every seller's accepts[0] is TWZRD.
+   when you settle someone else's 402 through TWZRD. That key is the settle-rail
+   sponsor only. TWZRD's own Path A 402s (`/quick`, `/trust`) name their sponsor in
+   each offer's `accepts[].extra.feePayer` (live: `BFK9TLC3edb13K6v4YyH3DwPb5DSUpkWvb7XnqCL9b4F`,
+   not the `/supported` key). The selected offer is authoritative; never copy a
+   feePayer from `/supported`, a doc or an earlier session into a Path A payment.
+   Do not assume every seller's accepts[0] is TWZRD.
 2. `POST /verify` then `POST /settle` on `https://intel.twzrd.xyz` only
    (no `/v1/verify` or `/facilitator/*` aliases).
 3. On success: on-chain USDC + optional `twzrd_receipt` (V7) + `merchant_attach` on `payTo`
@@ -504,8 +659,9 @@ Solana USDC and Base USDC; Merchant challenges advertise Solana only. Inspect th
 Solana accept carries `extra.feePayer`, which may change with
 `TWZRD_SELF_FACILITATE`; use a client that honors that fee payer, such as
 `@x402/svm ExactSvmScheme`. For a Base accept, use
-`next_action.commands.agentcash_base_fetch` only when the 402 includes it; it
-selects Base and caps the quoted amount. Trust and merchant receipt routes omit
+`next_action.commands.agentcash_base_fetch` only when the 402 includes it.
+Require a separate policy to check the actual network, asset, price, recipient
+and resource at signing. Trust and merchant receipt routes omit
 that generic command: `/trust` offers the explicitly named
 `agentcash_base_intel_fetch` instead (a Base settlement returns the same signed
 V7 receipt), and `/merchant` is Solana-only. The recipient is rail-specific: the current Solana accept pays
@@ -541,8 +697,9 @@ is the teaser for the **seller you are about to pay**. Portable V7 is optional.
 
 **Choose a payer that supports the rail in `accepts[]`:**
 
-- For a Base accept, use `next_action.commands.agentcash_base_fetch` only when
-  the 402 includes it; it explicitly selects Base and caps payment at the quote.
+- A Base offer may include `next_action.commands.agentcash_base_fetch`. The
+  flags request Base and a limit. Verify the final offer at signing because
+  it can differ from the quote.
 - On `/trust`, `next_action.commands.agentcash_base_intel_fetch` is an optional
   Base purchase of the paid trust JSON and the signed V7 receipt; the Base tx
   hash is the receipt's `settlement_tx`. The subject wallet in the path must
@@ -560,18 +717,21 @@ AgentCash, run `npx agentcash@0.17.1 onboard`, check
 sponsored Solana, use a compatible signer and hold USDC on Solana; the sponsor
 covers transaction fees, not USDC. A 402 is not a refusal and has not moved funds.
 
-The direct commands below apply only when the 402 actually lists Base:
+Only run the command below with an advertised Base offer and a separate
+policy that verifies the approved URL, recipient, network, asset and exact
+amount at signing. Otherwise stay in quote-only mode.
 
 ```bash
-# First paid hop — Base only, capped at 0.001 USDC. Replace the path subject with the seller payTo.
+# Require exact Base USDC, 1,000 atomic units. Replace the path subject with the seller payTo.
 npx agentcash@0.17.1 fetch --payment-network base --max-amount 0.001 \
   'https://intel.twzrd.xyz/v1/intel/quick/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs'
 ```
 
 Optional portable V7 receipt: pay `/trust` on either rail. For the Solana accept,
 use a client that honors `accepts[].extra.feePayer`. For Base, the optional
-`commands.agentcash_base_intel_fetch` selects Base and caps the charge, and the
-signed V7 receipt comes back with the Base tx hash as `settlement_tx`.
+`commands.agentcash_base_intel_fetch` requests a Base payment. Apply the final
+offer checks in the V7 walkthrough above. A successful signed V7 receipt
+includes the Base transaction hash as `settlement_tx`.
 
 Unpaid Path A `next_action.command` is a `PAYMENT-SIGNATURE` retry curl on
 **this** challenge. On `/trust`, `commands.agentcash_base_intel_fetch` is an
@@ -597,8 +757,9 @@ receipt on Base; merchant receipt routes do not offer Base.
 
 ### Paid Solana GET: one signed retry
 
-Use this when the chosen Solana `accepts[]` entry has `extra.feePayer`. The
-runtime supplies `svmSigner` from its existing wallet integration; do not put
+Use this when the chosen Solana `accepts[]` entry specifies a valid
+`extra.feePayer` distinct from your signer. The runtime supplies
+`svmSigner` from its existing wallet integration. Do not put
 secret bytes in the skill, prompt, or command history. Pin the payee and cap
 before signing. For `/v1/intel/quick/{subject}`, the path subject is the seller
 being scored; `EXPECTED_CHARGE_PAYTO` is the payee from the selected `accepts[]`
@@ -608,6 +769,7 @@ binds the later payment observation to the quote. Keep the advertised resource
 URL unchanged.
 
 ```ts
+import { isAddress } from "@solana/kit";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import { ExactSvmScheme, SOLANA_MAINNET_CAIP2 } from "@x402/svm";
 
@@ -621,16 +783,14 @@ const maxUsdcMicro = BigInt(rawMaxUsdcMicro);
 
 const client = new x402Client((_version, accepts) => {
   const matches = accepts.filter((item) => {
-    const extra =
-      item.extra && typeof item.extra === "object"
-        ? (item.extra as Record<string, unknown>)
-        : {};
+    const feePayer = item.extra?.feePayer;
     return (
       item.scheme === "exact" &&
       item.network === SOLANA_MAINNET_CAIP2 &&
       item.asset === USDC &&
       item.payTo === expectedPayTo &&
-      typeof extra.feePayer === "string" && extra.feePayer.length > 0
+      typeof feePayer === "string" && isAddress(feePayer) &&
+      feePayer !== svmSigner.address
     );
   });
   if (matches.length !== 1) throw new Error("No unique approved sponsored Solana USDC accept");
@@ -703,10 +863,12 @@ a release; `settle_gate_enabled` alone does not tell you whether you can be
 refused. Run free preflight / merchant_card yourself in every posture. The
 scored `{pubkey}` subject itself is never gated.
 
-Cheap score-only teaser: `GET /v1/intel/quick/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs` at 0.001 USDC
-(TWZRD own-wallet smoke — substitute the seller path before a real pay:
-only use AgentCash if that live 402 lists Base, and then select Base with a 0.001 USDC cap:
-`npx agentcash@0.17.1 fetch --payment-network base --max-amount 0.001 'https://intel.twzrd.xyz/v1/intel/quick/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs'`).
+The 0.001 USDC `/quick` example below scores TWZRD's own wallet.
+Replace the path with the seller's payTo for your check. Only use AgentCash
+if the offer lists Base and your signing policy verifies the final URL,
+recipient, network, asset and exact 0.001 USDC amount.
+
+`npx agentcash@0.17.1 fetch --payment-network base --max-amount 0.001 'https://intel.twzrd.xyz/v1/intel/quick/GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs'`
 
 ## Pay from a wallet you already use
 
