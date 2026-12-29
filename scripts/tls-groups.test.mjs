@@ -112,6 +112,7 @@ test('npm publish still requests provenance', () => {
   for (const name of [
     'publish.yml',
     'publish-mandate.yml',
+    'publish-cli.yml',
     'publish-log-verifier.yml',
     'publish-eliza-plugin.yml',
     'publish-agent-killswitch.yml',

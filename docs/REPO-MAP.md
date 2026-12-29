@@ -16,13 +16,13 @@ monorepo keeps its own copy of the gate; this repo is an intentional fork in
 places — see [AGENTS.md](../AGENTS.md) for the fork relationship and the one
 supported install.
 
-The tree builds four packages. Two are headline products:
+The tree builds six packages. Two are headline products:
 
 - **`twzrd-x402-gate`** — the buyer-side gate (npm `twzrd-x402-gate`). Source here.
 - **`agent-killswitch`** — the local spend proxy (npm `@twzrd1111/agent-killswitch`, `ghcr.io/twzrd-sol/agent-killswitch`). Source here.
 
-The other two are supporting source, small by design: **`twzrd-log-verifier`**
-(offline transparency-log verifier) and **`eliza-plugin-source`** (what
+The others are supporting source: **`twzrd-log-verifier`**
+(offline transparency-log verifier), **`twzrd-mandate`** (signed spend mandates), **`twzrd-cli`** (the `twzrd` command) and **`eliza-plugin-source`** (what
 `@wzrd_sol/eliza-plugin` is published from). `counsel_orchestration/` and
 `merkle-bridge/` are unpublished source exercised by CI, not packages. Everything else
 top-level is a published artifact mirrored in, or meta-infrastructure.
@@ -37,6 +37,7 @@ top-level is a published artifact mirrored in, or meta-infrastructure.
 | `agent-killswitch/` | Local OpenAI-compatible spend proxy: ceilings, kill file, JSONL ledger. Its own `package-lock.json`; `npm run test:agent-killswitch` from the root. | `.github/workflows/publish-agent-killswitch.yml` (refuses an undated CHANGELOG) + `agent-killswitch-image.yml` (GHCR) |
 | `twzrd-log-verifier/` | Offline transparency-log verifier (npm `twzrd-log-verifier`). | `.github/workflows/publish-log-verifier.yml` |
 | `twzrd-mandate/` | Signed spend mandates and the sidecar that enforces them (npm `@twzrd1111/mandate`, first release 0.1.0): `twzrd.mandate.v1` schema, `mandate` CLI, MCP and HTTP proxy, decision ledger, heartbeat. Built on the gate, `agent-killswitch` and `twzrd-log-verifier`. A root workspace; `npm run build:mandate` builds it with its siblings, root `npm run ci` runs its tests, `e2e/mandate-*.test.mjs` and the sentinel example's tests. Protocol in its `SPEC.md`. | `.github/workflows/publish-mandate.yml` (refuses an undated CHANGELOG) |
+| `twzrd-cli/` | The `twzrd` command (npm `twzrd`, first release 0.1.0): `check bill` compares an x402 payment or an OpenRouter call with the price given, and `verify receipt` checks who signed a receipt or an offer. No wallet, no private key, no payment. A root workspace with no sibling dependency; it runs on Node 18.3 or newer. Root `npm run ci` runs its tests, which are offline. | `.github/workflows/publish-cli.yml` (refuses an undated CHANGELOG) |
 | `eliza-plugin-source/` | TypeScript source the Eliza plugin is published from (`@wzrd_sol/eliza-plugin`). Not the artifact; its `README.publish.md` is the tarball README. | `.github/workflows/publish-eliza-plugin.yml` |
 | `counsel_orchestration/` + `.grok/agents/` | Deterministic seven-role fail-closed counsel fold (Python + role briefs). CI runs `python3 -m unittest counsel_orchestration.test_decide`. Not published. | not published |
 | `merkle-bridge/` | Offline spend-ledger Merkle bridge: checks an `agent-killswitch` ledger's `prev` chain over the exact bytes it hashes and returns RFC 6962 Keccak-256 leaves and root (the tree code is `twzrd-log-verifier`'s `merkle.ts`). Root `npm run ci` runs `test:merkle-bridge` and `typecheck:merkle-bridge`. No signing, no anchoring; see its README. | not published |
@@ -83,7 +84,7 @@ top-level is a published artifact mirrored in, or meta-infrastructure.
 4. No new top-level directory without an entry here and in
    [docs/README.md](./README.md).
 5. Mirrors stay mirrors. The buildable sources are `twzrd-x402-gate`,
-   `agent-killswitch`, `twzrd-log-verifier`, `twzrd-mandate`, and `eliza-plugin-source`;
+   `agent-killswitch`, `twzrd-log-verifier`, `twzrd-mandate`, `twzrd-cli`, and `eliza-plugin-source`;
    `counsel_orchestration/` and `merkle-bridge/` are unpublished source, not packages.
    The headline products are the first two.
 6. Registry listings (npm, GHCR, Glama, MCP registries, ClawHub) are changed

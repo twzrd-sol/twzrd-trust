@@ -198,6 +198,7 @@ Registry pins below are a snapshot from 2026-12-03, except the OpenClaw referenc
 | `twzrd-preflight` | npm 0.7.0 | separate repository | OpenClaw wrapped-fetch reference adapter |
 | `twzrd-agent-intel` | PyPI 0.5.14 | not in this repository | Server package behind the hosted checks |
 | `twzrd-log-verifier` | npm 0.5.4 | 0.5.4 | Offline transparency-log verifier: `npx -y twzrd-log-verifier selftest`. 0.5.4 refuses a proof path entry that is not a string; 0.5.3 and later refuse a leaf that is not a string; 0.5.2 and later require a receipt checked beside an inclusion proof to name its own leaf; 0.5.1 and later do not follow redirects from the log. Upgrade from 0.4.0 or earlier: 0.5.0 verifies the anchor transaction bytes and the authority's signature locally, where 0.4.0 trusts the RPC's parsed response; 0.3.0 also reports a failing different-size consistency path as proven equivocation |
+| `twzrd` | not on npm yet | 0.1.0 | Command that checks an x402 payment or an OpenRouter call against the price given, and who signed a receipt or an offer. Source in [`twzrd-cli/`](./twzrd-cli/README.md) |
 | `@twzrd1111/agent-killswitch` | npm **0.5.0**; `ghcr.io/twzrd-sol/agent-killswitch:0.2.1` | 0.5.0 | Local OpenAI-compatible proxy with token and dollar ceilings, a file kill switch and a JSONL spend ledger |
 
 ## Endpoints and prices

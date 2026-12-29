@@ -14,17 +14,18 @@
     "eliza-plugin",
     "eliza-plugin-source",
     "twzrd-log-verifier",
-    "twzrd-mandate"
+    "twzrd-mandate",
+    "twzrd-cli"
   ],
   "scripts": {
     "build": "npm run build --workspace=twzrd-x402-gate",
     "build:mandate": "npm run build && npm run build --workspace=twzrd-log-verifier && npm run build --workspace=@twzrd1111/mandate",
-    "test": "npm run build && npm run test --workspace=twzrd-x402-gate && npm run test --workspace=twzrd-log-verifier && npm run test:merkle-bridge && npm run test:agent-killswitch && npm run test:e2e && npm run test --workspace=@twzrd1111/mandate && npm run test:e2e:mandate && npm run test:sentinel && npm run test --workspace=@wzrd_sol/eliza-plugin-source && npm run test:eliza-pack && npm run test:artifacts && npm run test:ecosystem && npm run test:guard-vectors && npm run test:mirror-sync && npm run test:house-caller && npm run test:plugin-layout && npm run test:npm-verify && npm run test:killswitch-workflows && npm run test:publish-ref-guard && npm run test:tls-groups && npm run test:intel-receipt-doc && npm run test:distribution-hygiene",
+    "test": "npm run build && npm run test --workspace=twzrd-x402-gate && npm run test --workspace=twzrd-log-verifier && npm run test:merkle-bridge && npm run test:agent-killswitch && npm run test:e2e && npm run test --workspace=@twzrd1111/mandate && npm run test:e2e:mandate && npm run test:sentinel && npm run test --workspace=@wzrd_sol/eliza-plugin-source && npm run test:eliza-pack && npm run test:artifacts && npm run test:ecosystem && npm run test:guard-vectors && npm run test:mirror-sync && npm run test:house-caller && npm run test:plugin-layout && npm run test:npm-verify && npm run test:killswitch-workflows && npm run test:publish-ref-guard && npm run test:tls-groups && npm run test:intel-receipt-doc && npm run test:distribution-hygiene && npm run test --workspace=twzrd",
     "test:eliza-pack": "node scripts/assert-eliza-publish-pack.mjs",
     "pack:eliza": "node scripts/pack-eliza-plugin.mjs",
     "resync:eliza": "node scripts/resync-eliza-plugin.mjs",
     "test:all": "npm run test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspace=twzrd-x402-gate && npm run typecheck --workspace=@wzrd_sol/eliza-plugin-source && npm run typecheck:merkle-bridge && npm run build --workspace=twzrd-log-verifier && npm run typecheck --workspace=@twzrd1111/mandate",
+    "typecheck": "npm run typecheck --workspace=twzrd-x402-gate && npm run typecheck --workspace=@wzrd_sol/eliza-plugin-source && npm run typecheck:merkle-bridge && npm run build --workspace=twzrd-log-verifier && npm run typecheck --workspace=@twzrd1111/mandate && npm run typecheck --workspace=twzrd",
     "quickstart:demo": "node --input-type=module -e 'import(\"./twzrd-x402-gate/dist/index.js\").then(({ twzrd }) => twzrd.safeFetch(\"https://intel.twzrd.xyz/v1/intel/quick/35ramn32ufUApgbcgopVe5muHqNftHN1L3BfBNsDzGsx\", { maxSpend: \"0.0001\", allowNetworks: [\"solana\"] })).then(r => { if (r.verdict !== \"block\" || r.signerInvocations !== 0) { console.error(\"Demo failed:\", r); process.exit(1); } console.log(JSON.stringify({ verdict: r.verdict, reason: r.reason, signerInvocations: r.signerInvocations }, null, 2)); })'",
     "test:artifacts": "node scripts/check-artifact-workspaces.mjs",
     "test:ecosystem": "node scripts/render-ecosystem.mjs --check",

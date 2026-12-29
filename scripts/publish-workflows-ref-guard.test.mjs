@@ -55,6 +55,7 @@ export const NPM_ENVIRONMENT = 'Npm_token';
 const KNOWN_PUBLISHERS = [
   'agent-killswitch-image.yml',
   'publish-agent-killswitch.yml',
+  'publish-cli.yml',
   'publish-eliza-plugin.yml',
   'publish-log-verifier.yml',
   'publish-mandate.yml',
