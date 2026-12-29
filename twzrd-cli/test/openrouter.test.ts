@@ -142,6 +142,8 @@ test("conditional prices follow OpenRouter's rules", () => {
   assert.equal(at({ cost: 0.002 }, {}, [night({ utc_days: [day] })]).result, "pass");
   const others = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].filter((d) => d !== day);
   assert.equal(at({}, {}, [night({ utc_days: others })]).result, "pass", "not today");
+  assert.equal(at({ cost: 0.002 }, {}, [night({ utc_days: [day], utc_start: now - 1, utc_end: now + 1 })]).result, "pass");
+  assert.equal(at({ cost: 0.006 }, {}, [night({ utc_days: others, utc_start: now, utc_end: now - 1 })]).result, "incomplete", "a window past midnight belongs to two days");
   for (const o of [{ min_unit_index: 5 }, { max_new_thing: 1 }, { utc_start: 1 }]) assert.equal(at({}, {}, [night(o)]).result, "incomplete", "a condition it does not know");
   for (const o of [{ utc_start: "02:00", utc_end: "03:00" }, { utc_start: null, utc_end: null }, { utc_days: "monday" }, { utc_days: null }, { utc_days: ["Monday"] }, { utc_days: [1] }, { utc_days: [] }, { utc_days: [day, "someday"] }]) assert.equal(at({}, {}, [night(o)]).result, "incomplete", JSON.stringify(o));
   for (const o of [{ weekdays: ["monday"] }, { region: "eu" }, { above_tokens: 5 }]) assert.equal(at({ cost: 0.002 }, {}, [night(o)]).result, "incomplete", JSON.stringify(o));

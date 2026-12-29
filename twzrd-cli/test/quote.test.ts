@@ -21,6 +21,13 @@ test("reads x402 v1 names", () => {
   assert.deepEqual([o.offers[0]!.network, o.offers[0]!.amount, o.resource], ["solana", 1000n, "https://seller.example/v1"]);
 });
 
+test("a quote for several addresses is not shown as one for the first", () => {
+  const at = (...urls: (string | undefined)[]) => parseQuote(JSON.stringify({ accepts: urls.map((resource) => entry({ resource })) })).resource;
+  assert.equal(at("https://a.example/x", "https://a.example/x"), "https://a.example/x");
+  assert.equal(at("https://a.example/x", "https://a.example/y"), null);
+  assert.equal(at("https://a.example/x", undefined), null);
+});
+
 test("reads a real saved 402 with headers", () => {
   const q = parseQuote(fixture("seller-402.txt"));
   assert.equal(q.resource, "https://api.bitrefill.com/x402/checkout/info");

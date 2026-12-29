@@ -67,6 +67,8 @@ test("a buyer who paid a router in something other than USDC is not told the cha
   const s = settled({ transfers: [pay(5000n, OTHER, pool), pay(5000n, SELLER, OTHER)], authorizers: [] });
   assert.equal(why(judge(quote(), s, "base")), "wallet:unknown");
   assert.equal(why(judge(quote(), s, "base", PAYER)), "seller:unknown");
+  const nothing = settled({ transfers: [pay(0n, OTHER, pool), pay(0n, SELLER, OTHER)] });
+  assert.equal(why(judge(quote(), nothing, "base", PAYER)), "seller:fail", "a transfer of nothing paid nobody");
   // Nobody paid the seller: that is a mismatch, unless the quote is from after the payment.
   const missed = settled({ transfers: [pay(5000n, OTHER, pool)] });
   assert.equal(why(judge(quote(), missed, "base", PAYER)), "seller:fail");

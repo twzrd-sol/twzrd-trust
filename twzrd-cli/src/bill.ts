@@ -77,7 +77,7 @@ export function judge(quote: Quote, s: Settlement, network: Network, onlyPayer?:
       add("seller", "unknown", "Several wallets paid in this transaction and none paid the quoted seller. Name yours with --payer.");
     } else if (payers.length === 0) {
       // A router can take ether or another token and pay the seller in USDC, and an owner can name themselves for a smart wallet.
-      const paid = moved.some(toSeller);
+      const paid = moved.some((t) => t.amount > 0n && toSeller(t));
       add("seller", paid ? "unknown" : mismatch, `The wallet given with --payer sent no USDC in this transaction${paid ? ", and another wallet paid the seller. That wallet may have paid for you; the chain does not say." : ", and none went to the quoted seller."}`);
     } else if (moved.some(toSeller)) {
       bill.payer = payers[0]!;

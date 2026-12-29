@@ -24,12 +24,13 @@ export interface Offer {
   amount: bigint | null;
   payTo: string;
   asset: string;
-  /** What this entry is for: x402 v1 says it on each entry, v2 once for all of them. */
+  /** What this entry is for. x402 v2 says it once for all entries, and that counts; v1 says it on each. */
   resource: string | null;
 }
 
 export interface Quote {
   offers: Offer[];
+  /** The one address the quote is for; null when it names none, or several. */
   resource: string | null;
   /** The body of a saved response has an offer, on a network this tool reads, that its PAYMENT-REQUIRED header does not. */
   headerBodyDiffer: boolean;
@@ -70,8 +71,9 @@ export function fromJson(v: unknown): Quote {
   if (list === null) throw new QuoteError("no accepts[] in the quote: this does not look like an x402 402 response");
   if (list.length === 0) throw new QuoteError("accepts[] is empty: the seller quoted nothing");
   const all = url(v["resource"]);
-  const offers = list.map(offer).map((o) => ({ ...o, resource: o.resource ?? all }));
-  return { offers, resource: all ?? offers[0]!.resource, headerBodyDiffer: false, dateUnix: null, docs: [v] };
+  const offers = list.map(offer).map((o) => ({ ...o, resource: all ?? o.resource }));
+  const first = offers[0]!.resource;
+  return { offers, resource: offers.every((o) => o.resource === first) ? first : null, headerBodyDiffer: false, dateUnix: null, docs: [v] };
 }
 
 export function parseJson(text: string): unknown {
@@ -92,26 +94,27 @@ export const sameTerms = (a: Offer, b: Offer): boolean =>
   (a.network ?? a.networkName) === (b.network ?? b.networkName) && a.scheme === b.scheme && a.amount === b.amount && sameAddress(a.payTo, b.payTo) && sameAddress(a.asset, b.asset);
 
 /**
- * The accepts[] entries for the network an offer names. An entry that names a network this tool does not know in the
- * other spelling can be for the same one, so it is included under the offer's own name for it.
+ * Whether an accepts[] list may ask for other terms on the network an offer names. Entries that name a network this tool
+ * does not know in the other spelling can each be for that one, so they count when no entry names it outright.
  */
-export const onNetwork = (accepts: unknown[], o: Offer): unknown[] =>
-  accepts.flatMap((entry) => {
-    if (!isRecord(entry) || typeof entry["network"] !== "string") return [];
-    const name = entry["network"];
-    if ((Object.hasOwn(NETWORK, name) ? NETWORK[name] : name) === (o.network ?? o.networkName)) return [entry];
-    return o.network === null && !Object.hasOwn(NETWORK, name) && otherSpelling(name, o.networkName) ? [{ ...entry, network: o.networkName }] : [];
-  });
+export function mayDiffer(accepts: unknown[], o: Offer): boolean {
+  const named = accepts.filter(isRecord).filter((e) => typeof e["network"] === "string").map((entry) => ({ entry, name: entry["network"] as string }));
+  const same = named.filter(({ name }) => (Object.hasOwn(NETWORK, name) ? NETWORK[name] : name) === (o.network ?? o.networkName)).map((e) => e.entry);
+  if (same.length > 0) return listedIn(same, o) !== "yes";
+  return o.network === null && named.some(({ entry, name }) => !Object.hasOwn(NETWORK, name) && otherSpelling(name, o.networkName) && listedIn([{ ...entry, network: o.networkName }], o) !== "yes");
+}
 /** One name as x402 v1 wrote networks ("polygon"), the other as v2 does ("eip155:137"). */
 const otherSpelling = (a: string, b: string): boolean => a.includes(":") !== b.includes(":");
 
+/** No real 402 comes near this many entries; what lies beyond is not read, and never counts as read. */
+const MAX_ENTRIES = 1000;
 /**
  * How a signed offer compares with the terms listed in a 402. "unknown" when a listed entry cannot be read, or names a
  * network this tool does not know in the x402 v1 way ("polygon") while the signature uses the v2 way ("eip155:137").
  */
 export function listedIn(accepts: unknown[], terms: Offer): "yes" | "no" | "unknown" {
-  let doubt = false;
-  for (const entry of accepts) {
+  let doubt = accepts.length > MAX_ENTRIES;
+  for (const entry of accepts.slice(0, MAX_ENTRIES)) {
     let o: Offer;
     try {
       o = offer(entry);

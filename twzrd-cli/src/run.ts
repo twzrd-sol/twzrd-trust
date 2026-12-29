@@ -230,7 +230,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     let listingWhy: string | null = null;
     if (bill.settled !== null && bill.payTo !== null) {
       if (v["no-listing"]) listingWhy = "you used --no-listing";
-      else if (resource === null) listingWhy = "the quote names no URL";
+      else if (resource === null) listingWhy = "the quote does not name one URL";
       else {
         sent.push(`the seller's address to ${hostOf(LISTING_URL)}`);
         try {

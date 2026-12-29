@@ -1,7 +1,7 @@
 // `twzrd verify receipt`, and the signer check in `twzrd check bill`.
 import type { Check, Status } from "./bill.js";
 import { fetchDid, hostName, parseKeyFile } from "./keys.js";
-import { listedIn, onNetwork, resourceOf, sameTerms, savedDocs, USDC, type Offer, type Quote } from "./quote.js";
+import { listedIn, mayDiffer, resourceOf, sameTerms, savedDocs, USDC, type Offer, type Quote } from "./quote.js";
 import { EXIT, fileName, isoTime, print, read, Usage, type Io, type Report } from "./report.js";
 import { checkSigned, findSigned, type Found, type Kind, type Signed, type Trust, type Verdict } from "./signed.js";
 import { checkTwzrd, findTwzrd } from "./twzrd.js";
@@ -56,8 +56,7 @@ function termsProblem({ at, lists }: Item, terms: Offer): Pick<Verdict, "status"
   if (listed === "no") return { status: "fail", detail: `The signed offer says ${price(terms)}, which is none of the terms this 402 asks for.` };
   if (listed === "unknown") return { status: "unknown", detail: `The signed offer says ${price(terms)}. The terms this 402 asks for include some this version cannot read or compare, so nothing shows that they agree.` };
   // The header and the body may list different networks, but not different terms on one.
-  const differs = rest.some((list) => { const same = onNetwork(list, terms); return same.length > 0 && listedIn(same, terms) !== "yes"; });
-  return differs ? { status: "unknown", detail: `The signed offer says ${price(terms)}, but the header and the body of this 402 do not show the same terms.` } : null;
+  return rest.some((list) => mayDiffer(list, terms)) ? { status: "unknown", detail: `The signed offer says ${price(terms)}, but the header and the body of this 402 do not show the same terms.` } : null;
 }
 
 /** Checks them in order; an offer must also match the terms shown beside it. */

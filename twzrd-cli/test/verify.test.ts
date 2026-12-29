@@ -126,8 +126,22 @@ test("terms that cannot be compared, or sit elsewhere in the file, are never ski
   const beside = (...entries: object[]) => at(saved(v2, { accepts: entries.map((e) => ({ ...listed, network: "polygon", ...e })) }));
   assert.equal((await beside({ amount: "9000" }))[0], 3);
   assert.equal((await beside({}))[0], 0);
-  assert.equal((await beside({}, { network: "arbitrum", amount: "9000" }))[0], 0);
+  assert.equal((await beside({}, { network: "arbitrum" }))[0], 0);
+  assert.equal((await beside({ network: "arbitrum" }, { amount: "9000" }))[0], 3, "either could be the signed network");
+  assert.equal((await beside({ network: "eip155:137" }, { amount: "9000" }))[0], 0, "one entry names it outright");
   assert.equal((await beside({ network: "base", amount: "9000" }))[0], 0);
+  assert.equal((await beside({ network: "eip155:1", amount: "9000" }))[0], 0, "another network in the same spelling");
+});
+
+test("a long list of terms is not read to the end, and what was not read is not a mismatch", async () => {
+  const q = offer402(...Array.from({ length: 10 }, (_, i) => ({ ...OFFER, validUntil: 1796000300 + i })));
+  const at = async (accepts: unknown[]) => (await cli(["verify", "receipt", file({ ...q, accepts }), "--seller", "seller.example"])).code;
+  const started = process.cpuUsage().user;
+  assert.equal(await at(Array.from({ length: 400_000 }, () => 1)), 3);
+  assert.ok(process.cpuUsage(undefined).user - started < 2e6, "two seconds of work at most");
+  const cheap = { ...q.accepts[0], amount: "1" };
+  assert.equal(await at(Array.from({ length: 1000 }, () => cheap)), 1);
+  assert.equal(await at(Array.from({ length: 1001 }, () => cheap)), 3);
 });
 
 test("a file full of signatures costs little memory and is still counted", async () => {
@@ -296,6 +310,12 @@ test("check bill names the signer, and checks it when told who the seller is", a
     assert.equal(second.code, 3, second.out);
     assert.match(second.out, /For +https:\/\/elsewhere\.example\/x/);
     assert.match(second.out, /signed offer is for https:\/\/seller\.example\/data, but the quote is for https:\/\/elsewhere\.example\/x/);
+    // One address for the whole quote stands above any on an entry.
+    const over = (url: string, own: string) => bill(file({ ...seller402, resource: { url }, accepts: [{ ...paidOn, resource: own }], extensions: ext({ offers: [{ format: "jws", signature: jws(key, terms) }] }) }), "--seller", "seller.example");
+    const top = await over("https://elsewhere.example/x", terms.resourceUrl);
+    assert.equal(top.code, 3);
+    assert.match(top.out, /For +https:\/\/elsewhere\.example\/x/);
+    for (const own of ["", "/data"]) assert.equal((await over(terms.resourceUrl, own)).code, 0);
     const nowhere = await bill(quote([terms], key, null), "--seller", "seller.example");
     assert.equal(nowhere.code, 0, nowhere.out);
     assert.match(nowhere.out, /signed by seller\.example, for https:\/\/seller\.example\/data, and unaltered/);

@@ -167,6 +167,8 @@ function priceFor(pricing: Json, call: Call): Json | null {
     if (Object.entries(o).some(([k, v]) => !CONDITIONS.includes(k) && (/^(min_|max_|utc_)/.test(k) || typeof v !== "string" || usd(v) === null))) return null;
     if (start !== undefined || end !== undefined || days !== undefined) {
       if (call.createdUnix === null || typeof start !== typeof end || !["number", "undefined"].includes(typeof start) || !(days === undefined || (Array.isArray(days) && days.length > 0 && days.every((d) => DAYS.includes(d))))) return null;
+      // Past midnight the page does not say which of the two days counts.
+      if (days !== undefined && typeof start === "number" && typeof end === "number" && start > end) return null;
       const at = new Date(call.createdUnix * 1000);
       const now = at.getUTCHours() * 100 + at.getUTCMinutes();
       if (Array.isArray(days) && !days.includes(DAYS[at.getUTCDay()])) continue;
