@@ -91,7 +91,8 @@ provider key, server tools, web search, images, audio. If a proxy renamed the mo
 - **Whether the seller delivered.** It checks the money only.
 - **Whether OpenRouter counted your tokens correctly.** The counts and the cost come from the same response.
 - **What you were quoted, if you saved the quote after paying.** Sellers change prices. When the saved response has a `date`
-  header later than the payment, the result is INCOMPLETE, whether or not the amounts agree. Without a date it cannot tell.
+  header more than two minutes after the payment, the result is INCOMPLETE, whether or not the amounts agree. Without a date it
+  cannot tell.
 - **Whether two payments in one transaction are two purchases or one charged twice.** It reports them as INCOMPLETE.
 - **Anything the RPC server hides or gets wrong.** Use `--rpc` to read the chain through a server you trust.
 

@@ -75,6 +75,17 @@ test("more leaving the wallet is reported unless the payer signed for it", () =>
   assert.equal(why(judge(quote(), settled({ transfers, authorizers: [PAYER, OTHER] }), "base")), "wallet:unknown");
 });
 
+test("money coming in never hides money going out", () => {
+  for (const credit of [100n, 250n, 300n]) {
+    const b = judge(quote(), settled({ transfers: [pay(5000n), pay(250n, OTHER), { from: OTHER, to: PAYER, amount: credit }] }), "base");
+    assert.equal(why(b), "wallet:unknown");
+    assert.match(b.checks.at(-1)!.detail, new RegExp(`^0\\.00025 USDC more left .* 0\\.000${credit === 100n ? "1" : credit === 250n ? "25" : "3"} USDC also came in\\.$`));
+  }
+  assert.equal(judge(quote(), settled({ transfers: [pay(5000n), { from: OTHER, to: PAYER, amount: 250n }] }), "base").result, "pass");
+  // Two authorizations, three transfers: one of them was not signed for, even though one goes back to the payer.
+  assert.equal(why(judge(quote(), settled({ transfers: [pay(5000n), pay(1n, PAYER), pay(250n, OTHER)], authorizers: [PAYER, PAYER] }), "base")), "wallet:unknown");
+});
+
 test("a quote dated after the payment proves neither a match nor a mismatch", () => {
   const s = settled();
   const dated = (over: Record<string, unknown>, seconds: number) => judge({ ...quote(entry(over)), dateUnix: s.timeUnix! + seconds }, s, "base");

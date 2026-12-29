@@ -114,11 +114,15 @@ export function judge(quote: Quote, s: Settlement, network: Network, onlyPayer?:
       : candidates.length === 1 ? `Charged ${usdc(-gap)} USDC less than quoted.` : "The charge matches none of the amounts quoted.");
   }
 
-  const extra = s.transfers.filter((t) => t !== payment && sameAddress(t.from, payment.from) && !sameAddress(t.to, payment.from));
-  const net = sum(extra) - sum(s.transfers.filter((t) => sameAddress(t.to, payment.from) && !sameAddress(t.from, payment.from)));
+  // Money coming in never offsets money going out: the two can be unrelated.
+  const outgoing = s.transfers.filter((t) => sameAddress(t.from, payment.from));
+  const extra = outgoing.filter((t) => t !== payment && !sameAddress(t.to, payment.from));
+  const incoming = sum(s.transfers.filter((t) => sameAddress(t.to, payment.from) && !sameAddress(t.from, payment.from)));
+  const back = incoming > 0n ? ` ${usdc(incoming)} USDC also came in.` : "";
+  // Each signed authorization moves USDC once, so as many as there are transfers cover them all.
   const signed = s.authorizers.filter((a) => sameAddress(a, payment.from)).length;
-  if (net <= 0n) add("wallet", "pass", "No other USDC left the paying wallet in this transaction.");
-  else if (signed >= extra.length + 1) add("wallet", "pass", `${usdc(sum(extra))} USDC more left the paying wallet, under ${extra.length} other payment authorization(s) it signed.`);
-  else add("wallet", "unknown", `${usdc(net)} USDC more left the paying wallet in the same transaction, to ${unique(extra.map((t) => t.to)).join(", ")}. The quote does not explain it.`);
+  if (extra.length === 0) add("wallet", "pass", "No other USDC left the paying wallet in this transaction.");
+  else if (signed >= outgoing.length) add("wallet", "pass", `${usdc(sum(extra))} USDC more left the paying wallet, under ${extra.length} other payment authorization(s) it signed.${back}`);
+  else add("wallet", "unknown", `${usdc(sum(extra))} USDC more left the paying wallet in the same transaction, to ${unique(extra.map((t) => t.to)).join(", ")}. The quote does not explain it.${back}`);
   return done();
 }
