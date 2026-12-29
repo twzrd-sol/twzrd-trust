@@ -60,17 +60,20 @@ function loadWalletPath(): string {
 
 async function loadSvmSigner() {
   const path = loadWalletPath();
-  const raw = JSON.parse(readFileSync(path, "utf8")) as {
-    privateKey?: string;
-    address?: string;
-    secretKey?: number[];
-  };
-  if (raw.privateKey) {
-    const seed = base58.decode(raw.privateKey);
-    const signer = await createKeyPairSignerFromPrivateKeyBytes(seed);
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as {
+      privateKey: string;
+      address?: string;
+    };
+    const signer = await createKeyPairSignerFromPrivateKeyBytes(base58.decode(raw.privateKey));
     return { signer, path, expected: raw.address };
+  } catch {
+    // The error can quote the key, or the path if the key was set in its place: never print it.
+    console.error(
+      "cannot load the wallet file in SVM_KEYPAIR_PATH. Check the path, and that it is JSON with a base58 privateKey seed.",
+    );
+    process.exit(2);
   }
-  throw new Error(`Unsupported wallet format at ${path} (need privateKey base58 seed)`);
 }
 
 async function main() {
