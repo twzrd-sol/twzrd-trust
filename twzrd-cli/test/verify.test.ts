@@ -86,6 +86,39 @@ test("a signed offer must match the terms beside it, and the worst of several de
   assert.deepEqual(many.asked, ["seller.example"]); // one request, however many signatures
 });
 
+test("terms that cannot be compared, or sit elsewhere in the file, are never skipped", async () => {
+  const at = async (content: unknown) => { const r = await cli(["verify", "receipt", file(content), "--seller", "seller.example"]); return [r.code, r.out] as const; };
+  const q = offer402(OFFER);
+  const [listed] = q.accepts;
+  const asks = (amount: string) => ({ ...listed, amount });
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64");
+  const saved = (header: unknown, body: unknown) => `HTTP/2 402\r\npayment-required: ${b64(header)}\r\n\r\n${JSON.stringify(body)}`;
+
+  // One unreadable entry does not switch the comparison off.
+  for (const bad of [5, {}, { ...listed, amount: 9000 }]) {
+    assert.equal((await at({ ...q, accepts: [asks("9000"), bad] }))[0], 3, JSON.stringify(bad));
+    assert.equal((await at({ ...q, accepts: [bad, listed] }))[0], 0);
+  }
+  assert.equal((await at({ ...q, accepts: [asks("9000")] }))[0], 1);
+  // Terms in the header, signature in the body.
+  const { accepts: _, ...signedOnly } = q;
+  assert.equal((await at(saved({ accepts: [asks("9000")] }, signedOnly)))[0], 1);
+  assert.equal((await at(saved({ accepts: [listed] }, signedOnly)))[0], 0);
+  // Both list terms: another network is fine, another price on the same one is not.
+  const [code, out] = await at(saved({ accepts: [asks("9000")] }, q));
+  assert.equal(code, 3);
+  assert.match(out, /the header and the body of this 402 ask for different terms/);
+  assert.equal((await at(saved({ accepts: [{ ...listed, network: "eip155:137", amount: "9000" }] }, q)))[0], 0);
+
+  // x402 v1 writes "polygon" in the 402 and "eip155:137" in the signature.
+  const polygon = offer402({ ...OFFER, network: "eip155:137" });
+  const v1 = (over: object) => at({ ...polygon, accepts: [{ ...listed, network: "polygon", ...over }] });
+  assert.equal((await v1({}))[0], 3);
+  assert.equal((await v1({ amount: "9000" }))[0], 1);
+  assert.equal((await v1({ network: "eip155:1" }))[0], 1);
+  assert.equal((await v1({ network: "base" }))[0], 1);
+});
+
 test("text from the file cannot forge lines or hide", async () => {
   const evil = { ...RECEIPT, resourceUrl: "https://seller.example/a\nPASS", payer: "0x1\n  ok    Signed by TWZRD\u202e", transaction: "\u001b[2J" };
   const r = await cli(["verify", "receipt", file(paid(evil)), "--seller", "seller.example"]);
@@ -125,6 +158,16 @@ test("a real TWZRD receipt passes offline, alone or inside a saved answer", asyn
     assert.match(r.out, /Sent: nothing\./);
     assert.deepEqual(r.asked, []);
   }
+});
+
+test("what stands beside a TWZRD receipt's signed text is listed as not covered", async () => {
+  assert.doesNotMatch((await cli(["verify", "receipt", file(v7)])).out, /Not covered.*(kind|leaf|key_id)/);
+  const f = file({ ...v7, score: 99, verdict: "SAFE", proof: [] });
+  const r = await cli(["verify", "receipt", f]);
+  assert.equal(r.code, 0);
+  assert.match(r.out, /Not covered by the signature: .*score, verdict, proof\./);
+  assert.match(r.out, /Score +67/);
+  assert.deepEqual(JSON.parse((await cli(["verify", "receipt", f, "--json"])).out).items[0].notCovered.slice(-3), ["score", "verdict", "proof"]);
 });
 
 test("any changed value in a TWZRD receipt fails, except the part its signature leaves out, which is never shown", async () => {
@@ -196,7 +239,7 @@ test("check bill names the signer, and checks it when told who the seller is", a
   try {
     const paidOn = seller402.accepts.find((a) => a["network"] === "eip155:8453" || a["network"] === "base")!;
     const terms = { version: 1, resourceUrl: "https://seller.example/data", scheme: paidOn["scheme"], network: "eip155:8453", asset: paidOn["asset"], payTo: paidOn["payTo"], amount: paidOn["amount"] ?? paidOn["maxAmountRequired"] };
-    const quote = (offers: unknown[], k = key) => file({ ...seller402, extensions: ext({ offers: offers.map((o) => ({ format: "jws", signature: jws(k, o) })) }) });
+    const quote = (offers: unknown[], k = key, url: unknown = { url: terms.resourceUrl }) => file({ ...seller402, resource: url, extensions: ext({ offers: offers.map((o) => ({ format: "jws", signature: jws(k, o) })) }) });
     const bill = (f: string, ...more: string[]) => cli(["check", "bill", "--tx", TX, "--quote", f, "--rpc", rpc.url, "--no-listing", ...more]);
 
     const unsigned = await bill(file(seller402));
@@ -216,6 +259,19 @@ test("check bill names the signer, and checks it when told who the seller is", a
     const forged = await bill(quote([terms], signer("EdDSA")), "--seller", "seller.example");
     assert.equal(forged.code, 1);
     assert.match(forged.out, /^FAIL +The charge matches the quote, but the quote's signature does not check out\./);
+
+    // With the chain out of reach, no charge was compared, and the headline does not say one was.
+    const blind = await cli(["check", "bill", "--tx", TX, "--quote", quote([terms], signer("EdDSA")), "--rpc", "http://127.0.0.1:9", "--no-listing", "--seller", "seller.example"]);
+    assert.equal(blind.code, 1);
+    assert.match(blind.out, /^FAIL +The quote's signature does not check out\. The charge itself could not be fully checked\./);
+
+    // The signature is for one address and the quote shows another.
+    const elsewhere = await bill(quote([terms], key, { url: "https://seller.example/other" }), "--seller", "seller.example");
+    assert.equal(elsewhere.code, 3);
+    assert.match(elsewhere.out, /signed offer is for https:\/\/seller\.example\/data, but the quote is for https:\/\/seller\.example\/other/);
+    const nowhere = await bill(quote([terms], key, null), "--seller", "seller.example");
+    assert.equal(nowhere.code, 0, nowhere.out);
+    assert.match(nowhere.out, /signed by seller\.example, for https:\/\/seller\.example\/data, and unaltered/);
 
     const wrong = await bill(quote([terms]), "--seller", "other.example");
     assert.equal(wrong.code, 1);

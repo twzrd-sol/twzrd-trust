@@ -1,6 +1,6 @@
 import { getJson, NetError } from "./http.js";
 import { USDC, type Network } from "./quote.js";
-import { atomic, isRecord, type Json } from "./util.js";
+import { atomic, isRecord, unixTime, type Json } from "./util.js";
 
 export interface Transfer {
   from: string;
@@ -84,7 +84,7 @@ export async function readBase(rpc: Rpc, tx: string): Promise<Settlement> {
   const [block, finalized] = [await rpc("eth_getBlockByNumber", [r["blockNumber"], false]), await rpc("eth_getBlockByNumber", ["finalized", false])];
   if (!isRecord(block) || !isRecord(finalized)) return odd("block");
   const final = block["hash"] === r["blockHash"] && quantity(finalized["number"], "block") >= number;
-  const timeUnix = quantity(block["timestamp"], "block");
+  const timeUnix = unixTime(quantity(block["timestamp"], "block")) ?? odd("block");
   if (r["status"] === "0x0") return { ...NOTHING, state: final ? "failed" : "not_final", timeUnix };
   if (r["status"] !== "0x1") return odd("receipt");
   return { state: final ? "final" : "not_final", ...parseBaseLogs(r["logs"]), timeUnix };
@@ -107,6 +107,8 @@ export function parseSolanaTransfers(tx: Json): Transfer[] {
       const account = keys[b["accountIndex"] as number];
       const amount = atomic(b["uiTokenAmount"]["amount"]);
       if (account === undefined || amount === null || typeof b["owner"] !== "string") return odd("balance");
+      // An account handed to another wallet moves its balance without a transfer.
+      if ((owner.get(account) ?? b["owner"]) !== b["owner"]) throw new NetError("a USDC account changed hands in this transaction, which this tool cannot follow");
       owner.set(account, b["owner"]);
       moved.set(account, (moved.get(account) ?? 0n) + sign * amount);
     }
@@ -143,7 +145,7 @@ export async function readSolana(rpc: Rpc, tx: string): Promise<Settlement> {
   if (r === null) return NOTHING;
   const signatures = isRecord(r) && isRecord(r["transaction"]) ? r["transaction"]["signatures"] : null;
   if (!isRecord(r) || !isRecord(r["meta"]) || !Array.isArray(signatures) || signatures[0] !== tx || !("err" in r["meta"])) return odd("transaction");
-  const timeUnix = Number.isSafeInteger(r["blockTime"]) ? (r["blockTime"] as number) : null;
+  const timeUnix = unixTime(r["blockTime"]);
   if (r["meta"]["err"] !== null) return { ...NOTHING, state: finalized === null ? "not_final" : "failed", timeUnix };
   return { state: finalized === null ? "not_final" : "final", transfers: parseSolanaTransfers(r), authorizers: [], timeUnix };
 }

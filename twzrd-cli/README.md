@@ -38,6 +38,9 @@ It checks that:
 3. The amount is what was quoted: equal for `exact`, at or under the maximum for `upto`.
 4. No other USDC left your wallet in the same transaction.
 
+A router or a relayer can take your payment and pay the seller for you, in one transaction. When the wallet that paid the seller
+was itself handed USDC in that transaction, the result is INCOMPLETE until you name your own wallet with `--payer`.
+
 It also shows the seller's public listed price today. A charge above it does not fail the bill, because you were quoted that
 price, but the first line says so.
 
@@ -105,12 +108,17 @@ output of `curl -i`, or the signature on its own.
 `--seller` is the site you dealt with. If the file is signed for another site, or names another signer, the result is FAIL before
 anything is sent. Otherwise the key is read from `https://HOST/.well-known/did.json` on that site and from nowhere else: no
 address in the file is ever followed. Without `--seller`, or with `--offline`, nothing is sent and the result is INCOMPLETE. To
-check offline, save the key file and pass it with `--keys`.
+check offline, save the key file and pass it with `--keys`. A saved key that has no name shows only that this key signed: without
+`--seller`, the output says so and names no site.
+
+A signed offer is also compared with the terms the 402 lists beside it. A signature that does not match can mean that the text
+was altered, or that the site has since put a new key under the old name; the two look the same from outside.
 
 A signature by a bare `did:key` names no site, so it is INCOMPLETE unless you pass that key with `--keys`. So is a signature by
 one site about another, and a key the site no longer lists. Signatures in the EIP-712 format are not verified yet.
 
-`check bill` takes the same `--seller` and `--keys`, and then also checks that the seller signed the terms you were charged on.
+`check bill` takes the same `--seller` and `--keys`, and then also checks that the seller signed the terms you were charged on,
+for the address your quote shows.
 
 **TWZRD receipts** (V5, V6, V7 and cNFT) need no options and no network: the keys are built in.
 
@@ -139,6 +147,8 @@ characters, so only those are shown.
 - **What a receipt was for in money.** An x402 receipt names no amount. Use `check bill` for that.
 - **Whether a TWZRD score is right.** The signature shows that TWZRD wrote it.
 - **Whether OpenRouter counted your tokens correctly.** The counts and the cost come from the same response.
+- **Whether a web search was billed.** When a cost is off by exactly the listed price of one or more searches and the response
+  does not mention any, the result is INCOMPLETE.
 - **What you were quoted, if you saved the quote after paying.** Sellers change prices. When the saved response has a `date`
   header more than two minutes after the payment, the result is INCOMPLETE, whether or not the amounts agree. Without a date it
   cannot tell.

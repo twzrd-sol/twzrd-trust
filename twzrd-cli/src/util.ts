@@ -19,6 +19,9 @@ export function clean(v: unknown, max = 200): string {
 const ATOMIC = /^(0|[1-9][0-9]{0,38})$/;
 export const atomic = (v: unknown): bigint | null => (typeof v === "string" && ATOMIC.test(v) ? BigInt(v) : null);
 
+/** Seconds since 1970 up to the year 5138, or null: anything else is not a date this tool should print. */
+export const unixTime = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v < 1e11 ? v : null);
+
 /** Addresses compare without case on Base only; Solana addresses are case-sensitive. */
 export const sameAddress = (a: string, b: string): boolean =>
   a === b || (/^0x[0-9a-fA-F]{40}$/.test(a) && a.toLowerCase() === b.toLowerCase());

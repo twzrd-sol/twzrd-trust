@@ -25,7 +25,7 @@ seller quoted.
   --tx ID         the payment's transaction: 0x... on Base, a signature on Solana
   --quote FILE    the seller's 402 response as you saved it: the JSON body, the
                   PAYMENT-REQUIRED header, or the output of curl -i. "-" reads stdin
-  --payer ADDR    your wallet, when several wallets paid in one transaction
+  --payer ADDR    your wallet, when several wallets moved USDC in one transaction
   --rpc URL       your own RPC server (default: the public one for the network)
   --no-listing    do not look up the seller's public listed price
   --seller HOST   also check that this site signed the quote
@@ -92,6 +92,7 @@ const HEADLINE = {
   warn: "PASS, BUT CHECK THE PRICE   You were charged what you were quoted, and that is more than the seller lists today.",
   fail: "FAIL        This charge does not match the quote.",
   signature: "FAIL        The charge matches the quote, but the quote's signature does not check out.",
+  signatureOnly: "FAIL        The quote's signature does not check out. The charge itself could not be fully checked.",
   incomplete: "INCOMPLETE  This bill could not be fully checked.",
 };
 
@@ -216,12 +217,12 @@ export async function run(argv: string[], io: Io): Promise<number> {
       bill = { result: "incomplete", checks: [{ id: "transaction", status: "unknown", detail: `Could not read the chain: ${e.message}.` }], settled: null, payer: null, payTo: null, offer: null };
     }
 
-    const matches = bill.result === "pass";
+    const charge = bill.result;
     const signer = await quoteSigner(quote, bill.offer, settlement?.timeUnix ?? null, trust);
     if (signer.check !== null) {
       bill.checks.push(signer.check);
       if (signer.check.status === "fail") bill.result = "fail";
-      else if (signer.check.status === "unknown" && matches) bill.result = "incomplete";
+      else if (signer.check.status === "unknown" && charge === "pass") bill.result = "incomplete";
     }
 
     let listing: Listing | null = null;
@@ -270,7 +271,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     if (bill.payTo !== null) rows.push(["Paid to", clean(bill.payTo)]);
     if (bill.payer !== null) rows.push(["Paid by", clean(bill.payer)]);
     if (settlement?.timeUnix != null) rows.push(["Date", isoTime(settlement.timeUnix)]);
-    io.out(print({ headline: HEADLINE[bill.result === "pass" && above ? "warn" : bill.result === "fail" && matches ? "signature" : bill.result], rows, checks: bill.checks, notes, notChecked, sent }));
+    io.out(print({ headline: HEADLINE[bill.result === "pass" && above ? "warn" : bill.result !== "fail" || charge === "fail" ? bill.result : charge === "pass" ? "signature" : "signatureOnly"], rows, checks: bill.checks, notes, notChecked, sent }));
     return code;
   } catch (e) {
     if (e instanceof Usage) {

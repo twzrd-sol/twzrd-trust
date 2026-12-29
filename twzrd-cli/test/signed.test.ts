@@ -108,6 +108,22 @@ test("a key that cannot be confirmed is never a pass", async () => {
   assert.equal(await status(did(signer("EdDSA"))), "fail"); // the published key is of another kind
 });
 
+test("a key carried in the token must be the published one", async () => {
+  for (const alg of ["EdDSA", "ES256", "ES256K"] as const) {
+    const s = signer(alg);
+    const at = async (jwk: unknown) => (await checkSigned(found(jws(s, OFFER, { jwk })), trust(did(s)))).status;
+    assert.equal(await at(s.jwk), "pass");
+    assert.equal(await at({ ...s.jwk, kid: "any", use: "sig" }), "pass");
+    for (const other of [signer(alg).jwk, { ...s.jwk, x: "AA" }, {}, null, "text"]) assert.equal(await at(other), "fail", JSON.stringify(other));
+  }
+});
+
+test("a signature that no longer matches says the key may have been replaced", async () => {
+  const v = await checkSigned(found(jws(signer("EdDSA"), OFFER)), trust(did(signer("EdDSA"))));
+  assert.equal(v.status, "fail");
+  assert.match(v.detail, /or seller\.example has replaced that key under the same name/);
+});
+
 test("a bare did:key signer is intact or altered, but tied to no site", async () => {
   const s = signer("ES256");
   const point = Buffer.concat([Buffer.from([4]), Buffer.from(s.jwk["x"] as string, "base64url"), Buffer.from(s.jwk["y"] as string, "base64url")]);
@@ -120,6 +136,8 @@ test("a bare did:key signer is intact or altered, but tied to no site", async ()
   const t = trust(null);
   assert.equal((await checkSigned(found(token), t)).status, "unknown");
   assert.equal((await checkSigned(found(jws(signer("ES256"), OFFER, { kid })), t)).status, "fail");
+  assert.equal((await checkSigned(found(jws(s, OFFER, { kid, jwk: s.jwk })), t)).status, "unknown");
+  assert.equal((await checkSigned(found(jws(s, OFFER, { kid, jwk: signer("ES256").jwk })), t)).status, "fail");
   assert.equal((await checkSigned(found(token), { ...t, keys: { list: parseKeyFile(s.jwk), from: "key.json" } })).status, "pass");
   assert.equal((await checkSigned(found(token), { ...t, keys: { list: parseKeyFile(signer("ES256").jwk), from: "key.json" } })).status, "unknown");
   assert.deepEqual(t.asked, []);
@@ -138,6 +156,12 @@ test("saved keys work without the network, and only for the key the file names",
   assert.equal(await run(s.jwk), "pass");
   assert.equal(await run(did({ ...s, id: `${DID}#other` })), "unknown");
   assert.equal(await run(signer("EdDSA").jwk), "fail");
+  // A saved key without a name does not say whose it is. Only the user can, with --seller.
+  const nameless = (seller?: string) => checkSigned(found(jws(s, { ...OFFER, resourceUrl: "https://victim.example/" }, { kid: "did:web:victim.example#k1" })), trust(null, { seller, keys: { list: parseKeyFile(s.jwk), from: "keys.json" } }));
+  const claimed = await nameless();
+  assert.deepEqual([claimed.status, claimed.signer], ["pass", "a key in keys.json"]);
+  assert.match(claimed.detail, /names no site: that it belongs to victim\.example is only what the text says/);
+  assert.equal((await nameless("victim.example")).signer, "victim.example");
   // A site cannot vouch for another one, whoever saved its keys.
   const t = trust(null, { seller: undefined, keys: { list: parseKeyFile(s.jwk), from: "keys.json" } });
   assert.equal((await checkSigned(found(jws(s, { ...OFFER, resourceUrl: "https://victim.example/" })), t)).status, "unknown");

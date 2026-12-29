@@ -142,6 +142,7 @@ test("conditional prices follow OpenRouter's rules", () => {
   assert.equal(at({ cost: 0.002 }, {}, [night({ utc_days: [day] })]).result, "pass");
   assert.equal(at({}, {}, [night({ utc_days: ["someday"] })]).result, "pass");
   for (const o of [{ min_unit_index: 5 }, { max_new_thing: 1 }, { utc_start: 1 }]) assert.equal(at({}, {}, [night(o)]).result, "incomplete", "a condition it does not know");
+  for (const o of [{ utc_start: "02:00", utc_end: "03:00" }, { utc_start: null, utc_end: null }, { utc_days: "monday" }, { utc_days: null }]) assert.equal(at({}, {}, [night(o)]).result, "incomplete", JSON.stringify(o));
 });
 
 test("what tokens alone cannot price is never compared", () => {
@@ -169,6 +170,23 @@ test("prices this tool cannot tell apart can pass but not fail", () => {
   const reasoned = { completion_tokens_details: { reasoning_tokens: 50 }, cost: 0.1 };
   assert.equal(at(reasoned, {}, [openai({}, { internal_reasoning: "0.00002" })]).result, "incomplete");
   assert.equal(at(reasoned, {}, [openai({}, { internal_reasoning: "0.00001" })]).result, "fail");
+});
+
+test("a cost that is off by exactly the listed web searches is not an overcharge", () => {
+  const rows = [openai({}, { web_search: "0.01" })];
+  for (const [cost, said] of [[0.013, /listed price of 1 web search,/], [0.033, /listed price of 3 web searches,/]] as const) {
+    assert.equal(at({ cost }, {}, rows).result, "incomplete");
+    assert.match(last(at({ cost }, {}, rows)), said);
+  }
+  for (const cost of [0.006, 0.0125, 0.0134]) assert.equal(at({ cost }, {}, rows).result, "fail", String(cost));
+  assert.equal(at({ cost: 0.013 }).result, "fail", "no search price listed");
+  assert.equal(at({}, {}, rows).result, "pass");
+});
+
+test("a deeply nested answer or an impossible date is read like any other", async () => {
+  const deep = answer({}, { x: 0 }).replace('"x":0', `"x":${"[".repeat(100_000)}${"]".repeat(100_000)}`);
+  assert.equal(parseCall(deep).model, "openai/gpt-5.2");
+  assert.equal(parseCall(answer({}, { created: 9e15 })).createdUnix, null);
 });
 
 test("streams, curl -i output and Responses API answers are read; other files are refused", () => {

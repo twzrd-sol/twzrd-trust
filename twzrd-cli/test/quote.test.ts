@@ -37,6 +37,12 @@ test("reads the date of a saved response from its headers only", () => {
   assert.equal(parseQuote(quoteText()).dateUnix, null);
 });
 
+test("a long Date header costs no time", () => {
+  const started = Date.now();
+  assert.equal(parseQuote(`HTTP/2 402 \r\ndate: a${" ".repeat(900_000)}b\r\n\r\n${quoteText()}`).dateUnix, null);
+  assert.ok(Date.now() - started < 1000);
+});
+
 test("reports a header and body that quote different terms, and uses the header", () => {
   const q = parseQuote(`HTTP/2 402 \r\npayment-required: ${b64(quoteText())}\r\n\r\n${quoteText(entry({ amount: "1" }))}`);
   assert.equal(q.headerBodyDiffer, true);

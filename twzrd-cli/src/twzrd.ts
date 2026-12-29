@@ -35,6 +35,8 @@ const WRITTEN: Record<string, (v: unknown) => boolean> = {
   reputation_score: (v) => Number.isSafeInteger(v), reputation_confidence_bps: int(65535), reputation_feature_window_start_unix: int(Number.MAX_SAFE_INTEGER),
   reputation_score_version: text, reputation_data_quality: text,
 };
+/** The members of a receipt file that its check accounts for. Anything else beside them is not signed. V7 also fixes its own labels. */
+const PARTS = { cnft: ["anchor", "wallet"], leaf: ["preimage", "leaf", "signature", "signing_pubkey", "key_id"], v7: ["kind", "version", "signing_alg"] };
 /** Every version signs only the end of the payment's transaction ID. */
 const TX_SIGNED = 32;
 
@@ -58,7 +60,10 @@ function split(preimage: Json, version: string): Pick<TwzrdVerdict, "states" | "
 export function checkTwzrd(receipt: Json, file: string, testKey?: string): TwzrdVerdict {
   const cnft = verifier.isCnftReceipt(receipt);
   const out: TwzrdVerdict = { status: "unknown", detail: "", format: cnft ? "cnft" : "unknown", states: {}, unsigned: [] };
-  const say = (status: Status, detail: string): TwzrdVerdict => ({ ...out, status, detail });
+  const say = (status: Status, detail: string): TwzrdVerdict => {
+    const parts = cnft ? PARTS.cnft : out.format === "v7" ? [...PARTS.leaf, ...PARTS.v7] : PARTS.leaf;
+    return { ...out, status, detail, unsigned: [...out.unsigned, ...Object.keys(receipt).filter((k) => receipt[k] !== null && !parts.includes(k))] };
+  };
   try {
     if (cnft) {
       const { wallet } = verifier.resolveWallet({ receipt, receiptPath: file });

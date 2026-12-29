@@ -1,4 +1,4 @@
-import { isRecord, type Json } from "./util.js";
+import { isRecord, unixTime, type Json } from "./util.js";
 import type { Status } from "./bill.js";
 
 /** Dollars are BigInt units of 1e-30 USD, so every price OpenRouter publishes and every product of it is exact. */
@@ -68,9 +68,19 @@ const text = (v: unknown): string | null => (typeof v === "string" && v !== "" ?
 const positive = (v: unknown): boolean => typeof v === "number" && v > 0;
 
 /** True when search, file or image results sit anywhere in the answer. */
-const hasResults = (v: unknown): boolean =>
-  Array.isArray(v) ? v.some(hasResults)
-    : isRecord(v) && Object.entries(v).some(([k, x]) => ((k === "annotations" || k === "images") && Array.isArray(x) && x.length > 0) || hasResults(x));
+function hasResults(answer: unknown): boolean {
+  // A list of what is left to look at, not recursion: a deeply nested file must not exhaust the stack.
+  const left = [answer];
+  while (left.length > 0) {
+    const v = left.pop();
+    if (typeof v !== "object" || v === null) continue;
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === "annotations" || k === "images") && Array.isArray(x) && x.length > 0) return true;
+      left.push(x);
+    }
+  }
+  return false;
+}
 
 /** The saved body: JSON, `curl -i` output, or a saved stream, whose last chunk carries the usage. */
 function body(saved: string): { answer: Json; results: boolean } {
@@ -118,7 +128,7 @@ export function parseCall(saved: string): Call {
   if (results) unpriced.push("it carries search, file or image results, which can be billed separately");
   return {
     id: text(r["id"]), model: text(r["model"]), provider: text(r["provider"]), tier: text(r["service_tier"]),
-    createdUnix: count(r["created"] ?? r["created_at"]), usage: { prompt, completion, cached, cacheWrite, reasoning }, cost: usd(u["cost"]), unpriced,
+    createdUnix: unixTime(r["created"] ?? r["created_at"]), usage: { prompt, completion, cached, cacheWrite, reasoning }, cost: usd(u["cost"]), unpriced,
   };
 }
 
@@ -155,7 +165,7 @@ function priceFor(pricing: Json, call: Call): Json | null {
     const start = o["utc_start"], end = o["utc_end"], days = o["utc_days"], above = o["min_prompt_tokens"];
     if (Object.keys(o).some((k) => /^(min_|max_|utc_)/.test(k) && !["min_prompt_tokens", "utc_start", "utc_end", "utc_days"].includes(k))) return null;
     if (start !== undefined || end !== undefined || days !== undefined) {
-      if (call.createdUnix === null || (start === undefined) !== (end === undefined)) return null;
+      if (call.createdUnix === null || typeof start !== typeof end || !["number", "undefined"].includes(typeof start) || !(days === undefined || Array.isArray(days))) return null;
       const at = new Date(call.createdUnix * 1000);
       const now = at.getUTCHours() * 100 + at.getUTCMinutes();
       if (Array.isArray(days) && !days.includes(DAYS[at.getUTCDay()])) continue;
@@ -174,6 +184,8 @@ interface Priced {
   totals: bigint[];
   pricing: Json;
   doubt: string | null;
+  /** The listed price of one web search; 0 when none is listed. */
+  search: bigint;
   /** Reasoning has its own listed price, so no total here is the listed one. */
   split: boolean;
 }
@@ -197,7 +209,7 @@ function priced(e: Endpoint, call: Call): Priced | null {
     : split ? "this provider lists its own price for reasoning"
     : differs("image", input) ? "this provider lists its own price for images, and the response does not say whether you sent any"
     : differs("audio", input) ? "this provider lists its own price for audio, and the response does not say whether you sent any" : null;
-  return { endpoint: e, totals: cacheWrite > 0 && writes.length > 0 ? writes.map((w) => base + w * BigInt(cacheWrite)) : [base + input * BigInt(cacheWrite)], pricing: p, doubt, split };
+  return { endpoint: e, totals: cacheWrite > 0 && writes.length > 0 ? writes.map((w) => base + w * BigInt(cacheWrite)) : [base + input * BigInt(cacheWrite)], pricing: p, doubt, search: usd(p["web_search"]) ?? 0n, split };
 }
 
 const apart = (a: bigint, b: bigint): bigint => (a > b ? a - b : b - a);
@@ -281,6 +293,10 @@ export function judgeCost(call: Call, page: unknown, readUnix: number | null): C
   if (served.length === 0) return done("cost", "unknown", `${ratio}, but ${call.provider} lists no ${tier} price, the tier the response reports.`);
   if (shown.doubt !== null) return done("cost", "unknown", `${ratio}, but ${shown.doubt}.`);
   if (shown.totals.some((t) => near(cost, t))) return done("cost", "unknown", `${ratio}, but the difference is less than a hundredth of a millionth of a dollar, which rounding could explain.`);
+  // Searches are billed on top of the tokens, and a response does not always say that it searched.
+  const extra = cost - expected;
+  const searches = extra > 0n && shown.search > 0n ? (extra + shown.search / 2n) / shown.search : 0n;
+  if (searches > 0n && near(extra, searches * shown.search)) return done("cost", "unknown", `${ratio}. The difference is exactly the listed price of ${searches} web search${searches === 1n ? "" : "es"}, and the response does not say whether it searched.`);
   if (early) return done("cost", "unknown", `${ratio}. The response is dated ${span(-age!)} after this computer's clock, so that price may not be the one you were charged at.`);
   if (old) return done("cost", "unknown", `${ratio}. That price was read ${age === null ? "at an unknown time after the call" : `${span(age)} after the call`}, so it may not be the price you were charged at.`);
   if (cost < expected) return done("cost", "unknown", `${ratio}. A batch price or a discount would explain a lower cost; the response does not say.`);

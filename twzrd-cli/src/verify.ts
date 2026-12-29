@@ -1,7 +1,7 @@
 // `twzrd verify receipt`, and the signer check in `twzrd check bill`.
 import type { Check, Status } from "./bill.js";
 import { fetchDid, hostName, parseKeyFile } from "./keys.js";
-import { fromJson, QuoteError, savedDocs, sameTerms, USDC, type Offer, type Quote } from "./quote.js";
+import { listedIn, onNetwork, sameTerms, savedDocs, USDC, type Offer, type Quote } from "./quote.js";
 import { EXIT, fileName, isoTime, print, read, Usage, type Io, type Report } from "./report.js";
 import { checkSigned, findSigned, type Found, type Kind, type Signed, type Trust, type Verdict } from "./signed.js";
 import { checkTwzrd, findTwzrd } from "./twzrd.js";
@@ -29,34 +29,47 @@ export function trustFrom(v: TrustOptions, io: Io, sent: string[]): Trust {
   };
 }
 
-interface Item { found: Found; accepts: Offer[] }
+/** `own` is the accepts[] list in the same JSON as the signature; `other` holds the lists elsewhere in the file. */
+interface Item { found: Found; own: unknown[]; other: unknown[][] }
 function itemsIn(docs: unknown[]): Item[] {
   const items: Item[] = [];
-  for (const doc of docs) {
-    let accepts: Offer[] = [];
-    try {
-      if (isRecord(doc) && Array.isArray(doc["accepts"])) accepts = fromJson(doc).offers;
-    } catch (e) {
-      if (!(e instanceof QuoteError)) throw e;
-    }
+  const lists = docs.map((d) => (isRecord(d) && Array.isArray(d["accepts"]) ? d["accepts"] : []));
+  docs.forEach((doc, at) => {
     // A response often repeats its header in its body.
-    for (const found of findSigned(doc)) if (!items.some((i) => i.found.token !== null && i.found.token === found.token && i.found.foundAs === found.foundAs)) items.push({ found, accepts });
-  }
+    for (const found of findSigned(doc)) if (!items.some((i) => i.found.token !== null && i.found.token === found.token && i.found.foundAs === found.foundAs)) items.push({ found, own: lists[at]!, other: lists.filter((l, i) => i !== at && l.length > 0) });
+  });
   return items;
+}
+
+/** Why a signed offer cannot stand as the terms of the 402 it came in, or null. */
+function termsProblem({ own, other }: Item, terms: Offer): Pick<Verdict, "status" | "detail"> | null {
+  const [beside, rest] = own.length > 0 ? [own, other] : [other.flat(), []];
+  const listed = beside.length === 0 ? "yes" : listedIn(beside, terms);
+  if (listed === "no") return { status: "fail", detail: `The signed offer says ${price(terms)}, which is none of the terms this 402 asks for.` };
+  if (listed === "unknown") return { status: "unknown", detail: `The signed offer says ${price(terms)}. The terms this 402 asks for include some this version cannot read or compare, so nothing shows that they agree.` };
+  // The header and the body may list different networks, but not different terms on one.
+  const differs = rest.some((list) => { const same = list.filter((e) => onNetwork(e, terms)); return same.length > 0 && listedIn(same, terms) !== "yes"; });
+  return differs ? { status: "unknown", detail: `The signed offer says ${price(terms)}, but the header and the body of this 402 ask for different terms.` } : null;
 }
 
 /** Checks them in order; an offer must also match the terms shown beside it. */
 async function checkItems(items: Item[], trust: Trust): Promise<Verdict[]> {
   const out: Verdict[] = [];
-  for (const { found, accepts } of items.slice(0, MAX_ITEMS)) {
-    const v = await checkSigned(found, trust);
-    const terms = v.signed?.terms ?? null;
-    out.push(v.status !== "fail" && terms !== null && accepts.length > 0 && !accepts.some((o) => sameTerms(o, terms))
-      ? { ...v, status: "fail", signer: null, detail: `The signed offer says ${price(terms)}, which is none of the terms this 402 asks for.` }
-      : v);
+  for (const item of items.slice(0, MAX_ITEMS)) {
+    const v = await checkSigned(item.found, trust);
+    const problem = v.status === "fail" || v.signed?.terms == null ? null : termsProblem(item, v.signed.terms);
+    out.push(problem === null || (problem.status === "unknown" && v.status === "unknown") ? v : { ...v, ...problem, signer: null });
   }
   if (items.length > MAX_ITEMS) out.push({ status: "unknown", detail: `Only the first ${MAX_ITEMS} of ${items.length} signatures were checked.`, signed: null, foundAs: null, signer: null });
   return out;
+}
+
+function sameUrl(a: string, b: string): boolean {
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return false;
+  }
 }
 
 const worst = (list: Status[]): keyof typeof EXIT => (list.includes("fail") ? "fail" : list.length === 0 || list.includes("unknown") ? "incomplete" : "pass");
@@ -86,8 +99,10 @@ export async function quoteSigner(quote: Quote, judged: Offer | null, paidUnix: 
   if (about.length === 0) return check("unknown", "None of the signed offers in this quote has the terms you paid on.");
   const good = about.find((v) => v.status === "pass");
   if (!good) return check("unknown", `The quote's signature: ${about[0]!.detail}`);
-  const until = good.signed!.timeUnix;
-  return check("pass", `The quoted terms are signed by ${good.signer} and unaltered.`, until !== null && paidUnix !== null && paidUnix > until ? [`The signed offer was valid until ${isoTime(until)}, before this payment.`] : []);
+  const { resource, timeUnix: until } = good.signed!;
+  // The signature covers one address. The quote around it may show another.
+  if (quote.resource !== null && !sameUrl(quote.resource, resource)) return check("unknown", `The signed offer is for ${resource}, but the quote is for ${quote.resource}.`);
+  return check("pass", `The quoted terms are signed by ${good.signer}${quote.resource === null ? `, for ${resource},` : ""} and unaltered.`, until !== null && paidUnix !== null && paidUnix > until ? [`The signed offer was valid until ${isoTime(until)}, before this payment.`] : []);
 }
 
 const NOT_PROVED: Record<Kind | "twzrd", string[]> = {

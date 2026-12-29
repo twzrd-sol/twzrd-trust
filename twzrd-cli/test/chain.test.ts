@@ -66,6 +66,17 @@ test("Solana: transfers that do not add up to the recorded balances are refused,
   assert.throws(() => parseSolanaTransfers(solana({ post: [balance(9, "X", "1")] })), /unusable balance/);
 });
 
+test("Solana: an account handed to another wallet is refused", () => {
+  const instructions = [move("transferChecked", "5000")];
+  assert.throws(() => parseSolanaTransfers(solana({ instructions, post: [balance(1, "Buyer2", "4000"), balance(2, "SellerWallet", "5000")] })), /changed hands/);
+});
+
+test("a time no calendar has is refused or left out", async () => {
+  for (const timestamp of ["0xffffffffffffffff", "0x174876e800"]) await assert.rejects(readBase(rpc({ block: { ...real.block, timestamp } }), HASH), /unusable block/);
+  const at = (blockTime: unknown): Rpc => async (m) => (m === "getGenesisHash" ? "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" : { ...solana(), blockTime });
+  for (const t of [9e15, -1, 1.5, "1796448089"]) assert.equal((await readSolana(at(t), "sig")).timeUnix, null, String(t));
+});
+
 test("Solana: finalized, confirmed only, failed, missing and wrong cluster", async () => {
   const genesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
   const at = (final: unknown, confirmed: unknown, g = genesis): Rpc => async (m, p) => (m === "getGenesisHash" ? g : (p[1] as { commitment: string }).commitment === "finalized" ? final : confirmed);

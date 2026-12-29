@@ -1,4 +1,4 @@
-import { atomic, isRecord, sameAddress, type Json } from "./util.js";
+import { atomic, isRecord, sameAddress, unixTime, type Json } from "./util.js";
 
 export type Network = "base" | "solana";
 
@@ -82,6 +82,32 @@ export function fromBase64(text: string): unknown {
 export const sameTerms = (a: Offer, b: Offer): boolean =>
   (a.network ?? a.networkName) === (b.network ?? b.networkName) && a.scheme === b.scheme && a.amount === b.amount && sameAddress(a.payTo, b.payTo) && sameAddress(a.asset, b.asset);
 
+/** Whether an accepts[] entry is for the network an offer names, in either spelling. */
+export const onNetwork = (entry: unknown, o: Offer): boolean =>
+  isRecord(entry) && typeof entry["network"] === "string" && (Object.hasOwn(NETWORK, entry["network"]) ? NETWORK[entry["network"]] : entry["network"]) === (o.network ?? o.networkName);
+
+/**
+ * How a signed offer compares with the terms listed in a 402. "unknown" when a listed entry cannot be read, or names a
+ * network this tool does not know in the x402 v1 way ("polygon") while the signature uses the v2 way ("eip155:137").
+ */
+export function listedIn(accepts: unknown[], terms: Offer): "yes" | "no" | "unknown" {
+  let doubt = false;
+  for (const entry of accepts) {
+    let o: Offer;
+    try {
+      o = offer(entry);
+    } catch (e) {
+      if (!(e instanceof QuoteError)) throw e;
+      doubt = true;
+      continue;
+    }
+    if (sameTerms(o, terms)) return "yes";
+    const spelled = o.network === null && terms.network === null && o.networkName.includes(":") !== terms.networkName.includes(":");
+    if (o.amount === null || (spelled && sameTerms({ ...o, networkName: terms.networkName }, terms))) doubt = true;
+  }
+  return doubt ? "unknown" : "no";
+}
+
 /**
  * Accepts what people actually save: the 402 body, the PAYMENT-REQUIRED header value, a whole
  * response with headers (`curl -i`), a payment payload, or one accepts[] entry.
@@ -97,8 +123,9 @@ export function parseQuote(text: string): Quote {
   const split = input.search(/\r?\n\r?\n/);
   const head = split < 0 ? input : input.slice(0, split);
   const header = /^payment-required:[ \t]*(\S+)[ \t]*\r?$/im.exec(head);
-  const date = Date.parse(/^date:[ \t]*(\S.*?)[ \t]*\r?$/im.exec(head)?.[1] ?? "");
-  const dateUnix = Number.isNaN(date) ? null : Math.floor(date / 1000);
+  // The seller writes this header: no pattern here may backtrack over a long one.
+  const date = /^date:(.*)$/im.exec(head)?.[1]!.trim() ?? "";
+  const dateUnix = date.length > 100 ? null : unixTime(Math.floor(Date.parse(date) / 1000));
   const body = split < 0 ? undefined : parseJson(input.slice(split).trim());
   const fromBody = isRecord(body) && Array.isArray(body["accepts"]) && body["accepts"].length > 0 ? fromJson(body) : null;
   if (header) {

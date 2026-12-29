@@ -60,20 +60,26 @@ export function judge(quote: Quote, s: Settlement, network: Network, onlyPayer?:
     add("seller", "unknown", `The quote has no USDC offer on ${CHAIN[network]}, so there is nothing to compare this payment with.`);
     return done();
   }
-  if (s.transfers.length === 0) {
+  // A transfer of nothing is not a payment, unless nothing is all that moved.
+  const moved = s.transfers.some((t) => t.amount > 0n) ? s.transfers.filter((t) => t.amount > 0n) : s.transfers;
+  if (moved.length === 0) {
     add("seller", "fail", "No USDC moved in this transaction.");
     return done();
   }
 
-  const mine = onlyPayer === undefined ? s.transfers : s.transfers.filter((t) => sameAddress(t.from, onlyPayer));
+  const mine = onlyPayer === undefined ? moved : moved.filter((t) => sameAddress(t.from, onlyPayer));
   const goesTo = (payTo: string) => (t: Settlement["transfers"][number]) => sameAddress(t.to, payTo) || t.toAccount === payTo;
-  const payments = mine.filter((t) => offers.some((o) => goesTo(o.payTo)(t)));
+  const toSeller = (t: Settlement["transfers"][number]) => offers.some((o) => goesTo(o.payTo)(t));
+  const payments = mine.filter(toSeller);
   const payers = unique(mine.map((t) => t.from));
   if (payments.length === 0) {
     if (payers.length > 1) {
       add("seller", "unknown", "Several wallets paid in this transaction and none paid the quoted seller. Name yours with --payer.");
     } else if (payers.length === 0) {
       add("seller", "fail", "The wallet given with --payer sent no USDC in this transaction.");
+    } else if (moved.some(toSeller)) {
+      bill.payer = payers[0]!;
+      add("seller", "unknown", `This wallet sent ${usdc(sum(mine))} USDC, and another wallet paid the seller in the same transaction. The money may have been passed on; the chain does not say.`);
     } else {
       bill.payer = payers[0]!;
       const others = unique(mine.map((t) => t.to));
@@ -96,6 +102,10 @@ export function judge(quote: Quote, s: Settlement, network: Network, onlyPayer?:
   bill.settled = payment.amount;
   add("seller", "pass", "Paid to the address in the quote.");
 
+  // A wallet that was handed USDC and then paid may only have passed on someone else's money. A refund from the seller is not that.
+  const credits = moved.filter((t) => sameAddress(t.to, payment.from) && !sameAddress(t.from, payment.from));
+  const handed = onlyPayer === undefined ? credits.filter((t) => !sameAddress(t.from, payment.to)) : [];
+
   const meets = (o: Offer) => o.amount !== null && ((o.scheme === "exact" && payment.amount === o.amount) || (o.scheme === "upto" && payment.amount <= o.amount));
   const match = candidates.find(meets);
   const readable = (o: Offer) => o.amount !== null && (o.scheme === "exact" || o.scheme === "upto");
@@ -109,19 +119,21 @@ export function judge(quote: Quote, s: Settlement, network: Network, onlyPayer?:
     const top = candidates.reduce((a, b) => (b.amount! > a.amount! ? b : a));
     bill.offer = top;
     const gap = payment.amount - top.amount!;
-    add("amount", mismatch, gap > 0n
+    add("amount", handed.length > 0 ? "unknown" : mismatch, gap > 0n
       ? `Charged ${usdc(gap)} USDC more than quoted.`
       : candidates.length === 1 ? `Charged ${usdc(-gap)} USDC less than quoted.` : "The charge matches none of the amounts quoted.");
   }
 
-  // Money coming in never offsets money going out: the two can be unrelated.
+  // Money coming in never offsets money going out: the two can be unrelated. Transfers of nothing stay in this count,
+  // because each can use up an authorization.
   const outgoing = s.transfers.filter((t) => sameAddress(t.from, payment.from));
-  const extra = outgoing.filter((t) => t !== payment && !sameAddress(t.to, payment.from));
-  const incoming = sum(s.transfers.filter((t) => sameAddress(t.to, payment.from) && !sameAddress(t.from, payment.from)));
+  const extra = outgoing.filter((t) => t !== payment && t.amount > 0n && !sameAddress(t.to, payment.from));
+  const incoming = sum(credits);
   const back = incoming > 0n ? ` ${usdc(incoming)} USDC also came in.` : "";
   // Each signed authorization moves USDC once, so as many as there are transfers cover them all.
   const signed = s.authorizers.filter((a) => sameAddress(a, payment.from)).length;
-  if (extra.length === 0) add("wallet", "pass", `No other USDC left the paying wallet in this transaction.${back}`);
+  if (handed.length > 0) add("wallet", "unknown", `The wallet that paid the seller also received ${usdc(sum(handed))} USDC from ${unique(handed.map((t) => t.from)).join(", ")} in this transaction, so it may have passed on a payment.${extra.length === 0 ? "" : ` It also sent ${usdc(sum(extra))} USDC elsewhere.`} Name your own wallet with --payer.`);
+  else if (extra.length === 0) add("wallet", "pass", `No other USDC left the paying wallet in this transaction.${back}`);
   else if (signed >= outgoing.length) add("wallet", "pass", `${usdc(sum(extra))} USDC more left the paying wallet, under ${extra.length} other payment authorization(s) it signed.${back}`);
   else add("wallet", "unknown", `${usdc(sum(extra))} USDC more left the paying wallet in the same transaction, to ${unique(extra.map((t) => t.to)).join(", ")}. The quote does not explain it.${back}`);
   return done();

@@ -77,13 +77,38 @@ test("more leaving the wallet is reported unless the payer signed for it", () =>
 
 test("money coming in never hides money going out", () => {
   for (const credit of [100n, 250n, 300n]) {
-    const b = judge(quote(), settled({ transfers: [pay(5000n), pay(250n, OTHER), { from: OTHER, to: PAYER, amount: credit }] }), "base");
+    const b = judge(quote(), settled({ transfers: [pay(5000n), pay(250n, OTHER), { from: OTHER, to: PAYER, amount: credit }] }), "base", PAYER);
     assert.equal(why(b), "wallet:unknown");
     assert.match(b.checks.at(-1)!.detail, new RegExp(`^0\\.00025 USDC more left .* 0\\.000${credit === 100n ? "1" : credit === 250n ? "25" : "3"} USDC also came in\\.$`));
   }
-  assert.equal(judge(quote(), settled({ transfers: [pay(5000n), { from: OTHER, to: PAYER, amount: 250n }] }), "base").result, "pass");
+  assert.equal(judge(quote(), settled({ transfers: [pay(5000n), { from: OTHER, to: PAYER, amount: 250n }] }), "base", PAYER).result, "pass");
   // Two authorizations, three transfers: one of them was not signed for, even though one goes back to the payer.
   assert.equal(why(judge(quote(), settled({ transfers: [pay(5000n), pay(1n, PAYER), pay(250n, OTHER)], authorizers: [PAYER, PAYER] }), "base")), "wallet:unknown");
+});
+
+test("a payment passed on by another wallet is never judged as the buyer's", () => {
+  // The buyer pays 9000 to a router, which pays the seller the quoted 5000.
+  const routed = (sent: bigint, reached = 5000n) => settled({ transfers: [pay(sent, OTHER), pay(reached, SELLER, OTHER)], authorizers: [PAYER] });
+  const b = judge(quote(), routed(9000n), "base");
+  assert.equal(why(b), "wallet:unknown");
+  assert.match(b.checks.at(-1)!.detail, /also received 0\.009 USDC from 0xa1.*Name your own wallet with --payer/);
+  assert.equal(why(judge(quote(), routed(5000n, 4900n), "base")), "amount:unknown,wallet:unknown", "a fee taken on the way is not the seller's charge");
+  for (const sent of [5000n, 9000n]) {
+    const mine = judge(quote(), routed(sent), "base", PAYER);
+    assert.equal(why(mine), "seller:unknown");
+    assert.match(mine.checks.at(-1)!.detail, /another wallet paid the seller/);
+  }
+  assert.equal(judge(quote(), routed(9000n), "base", OTHER).result, "pass", "the router's own bill");
+  const more = settled({ transfers: [pay(9000n, OTHER), pay(5000n, SELLER, OTHER), pay(70n, "0x" + "d4".repeat(20), OTHER)] });
+  assert.match(judge(quote(), more, "base").checks.at(-1)!.detail, /It also sent 0\.00007 USDC elsewhere/);
+});
+
+test("a transfer of nothing is not a second payment, and cannot hide a real one", () => {
+  assert.equal(judge(quote(), settled({ transfers: [pay(0n), pay(5000n), pay(0n, OTHER)] }), "base").result, "pass");
+  // The authorization behind a zero transfer covers that transfer, not the 100 that also left.
+  const s = settled({ transfers: [pay(5000n), pay(0n, OTHER), pay(100n, OTHER)], authorizers: [PAYER, PAYER] });
+  assert.equal(why(judge(quote(), s, "base")), "wallet:unknown");
+  assert.equal(judge(quote(), settled({ transfers: [pay(0n)] }), "base").result, "fail");
 });
 
 test("a refund coming back in the same transaction is reported, not hidden", () => {
