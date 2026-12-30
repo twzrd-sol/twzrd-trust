@@ -37,5 +37,6 @@ export async function readListing(resource: string, payTo: string, network: Netw
     }
     if (items.length < PAGE) return amounts.size > 0 ? { state: "listed", amounts: [...amounts].sort((a, b) => (a < b ? -1 : 1)) } : { state: "not_listed" };
   }
-  return amounts.size > 0 ? { state: "listed", amounts: [...amounts].sort((a, b) => (a < b ? -1 : 1)) } : { state: "partial" };
+  // A full last page leaves open the possibility of another price, even if we saw a match.
+  return { state: "partial" };
 }

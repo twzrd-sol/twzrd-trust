@@ -43,8 +43,9 @@ A router or a relayer can take your payment and pay the seller for you, in one t
 was itself handed USDC in that transaction, the result is INCOMPLETE. If that wallet is yours, name it with `--payer`. If it is
 not, the result stays INCOMPLETE when you name yours: the chain does not show that its payment was made for you.
 
-It also shows the seller's public listed price today. A charge above it does not fail the bill, because you were quoted that
-price, but the first line says so.
+It also shows the seller's public listed price today. Paying above that price adds a warning to the first line and leaves the
+bill verdict unchanged. The CLI reads up to five pages of 100 listings. If the last page is still full, the price comparison
+stays unknown and the CLI skips the warning.
 
 ## An OpenRouter call
 

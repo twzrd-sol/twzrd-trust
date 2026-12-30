@@ -103,5 +103,13 @@ test("the listing: exact page and terms only, several prices, paging and a cut-o
   assert.deepEqual(await read([[other]]), { state: "not_listed" });
   assert.deepEqual(await read([Array(100).fill(other), [item("https://s.example/a", "4")]]), { state: "listed", amounts: [4n] });
   assert.deepEqual(await read(Array(9).fill(Array(100).fill(other))), { state: "partial" });
+  // An early match does not rule out a higher price just beyond the page limit.
+  const first = [item("https://s.example/a", "4"), ...Array(99).fill(other)];
+  const full = Array(100).fill(other);
+  const later = [item("https://s.example/a", "30")];
+  const before = urls.length;
+  assert.deepEqual(await read([first, full, full, full, full, later]), { state: "partial" });
+  assert.equal(urls.length - before, 5);
+  assert.deepEqual(await read([first, full, full, full, later]), { state: "listed", amounts: [4n, 30n] });
   assert.ok(urls.every((u) => !u.includes("s.example")), "the user's URL is never sent");
 });

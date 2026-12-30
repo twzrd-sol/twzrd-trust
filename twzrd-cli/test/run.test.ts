@@ -50,19 +50,27 @@ test("the same payment against an altered quote fails with exit 1", async () => 
 
 test("a charge above the listed price passes with a warning in the headline and the JSON", async () => {
   const listed = (amount: string) => ({ resources: [{ resource: "https://seller.example/data", accepts: [entry({ ...REAL, amount })] }] });
-  const ask = async (amount: string, ...args: string[]) => {
+  const ask = async (page: ReturnType<typeof listed>, ...args: string[]) => {
     const server = await rpcServer(baseRpc());
     let out = "";
-    const code = await run(["check", "bill", "--tx", HASH, "--rpc", server.url, "--quote", "-", ...args], { out: (t) => void (out += t), err: () => undefined, stdin: () => quoteText(entry({ ...REAL, amount: "1000" })), getListing: async () => listed(amount) });
+    const code = await run(["check", "bill", "--tx", HASH, "--rpc", server.url, "--quote", "-", ...args], { out: (t) => void (out += t), err: () => undefined, stdin: () => quoteText(entry({ ...REAL, amount: "1000" })), getListing: async () => page });
     await server.close();
     return { code, out };
   };
-  const above = await ask("20");
+  const above = await ask(listed("20"));
   assert.equal(above.code, 0);
   assert.match(above.out, /^PASS, BUT CHECK THE PRICE/);
   assert.match(above.out, /0\.00002 USDC today\. You paid more\./);
-  assert.equal(JSON.parse((await ask("20", "--json")).out).aboveListedPrice, true);
-  for (const amount of ["1000", "5000"]) assert.match((await ask(amount)).out, /^PASS  /);
+  assert.equal(JSON.parse((await ask(listed("20"), "--json")).out).aboveListedPrice, true);
+  for (const amount of ["1000", "5000"]) assert.match((await ask(listed(amount))).out, /^PASS  /);
+  const capped = { resources: Array(100).fill(listed("20").resources[0]) };
+  const partial = JSON.parse((await ask(capped, "--json")).out);
+  assert.equal(partial.listing.state, "partial");
+  assert.equal(partial.aboveListedPrice, null);
+  const human = await ask(capped);
+  assert.equal(human.code, 0);
+  assert.match(human.out, /^PASS  /);
+  assert.match(human.out, /could not be read in full/);
 });
 
 test("missing evidence exits 3", async () => {
