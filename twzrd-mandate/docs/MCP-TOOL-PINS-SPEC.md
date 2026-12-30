@@ -1,6 +1,6 @@
 # MCP tool pinning for @twzrd1111/mandate (spec)
 
-Status: built in mandate 0.2.0 (unreleased), on a local branch under review.
+First released in mandate 0.2.0.
 Written 2026-12-04 against twzrd-trust main 60c4c19 (mandate 0.1.2 on npm).
 Section 5.0 was added after the first review of record; where it is stricter
 than a later section, 5.0 wins.

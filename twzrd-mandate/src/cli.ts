@@ -18,7 +18,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { formatBreakerReport, verifyBreakers } from "./breakers.js";
-import { type MandateKey, loadKeyFile, loadOrCreateKeyFile } from "./keys.js";
+import { HEARTBEAT_LOG } from "./heartbeat.js";
+import { assertFileName, assertKeyPath, checkFileLayout, checkKeyInputs, KeyFileError } from "./key-path.js";
+import { type MandateKey, loadKeyFile, prepareKeyFile } from "./keys.js";
+import { checkExistingOutput, readMarker, replaceOutput } from "./output-file.js";
 import { verifyDecisionLedger } from "./ledger.js";
 import { type IssueMandateInput, issueMandate, loadMandateFile, mandateStateDir, writeMandateFile } from "./mandate.js";
 import readline from "node:readline";
@@ -38,7 +41,7 @@ import {
   toolPinObject,
   verifyToolPins,
 } from "./tool-pins.js";
-import { type MandateRuntime, STATE_FILES, type WrapPay, createMandateRuntime } from "./runtime.js";
+import { type MandateRuntime, RECEIPT_LEAVES_FILE, STATE_FILES, type WrapPay, createMandateRuntime } from "./runtime.js";
 import { type IssuerMode, MANDATE_CHAINS, type MandateChain, MAX_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, formatUtcSecond, parseUtcSecond, usdToMicro, microToUsd } from "./schema.js";
 import { CONTROL_TOKEN_FILE, DEFAULT_HOST, DEFAULT_PORT, INFERENCE_TOOL, type InferenceMeter, startInferenceMeter, startSidecar } from "./server.js";
 import { VERSION } from "./version.js";
@@ -81,8 +84,9 @@ Issue
     --require-inclusion      and that receipt must be proven in the receipt log
     --expires 30d            lifetime: 45m, 12h, 30d (default 30d; a session 1h)
     --state-dir <dir>        where .kill, .pause and the ledgers live (default ./.twzrd-mandate)
-    --out <file>             default ./mandate.json;  --force overwrites
+    --out <file>             default ./mandate.json;  keep separate from key files
     --agent-key <file>       the agent's key file    --operator-key <file>  the operator's key file
+    --force                  replace an existing mandate
     --agent <pubkey>         (init) the agent's public key, when the operator does not hold its key
 
 Check
@@ -120,7 +124,7 @@ Run
       Or the proxy itself over stdio, with no sidecar.
 
 Approve MCP tools
-  mandate pin --key <issuer key> (--mcp-upstream <url> | --mcp-upstream-cmd "<cmd>") [--mandate mandate.json]
+  mandate pin --key <issuer key file> (--mcp-upstream <url> | --mcp-upstream-cmd "<cmd>") [--mandate mandate.json]
       Lists the upstream's tools, shows what is new or changed (escaped), asks you to approve
       each one, and writes a pin file signed with the mandate's issuer key, for serve --mcp-tool-pins.
       --pins <file>                  the current pin file, to compare against
@@ -191,6 +195,13 @@ const ISSUE_OPTIONS = {
   task: { type: "string" },
 } as const;
 
+function runtimeFiles(dir: string): string[] {
+  return [
+    ...Object.values(STATE_FILES), RECEIPT_LEAVES_FILE, CONTROL_TOKEN_FILE, HEARTBEAT_LOG,
+    "inference-meter.json", `${STATE_FILES.heartbeat}.${process.pid}.tmp`,
+  ].map((name) => path.join(dir, name));
+}
+
 function issue(mode: IssuerMode, argv: string[]): number {
   const { values } = parseArgs({ args: argv, options: ISSUE_OPTIONS, strict: true });
   const daily = usd("daily", values.daily) ?? fail("--daily <usd> is required: the most this agent may spend in a day");
@@ -203,41 +214,40 @@ function issue(mode: IssuerMode, argv: string[]): number {
   if (trustScreen === "off" && minTrust !== 0) fail("--trust-screen off checks no score, so --min-trust must be 0");
   const chains = (list(values.chains) ?? ["solana"]) as MandateChain[];
   for (const chain of chains) if (!MANDATE_CHAINS.includes(chain)) fail(`--chains takes solana and base, not "${chain}"`);
-  const created: string[] = [];
-  const keyAt = (file: string): MandateKey => {
-    const got = loadOrCreateKeyFile(file);
-    if (got.created) created.push(path.resolve(file));
-    return got.key;
+  if (mode === "ephemeral-session" && !values.task) fail('--task "<what this session is for>" is required for a session mandate');
+  if (values.out !== undefined) assertFileName(values.out);
+  const out = path.resolve(values.out ?? "mandate.json");
+  const killswitchDir = values["state-dir"] ?? ".twzrd-mandate";
+  const operatorFile = mode === "human-operator" ? values["operator-key"] ?? "operator.json" : values["operator-key"];
+  const agentFile = mode === "human-operator" ? values["agent-key"] ?? "agent.json" : values["agent-key"];
+  if (mode !== "human-operator" && agentFile === undefined) fail("--agent-key <file> is required: the agent's own key signs this mandate");
+  const useAgentFile = mode !== "human-operator" || values.agent === undefined;
+  const useOperatorFile = mode !== "self-mandated" && operatorFile !== undefined;
+  const keyPaths = [operatorFile, useAgentFile ? agentFile : values["agent-key"]].filter((v): v is string => v !== undefined);
+  const stateFiles = runtimeFiles(path.resolve(path.dirname(out), killswitchDir));
+  const { sharedKey } = checkFileLayout(out, keyPaths, stateFiles);
+  if (values.force) checkExistingOutput(out);
+  else if (fs.existsSync(out)) fail("output already exists; pass --force to replace it, or --out <file>");
+
+  const pending: Array<{ role: string; save: () => void }> = [];
+  const keyAt = (role: "agent" | "operator", file: string): MandateKey => {
+    const { key, save } = prepareKeyFile(file);
+    if (save) pending.push({ role, save });
+    return key;
   };
 
-  let issuerKey: MandateKey;
-  let agent: string | undefined;
-  let serveHint: string;
-  const out = path.resolve(values.out ?? "mandate.json");
-  if (mode === "human-operator") {
-    issuerKey = keyAt(values["operator-key"] ?? "operator.json");
-    if (values.agent !== undefined) {
-      agent = values.agent;
-      serveHint = `--trust-issuer ${issuerKey.publicKey}`;
-    } else {
-      const agentFile = values["agent-key"] ?? "agent.json";
-      agent = keyAt(agentFile).publicKey;
-      serveHint = `--agent-key ${agentFile} --trust-issuer ${issuerKey.publicKey}`;
-    }
-    if (agent === issuerKey.publicKey) fail("the operator key and the agent key are the same key; use self-issue for a self-signed mandate");
-  } else {
-    const agentFile = values["agent-key"] ?? fail("--agent-key <file> is required: the agent's own key signs this mandate");
-    if (mode === "ephemeral-session" && values["operator-key"] !== undefined) {
-      issuerKey = keyAt(values["operator-key"]);
-      agent = keyAt(agentFile).publicKey;
-      serveHint = `--agent-key ${agentFile} --trust-issuer ${issuerKey.publicKey}`;
-    } else {
-      issuerKey = keyAt(agentFile);
-      agent = issuerKey.publicKey;
-      serveHint = `--agent-key ${agentFile}`;
-    }
+  const operator = useOperatorFile ? keyAt("operator", operatorFile) : undefined;
+  let agentKey: MandateKey | undefined;
+  if (useAgentFile && agentFile !== undefined) {
+    agentKey = sharedKey && operator ? operator : keyAt("agent", agentFile);
   }
-  if (mode === "ephemeral-session" && !values.task) fail('--task "<what this session is for>" is required for a session mandate');
+  const issuerKey = operator ?? agentKey ?? fail("missing issuer key");
+  const agent = agentKey?.publicKey ?? values.agent;
+  if (mode === "human-operator" && agent === issuerKey.publicKey) {
+    fail("the operator key and the agent key are the same key; use self-issue for a self-signed mandate");
+  }
+  const agentHint = values["agent-key"] === undefined ? "agent.json" : '"${AGENT_KEY_FILE:?set AGENT_KEY_FILE to the key path}"';
+  const serveHint = [agentKey && `--agent-key ${agentHint}`, operator && `--trust-issuer ${operator.publicKey}`].filter(Boolean).join(" ");
 
   const input: IssueMandateInput = {
     issuerMode: mode,
@@ -250,7 +260,7 @@ function issue(mode: IssuerMode, argv: string[]): number {
     allowedTools: list(values.tools) ?? [...DEFAULT_TOOLS],
     requireV7Receipt: values["require-receipt"] === true || values["require-inclusion"] === true,
     requireMerkleInclusion: values["require-inclusion"] === true,
-    killswitchDir: values["state-dir"] ?? ".twzrd-mandate",
+    killswitchDir,
     lifetimeMs: parseLifetime(values.expires ?? (mode === "ephemeral-session" ? "1h" : "30d"), mode),
   };
   const hourly = usd("hourly", values.hourly);
@@ -263,10 +273,12 @@ function issue(mode: IssuerMode, argv: string[]): number {
   if (trustScreen === "off") input.trustScreen = "off";
 
   const mandate = issueMandate(input);
+  // No files have been created yet. Only commit prepared keys for a valid mandate.
+  for (const { save } of pending) save();
   try {
     writeMandateFile(out, mandate, { overwrite: values.force === true });
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EEXIST") fail(`${out} already exists; pass --force to replace it, or --out <file>`);
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") fail("output already exists; pass --force to replace it, or --out <file>");
     throw err;
   }
   const lines = [
@@ -281,7 +293,7 @@ function issue(mode: IssuerMode, argv: string[]): number {
       : `  trust     sellers scoring ${mandate.minTrustScore} or more, on ${mandate.allowedChains.join(" and ")}`,
     `  tools     ${mandate.allowedTools.join(", ")}`,
     `  expires   ${mandate.expiresAt}`,
-    ...created.map((file) => `  new key   ${file} (mode 0600; keep it out of version control)`),
+    ...pending.map(({ role }) => `  new key   ${role} (mode 0600; keep it out of version control)`),
     "",
     "next:",
     `  npx @twzrd1111/mandate serve --mandate ${path.relative(process.cwd(), out) || "mandate.json"} ${serveHint}`,
@@ -318,6 +330,7 @@ interface RuntimeFlags {
   "allow-receipt-replay"?: boolean;
   "dedupe-window"?: string;
   "pay-module"?: string;
+  "model-rates"?: string;
   "intel-base"?: string;
   "mcp-upstream"?: string;
   "mcp-upstream-cmd"?: string;
@@ -344,6 +357,7 @@ async function loadPayModule(file: string): Promise<WrapPay> {
 
 async function openRuntime(flags: RuntimeFlags): Promise<{ runtime: MandateRuntime; expiresAtMs: number }> {
   const agentKey = flags["agent-key"] !== undefined ? loadKeyFile(flags["agent-key"]) : undefined;
+  checkKeyInputs(flags["agent-key"], flags.mandate ?? "mandate.json", flags["pay-module"], flags["model-rates"], flags["mcp-tool-pins"]);
   const loaded = loadMandateFile(flags.mandate ?? "mandate.json", {
     trustedIssuers: trustedIssuers(flags),
     allowSelfMandate: flags["allow-self-mandate"] === true,
@@ -357,6 +371,9 @@ async function openRuntime(flags: RuntimeFlags): Promise<{ runtime: MandateRunti
     fail(`refusing to start: ${loaded.code}: ${loaded.detail}${hint}`);
   }
   if (agentKey && agentKey.publicKey !== loaded.mandate.agent) fail("refusing to start: --agent-key is not the agent this mandate names");
+  // The file layout may have changed since the mandate was issued.
+  const keyPaths = flags["agent-key"] === undefined ? [] : [flags["agent-key"]];
+  checkFileLayout(loaded.filePath, keyPaths, runtimeFiles(loaded.stateDir));
   const wrapPay = flags["pay-module"] !== undefined ? await loadPayModule(flags["pay-module"]) : undefined;
   let receiptMaxAgeSeconds: number | null | undefined;
   const maxAge = flags["receipt-max-age"];
@@ -444,7 +461,7 @@ function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGat
   if (runtime === null) fail("--mcp-tool-pins needs a mandate");
   const loaded = loadToolPinsFile(pinsFile, { mandate: runtime.mandate, upstream: named.pinUpstream, trustedIssuers: trustedIssuers(flags) });
   if (!loaded.ok) fail(`refusing to start: ${loaded.code}: ${loaded.detail}`);
-  refuseRolledBackPins(runtime.stateDir, loaded.pins.doc.upstream, loaded.pins.doc.issuedAt);
+  refuseRolledBackPins(runtime.stateDir, loaded.pins.doc.upstream, loaded.pins.doc.issuedAt, flags["agent-key"]);
   if (loaded.pins.agentCanRepin) {
     process.stderr.write(
       "warning: the MCP tool pins are signed by this self-mandated agent's own key, so the agent can re-pin a changed tool; pass --trust-issuer to require an operator key\n",
@@ -466,19 +483,15 @@ function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGat
  * write the state directory can remove the record; this guards the pin file
  * path only.
  */
-function refuseRolledBackPins(stateDir: string, upstream: unknown, issuedAt: string): void {
+function refuseRolledBackPins(stateDir: string, upstream: unknown, issuedAt: string, agentFile?: string): void {
   const key = crypto.createHash("sha256").update(canonicalJson(upstream), "utf8").digest("hex").slice(0, 32);
   const marker = path.join(stateDir, `mcp-tool-pins.${key}.newest`);
   const issuedMs = parseUtcSecond(issuedAt);
   if (issuedMs === null) fail(`refusing to start: mcp_tool_pins_invalid: issuedAt ${issuedAt} is not a UTC second`);
-  let text: string | null = null;
-  try {
-    text = fs.readFileSync(marker, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") fail(`refusing to start: mcp_tool_pins_invalid: the pin rollback record ${marker} cannot be read`);
-  }
-  const newest = text === null ? null : parseUtcSecond(text.trim());
-  if (text !== null && newest === null) fail(`refusing to start: mcp_tool_pins_invalid: the pin rollback record ${marker} is not a UTC second; remove it only if you know why it changed`);
+  checkKeyInputs(agentFile, marker);
+  const text = readMarker(marker);
+  const newest = text === null ? null : parseUtcSecond(text);
+  if (text !== null && newest === null) fail("refusing to start: mcp_tool_pins_invalid: the pin rollback record is not a UTC second; remove it only if you know why it changed");
   if (newest !== null && issuedMs < newest) {
     fail(`refusing to start: mcp_tool_pins_invalid: this pin file was issued at ${issuedAt}, before one this state directory already used (${formatUtcSecond(newest)}); an older pin file cannot be put back`);
   }
@@ -491,20 +504,7 @@ function refuseRolledBackPins(stateDir: string, upstream: unknown, issuedAt: str
  * the content is written.
  */
 function writePrivate(file: string, content: string): void {
-  // O_NOFOLLOW refuses a symlink at the last path component (POSIX; Node ignores it on Windows).
-  let fd: number;
-  try {
-    fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, 0o600);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ELOOP") fail(`refusing to write ${file}: it is a symbolic link`);
-    throw e;
-  }
-  try {
-    fs.fchmodSync(fd, 0o600);
-    fs.writeSync(fd, content);
-  } finally {
-    fs.closeSync(fd);
-  }
+  replaceOutput(file, content, 0o600);
 }
 
 /**
@@ -530,7 +530,13 @@ async function pinCommand(argv: string[]): Promise<number> {
     strict: true,
   });
   if (values.key === undefined) fail("--key <issuer key file> is required: pins are signed with the mandate's issuer key");
+  if (values.out !== undefined) assertFileName(values.out);
+  const file = path.resolve(values.out ?? "mcp-tool-pins.json");
+  checkFileLayout(file, [values.key]);
+  checkExistingOutput(file);
   const key = loadKeyFile(values.key);
+  if (values.pins !== undefined) values.pins = path.resolve(values.pins);
+  checkKeyInputs(values.key, values.mandate ?? "mandate.json", values.pins);
   const trusted = trustedIssuers(values);
   const loaded = loadMandateFile(values.mandate ?? "mandate.json", { trustedIssuers: [...trusted, key.publicKey], allowSelfMandate: true, heldAgentKey: key.publicKey });
   if (!loaded.ok) fail(`${loaded.code}: ${loaded.detail}`);
@@ -545,12 +551,12 @@ async function pinCommand(argv: string[]): Promise<number> {
     try {
       doc = JSON.parse(fs.readFileSync(values.pins, "utf8"));
     } catch {
-      fail(`--pins ${values.pins} cannot be read as JSON`);
+      fail("--pins cannot be read as JSON");
     }
     // Checked as of its own issuedAt: an expired pin file is still a fair baseline, a forged or foreign one is not.
     const issued = parseUtcSecond((doc as { issuedAt?: unknown }).issuedAt) ?? Date.now();
     const verified = verifyToolPins(doc, { mandate, upstream: named.pinUpstream, trustedIssuers: trusted, now: issued });
-    if (!verified.ok) fail(`--pins ${values.pins}: ${verified.detail}`);
+    if (!verified.ok) fail(`--pins: ${verified.detail}`);
     previous = { tools: new Map(verified.pins.tools), instructions: verified.pins.instructions, serverInfo: verified.pins.serverInfo };
   }
   const upstream = named.open();
@@ -645,7 +651,6 @@ async function pinCommand(argv: string[]): Promise<number> {
     serverInfo,
     tools,
   };
-  const file = path.resolve(values.out ?? "mcp-tool-pins.json");
   writePrivate(file, `${JSON.stringify(signToolPins(body, key), null, 2)}\n`);
   out(`wrote ${file}: ${Object.keys(tools).length} tools pinned (${approved} newly approved, ${pending.length - approved} declined, ${gone.length} gone), expires ${body.expiresAt}`);
   return 0;
@@ -671,6 +676,7 @@ async function serve(argv: string[]): Promise<number> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail("--port takes a port number");
   const heartbeat = values.heartbeat === undefined ? 0 : Number(values.heartbeat);
   if (!Number.isInteger(heartbeat) || heartbeat < 0) fail("--heartbeat takes a whole number of seconds");
+  if (values["model-rates"] !== undefined) values["model-rates"] = path.resolve(values["model-rates"]);
   const { runtime, expiresAtMs } = await openRuntime(values);
   let inference: InferenceMeter | undefined;
   let mcp: McpGateway | undefined;
@@ -856,6 +862,7 @@ function verifyCommand(argv: string[]): number {
   });
   const file = positionals[0] ?? values.mandate ?? "mandate.json";
   const agentKey = values["agent-key"] !== undefined ? loadKeyFile(values["agent-key"]) : undefined;
+  checkKeyInputs(values["agent-key"], file);
   const loaded = loadMandateFile(file, {
     trustedIssuers: trustedIssuers(values),
     allowSelfMandate: values["allow-self-mandate"] === true,
@@ -872,6 +879,18 @@ function verifyCommand(argv: string[]): number {
 }
 
 async function main(argv: string[]): Promise<number> {
+  // Check each occurrence before parseArgs can discard an earlier value,
+  // skip it in sidecar mode, or quote a misplaced option in a diagnostic.
+  let positional = false;
+  for (const [i, arg] of argv.entries()) {
+    if (arg === "--") positional = true;
+    const option = /^--(?:agent-key|operator-key|key)(?:=([\s\S]*))?$/.exec(arg);
+    if (!option) continue;
+    if (positional) fail("put key options before --");
+    const value = option[1] ?? argv[i + 1];
+    if (value !== undefined) assertKeyPath(value);
+    if (i === 0) fail("put key options after the command");
+  }
   const [command, ...rest] = argv;
   switch (command) {
     case undefined:
@@ -911,7 +930,7 @@ async function main(argv: string[]): Promise<number> {
       return report.ok ? 0 : 1;
     }
     default:
-      fail(`unknown command "${command}"; run "mandate help"`);
+      fail('unknown command, run "mandate help"');
   }
 }
 
@@ -919,10 +938,13 @@ main(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;
   },
-  (err: Error & { code?: string }) => {
+  (err: Error & { code?: unknown }) => {
     // A usage error or a refusal to start is one line, not a stack trace.
-    const usage = err instanceof UsageError || (typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS"));
-    process.stderr.write(`mandate: ${err.message}\n`);
+    const parseError = typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS");
+    const usage = err instanceof UsageError || err instanceof KeyFileError || parseError;
+    // parseArgs may quote a key or a fragment split by the shell.
+    const hideArgs = parseError && process.argv.slice(2).some((arg) => /^--(?:agent-key|operator-key|key)(?:=|$)/.test(arg));
+    process.stderr.write(`mandate: ${hideArgs ? "invalid arguments; pass key file paths only" : err.message}\n`);
     if (!usage && process.env.TWZRD_MANDATE_DEBUG === "1" && err.stack) process.stderr.write(`${err.stack}\n`);
     process.exitCode = usage ? 2 : 1;
   },

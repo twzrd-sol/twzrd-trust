@@ -19,7 +19,51 @@ import {
   startSidecar,
   verifyHeartbeat,
 } from "../dist/index.js";
-import { makeRig } from "./helpers.mjs";
+import { makeRig, tempDir } from "./helpers.mjs";
+
+test("startup preserves unrelated key files at the lock and control token locations", async () => {
+  for (const name of ["mandate.lock", CONTROL_TOKEN_FILE]) {
+    const stateDir = tempDir();
+    const file = path.join(stateDir, name);
+    const original = JSON.stringify(Array(32).fill(5));
+    fs.writeFileSync(file, original, { mode: 0o600 });
+    let rig, sidecar, refused = false;
+    try {
+      rig = await makeRig({ stateDir });
+      sidecar = await startSidecar({ runtime: rig.runtime, version: VERSION, port: 0 });
+    } catch (err) {
+      refused = !err.message.includes(file) && !err.message.includes(original);
+    } finally {
+      await sidecar?.close();
+      await rig?.close();
+    }
+    assert.ok(refused);
+    assert.ok(fs.readFileSync(file, "utf8") === original);
+  }
+});
+
+test("runtime still recovers interrupted locks and closes its own lock", async () => {
+  for (const marker of ["", `${process.pid}\n`]) {
+    const stateDir = tempDir();
+    const lock = path.join(stateDir, "mandate.lock");
+    fs.writeFileSync(lock, marker, { mode: 0o600 });
+    const rig = await makeRig({ stateDir });
+    await rig.close();
+    assert.equal(fs.existsSync(lock), false);
+  }
+});
+
+test("shutdown leaves a different file at the former token path intact", async () => {
+  const s = await makeSidecar();
+  const file = path.join(s.stateDir, CONTROL_TOKEN_FILE);
+  const original = JSON.stringify(Array(32).fill(6));
+  try {
+    fs.writeFileSync(file, original);
+  } finally {
+    await s.close();
+  }
+  assert.ok(fs.existsSync(file) && fs.readFileSync(file, "utf8") === original);
+});
 
 async function makeSidecar(opts = {}) {
   const rig = await makeRig(opts);

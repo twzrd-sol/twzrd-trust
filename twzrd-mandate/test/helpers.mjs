@@ -33,6 +33,18 @@ export function tempDir(prefix = "twzrd-mandate-test-") {
   return dir;
 }
 
+// Only inspect disposable keys created by these tests. Never include the
+// child's output or the bytes themselves in a failure message.
+export function assertPrivateSeedAbsent(dir, file, stdout, stderr) {
+  const bytes = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+  const seed = Buffer.from(bytes.slice(0, 32));
+  const formats = [[...seed].join(","), seed.toString("hex"), seed.toString("base64"), seed.toString("base64url")];
+  for (const stream of [stdout, stderr]) {
+    const compact = stream.replace(/\s/g, "");
+    if (formats.some((text) => compact.includes(text))) throw new Error("command printed a private seed");
+  }
+}
+
 /**
  * Build a rig. `mandate` overrides the issued mandate's fields; `runtime`
  * overrides runtime options; `payer: false` starts the runtime with no payer.
