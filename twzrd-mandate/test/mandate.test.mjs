@@ -265,6 +265,24 @@ test("an encoded key stays invalid when a caller resolves the path first", () =>
   assert.equal(fs.readdirSync(dir).length, 0);
 });
 
+test("resolved standard base64 still counts as an inline key across path components", () => {
+  const dir = tempDir();
+  for (const size of [32, 64]) {
+    const bytes = Buffer.alloc(size, 1);
+    bytes[3] = 252;
+    const padded = bytes.toString("base64");
+    assert.ok(padded.indexOf("/") > 0);
+    for (const token of [padded, padded.replace(/=+$/, "")]) {
+      const file = path.resolve(dir, "missing", token);
+      for (const fn of [loadKeyFile, generateKeyFile, loadOrCreateKeyFile]) {
+        assert.throws(() => fn(file), (err) =>
+          err.message === "expected a key file path, never key material" && !err.cause);
+      }
+    }
+  }
+  assert.equal(fs.readdirSync(dir).length, 0);
+});
+
 test("a normal extensionless path is not mistaken for encoded key data", () => {
   const dir = tempDir();
   const file = "relative/tools/mandate/operator/agent-key-0";

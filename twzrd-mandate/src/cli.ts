@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { formatBreakerReport, verifyBreakers } from "./breakers.js";
 import { HEARTBEAT_LOG } from "./heartbeat.js";
-import { assertFileName, assertKeyPath, checkFileLayout, KeyFileError } from "./key-path.js";
+import { assertFileName, assertKeyPath, checkFileLayout, checkKeyInputs, KeyFileError } from "./key-path.js";
 import { type MandateKey, loadKeyFile, prepareKeyFile } from "./keys.js";
 import { checkExistingOutput, replaceOutput } from "./output-file.js";
 import { verifyDecisionLedger } from "./ledger.js";
@@ -330,6 +330,7 @@ interface RuntimeFlags {
   "allow-receipt-replay"?: boolean;
   "dedupe-window"?: string;
   "pay-module"?: string;
+  "model-rates"?: string;
   "intel-base"?: string;
   "mcp-upstream"?: string;
   "mcp-upstream-cmd"?: string;
@@ -356,6 +357,7 @@ async function loadPayModule(file: string): Promise<WrapPay> {
 
 async function openRuntime(flags: RuntimeFlags): Promise<{ runtime: MandateRuntime; expiresAtMs: number }> {
   const agentKey = flags["agent-key"] !== undefined ? loadKeyFile(flags["agent-key"]) : undefined;
+  checkKeyInputs(flags["agent-key"], flags.mandate ?? "mandate.json", flags["pay-module"], flags["model-rates"], flags["mcp-tool-pins"]);
   const loaded = loadMandateFile(flags.mandate ?? "mandate.json", {
     trustedIssuers: trustedIssuers(flags),
     allowSelfMandate: flags["allow-self-mandate"] === true,
@@ -537,6 +539,7 @@ async function pinCommand(argv: string[]): Promise<number> {
   checkFileLayout(file, [values.key]);
   checkExistingOutput(file);
   const key = loadKeyFile(values.key);
+  checkKeyInputs(values.key, values.mandate ?? "mandate.json", values.pins);
   const trusted = trustedIssuers(values);
   const loaded = loadMandateFile(values.mandate ?? "mandate.json", { trustedIssuers: [...trusted, key.publicKey], allowSelfMandate: true, heldAgentKey: key.publicKey });
   if (!loaded.ok) fail(`${loaded.code}: ${loaded.detail}`);
@@ -551,12 +554,12 @@ async function pinCommand(argv: string[]): Promise<number> {
     try {
       doc = JSON.parse(fs.readFileSync(values.pins, "utf8"));
     } catch {
-      fail(`--pins ${values.pins} cannot be read as JSON`);
+      fail("--pins cannot be read as JSON");
     }
     // Checked as of its own issuedAt: an expired pin file is still a fair baseline, a forged or foreign one is not.
     const issued = parseUtcSecond((doc as { issuedAt?: unknown }).issuedAt) ?? Date.now();
     const verified = verifyToolPins(doc, { mandate, upstream: named.pinUpstream, trustedIssuers: trusted, now: issued });
-    if (!verified.ok) fail(`--pins ${values.pins}: ${verified.detail}`);
+    if (!verified.ok) fail(`--pins: ${verified.detail}`);
     previous = { tools: new Map(verified.pins.tools), instructions: verified.pins.instructions, serverInfo: verified.pins.serverInfo };
   }
   const upstream = named.open();
@@ -861,6 +864,7 @@ function verifyCommand(argv: string[]): number {
   });
   const file = positionals[0] ?? values.mandate ?? "mandate.json";
   const agentKey = values["agent-key"] !== undefined ? loadKeyFile(values["agent-key"]) : undefined;
+  checkKeyInputs(values["agent-key"], file);
   const loaded = loadMandateFile(file, {
     trustedIssuers: trustedIssuers(values),
     allowSelfMandate: values["allow-self-mandate"] === true,

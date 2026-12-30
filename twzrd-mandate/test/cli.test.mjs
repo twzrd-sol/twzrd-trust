@@ -383,7 +383,7 @@ test("verify never interprets misplaced key options after the delimiter as filen
 });
 
 test("invalid names below a missing directory do not leave new keys or directories", () => {
-  for (const flag of ["--agent-key", "--out"]) {
+  for (const flag of ["--agent-key", "--out", "--state-dir"]) {
     const dir = tempDir();
     const result = run(dir, ["init", "--daily", "1", flag, path.join("new", "a".repeat(256))]);
     assert.equal(result.code, 2);
@@ -441,6 +441,38 @@ test("output cannot replace a key directly, through an alias, or under --force",
     }
   }
   assert.equal(run(dir, ["verify", "--agent-key", name]).code, 0);
+});
+
+test("a private key cannot also be a program, rates file or pin input", () => {
+  const dir = tempDir();
+  const key = "private agent.json";
+  assert.equal(run(dir, ["self-issue", "--agent-key", key, "--daily", "1"]).code, 0);
+  const original = fs.readFileSync(path.join(dir, key));
+  for (const args of [
+    ["serve", "--host", "invalid", "--pay-module", key],
+    ["serve", "--host", "invalid", "--model-rates", "./" + key],
+    ["mcp-stdio", "--mcp-tool-pins", key],
+  ]) {
+    const result = run(dir, [...args, "--agent-key", key], { TWZRD_MANDATE_DEBUG: "1" });
+    assert.equal(result.code, 2);
+    assert.ok(result.stdout === "" && result.stderr === "mandate: keep the key separate from other input files\n");
+    assert.ok(fs.readFileSync(path.join(dir, key)).equals(original));
+    assert.equal(fs.readdirSync(dir).length, 2);
+  }
+});
+
+test("pin never reports the key path if the same file was supplied as a baseline", () => {
+  const dir = tempDir();
+  const key = "private issuer.json";
+  assert.equal(run(dir, ["self-issue", "--agent-key", key, "--daily", "1"]).code, 0);
+  for (const debug of ["0", "1"]) {
+    const result = run(dir, ["pin", "--key", key, "--pins", key, "--mcp-upstream", "http://127.0.0.1:1"],
+      { TWZRD_MANDATE_DEBUG: debug });
+    assert.equal(result.code, 2);
+    assert.ok(!result.stderr.includes(key) && result.stdout === "");
+    assertPrivateSeedAbsent(dir, key, result.stdout, result.stderr);
+  }
+  assert.equal(fs.readdirSync(dir).length, 2);
 });
 
 test("a key or mandate cannot occupy a reserved runtime file", () => {
