@@ -74,6 +74,16 @@ test("sends nothing without --seller, with --offline, or for the wrong seller", 
   assert.deepEqual(keys.asked, []);
 });
 
+test("a file with mixed sellers can request a key only from the named seller, once", async () => {
+  const other = { ...OFFER, resourceUrl: "https://other.example/data" };
+  for (const offers of [[OFFER, other], [other, OFFER]]) {
+    const r = await cli(["verify", "receipt", file(offer402(...offers)), "--seller", "seller.example"]);
+    assert.equal(r.code, 1);
+    assert.deepEqual(r.asked, ["seller.example"]);
+    assert.match(r.out, /signed for other\.example, not for seller\.example/);
+  }
+});
+
 test("a signed offer must match the terms beside it, and the worst of several decides", async () => {
   const other = await cli(["verify", "receipt", file(offer402({ ...OFFER, amount: "9000" })), "--seller", "seller.example"]);
   assert.equal(other.code, 1);
@@ -84,6 +94,51 @@ test("a signed offer must match the terms beside it, and the worst of several de
   assert.equal(many.code, 3);
   assert.match(many.out, /Only the first 10 of 12/);
   assert.deepEqual(many.asked, ["seller.example"]); // one request, however many signatures
+});
+
+test("verify receipt checks the enclosing resource, including the path and query", async () => {
+  const q = offer402(OFFER);
+  const at = (resource: unknown) => cli(["verify", "receipt", file({ ...q, resource }), "--seller", "seller.example", "--json"]);
+  for (const resource of [{ url: "https://seller.example/other" }, OFFER.resourceUrl + "?different=1", "invalid", { url: 42 }]) {
+    const r = await at(resource);
+    assert.equal(r.code, 3);
+    const checked = JSON.parse(r.out);
+    assert.equal(checked.result, "incomplete");
+    assert.equal(checked.signer, null);
+    assert.match(checked.items[0].detail, /resource|quote is for/);
+    assert.doesNotMatch(r.out, /different=1/);
+    assert.deepEqual(r.asked, ["seller.example"]);
+  }
+  assert.equal((await at({ url: "https://SELLER.EXAMPLE:443/data" })).code, 0);
+  assert.equal((await at(undefined)).code, 0);
+});
+
+test("an entry's resource matters only for matching terms without a top-level resource", async () => {
+  const q = offer402(OFFER);
+  const match = { ...q.accepts[0], resource: OFFER.resourceUrl };
+  const wrong = { ...match, resource: "https://seller.example/other" };
+  const unrelated = { ...wrong, amount: "42" };
+  const at = (accepts: object[], resource?: unknown) => cli(["verify", "receipt", file({ ...q, x402Version: 1, resource, accepts }), "--seller", "seller.example"]);
+  assert.equal((await at([unrelated, match])).code, 0);
+  assert.equal((await at([unrelated, wrong])).code, 3);
+  assert.equal((await at([match, wrong])).code, 3);
+  assert.equal((await at([wrong, match])).code, 3);
+  assert.equal((await at([{ ...match, resource: {} }])).code, 3);
+  assert.equal((await at([wrong], q.resource)).code, 0);
+  assert.equal((await at([unrelated])).code, 1);
+});
+
+test("a repeated signature cannot hide a different resource in the 402 header or body", async () => {
+  const q = offer402(OFFER);
+  const other = { ...q, resource: { url: "https://seller.example/other" } };
+  const at = (header: unknown, body: unknown) => {
+    const saved = "HTTP/2 402\r\npayment-required: " + Buffer.from(JSON.stringify(header)).toString("base64") + "\r\n\r\n" + JSON.stringify(body);
+    return cli(["verify", "receipt", file(saved), "--seller", "seller.example"]);
+  };
+  assert.equal((await at(q, other)).code, 3);
+  assert.equal((await at(other, q)).code, 3);
+  assert.equal((await at(q, { accepts: other.accepts, resource: other.resource })).code, 3);
+  assert.equal((await at({ accepts: other.accepts, resource: other.resource }, { extensions: q.extensions })).code, 3);
 });
 
 test("terms that cannot be compared, or sit elsewhere in the file, are never skipped", async () => {
@@ -126,6 +181,7 @@ test("terms that cannot be compared, or sit elsewhere in the file, are never ski
   const beside = (...entries: object[]) => at(saved(v2, { accepts: entries.map((e) => ({ ...listed, network: "polygon", ...e })) }));
   assert.equal((await beside({ amount: "9000" }))[0], 3);
   assert.equal((await beside({}))[0], 0);
+  assert.equal((await beside({ resource: "https://seller.example/other" }))[0], 3, "the other spelling can still name this resource");
   assert.equal((await beside({}, { network: "arbitrum" }))[0], 0);
   assert.equal((await beside({ network: "arbitrum" }, { amount: "9000" }))[0], 3, "either could be the signed network");
   assert.equal((await beside({ network: "eip155:137" }, { amount: "9000" }))[0], 0, "one entry names it outright");
@@ -142,6 +198,7 @@ test("a long list of terms is not read to the end, and what was not read is not 
   const cheap = { ...q.accepts[0], amount: "1" };
   assert.equal(await at(Array.from({ length: 1000 }, () => cheap)), 1);
   assert.equal(await at(Array.from({ length: 1001 }, () => cheap)), 3);
+  assert.equal(await at([q.accepts[0], ...Array(1000).fill(cheap)]), 3, "the unchecked tail could quote a different resource");
 });
 
 test("a file full of signatures costs little memory and is still counted", async () => {

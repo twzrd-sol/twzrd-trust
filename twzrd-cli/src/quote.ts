@@ -47,6 +47,14 @@ export class QuoteError extends Error {}
 
 const url = (r: unknown): string | null => (typeof r === "string" ? r : isRecord(r) && typeof r["url"] === "string" ? r["url"] : null);
 
+export function sameUrl(a: string, b: string): boolean {
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return false;
+  }
+}
+
 export function offer(v: unknown): Offer {
   if (!isRecord(v)) throw new QuoteError("an entry of accepts[] is not an object");
   const { scheme, network, payTo, asset } = v;
@@ -98,6 +106,7 @@ export const sameTerms = (a: Offer, b: Offer): boolean =>
  * does not know in the other spelling can each be for that one, so they count when no entry names it outright.
  */
 export function mayDiffer(accepts: unknown[], o: Offer): boolean {
+  if (accepts.length > MAX_ENTRIES) return true;
   const named = accepts.filter(isRecord).filter((e) => typeof e["network"] === "string").map((entry) => ({ entry, name: entry["network"] as string }));
   const same = named.filter(({ name }) => (Object.hasOwn(NETWORK, name) ? NETWORK[name] : name) === (o.network ?? o.networkName)).map((e) => e.entry);
   if (same.length > 0) return listedIn(same, o) !== "yes";
@@ -108,13 +117,39 @@ const otherSpelling = (a: string, b: string): boolean => a.includes(":") !== b.i
 
 /** No real 402 comes near this many entries; what lies beyond is not read, and never counts as read. */
 const MAX_ENTRIES = 1000;
+
+/** The whole 402 names one resource in v2. In v1 only entries for these payment terms apply. */
+export function resourceAgrees(doc: unknown, terms: Offer, signed: string): boolean {
+  if (!isRecord(doc)) return true;
+  const all = url(doc["resource"]);
+  if (doc["resource"] != null) return all !== null && sameUrl(all, signed);
+  const list = doc["accepts"];
+  if (!Array.isArray(list)) return true;
+  if (list.length > MAX_ENTRIES) return false;
+  // As in mayDiffer, consider the other network spelling only if there is no direct match.
+  const indirect = terms.network === null && !list.some((e) => isRecord(e) && e["network"] === terms.networkName);
+  for (const entry of list) {
+    if (!isRecord(entry) || entry["resource"] == null) continue;
+    try {
+      const o = offer(entry);
+      const candidate = indirect && o.network === null && otherSpelling(o.networkName, terms.networkName) ? { ...o, networkName: terms.networkName } : o;
+      if (sameTerms(candidate, terms) && (o.resource === null || !sameUrl(o.resource, signed))) return false;
+    } catch (e) {
+      if (!(e instanceof QuoteError)) throw e;
+      // Unreadable terms are handled by listedIn.
+    }
+  }
+  return true;
+}
+
 /**
  * How a signed offer compares with the terms listed in a 402. "unknown" when a listed entry cannot be read, or names a
  * network this tool does not know in the x402 v1 way ("polygon") while the signature uses the v2 way ("eip155:137").
  */
 export function listedIn(accepts: unknown[], terms: Offer): "yes" | "no" | "unknown" {
-  let doubt = accepts.length > MAX_ENTRIES;
-  for (const entry of accepts.slice(0, MAX_ENTRIES)) {
+  if (accepts.length > MAX_ENTRIES) return "unknown";
+  let doubt = false;
+  for (const entry of accepts) {
     let o: Offer;
     try {
       o = offer(entry);

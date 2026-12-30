@@ -117,14 +117,15 @@ PASS        Signed offer: signed by api.example.com, and unaltered.
 The file is the 402 or the paid answer as you saved it: JSON, a `PAYMENT-REQUIRED` or `PAYMENT-RESPONSE` header value, the
 output of `curl -i`, or the signature on its own.
 
-`--seller` is the site you dealt with. If the file is signed for another site, or names another signer, the result is FAIL before
-anything is sent. Otherwise the key is read from `https://HOST/.well-known/did.json` on that site and from nowhere else: no
-address in the file is ever followed. Without `--seller`, or with `--offline`, nothing is sent and the result is INCOMPLETE. To
-check offline, save the key file and pass it with `--keys`. A saved key that has no name shows only that this key signed: without
-`--seller`, the output says so and names no site.
+`--seller` is the site you dealt with. The CLI checks each signature separately. A signature for a different site or naming a
+different signing site fails without a key request for that signature. Another signature in the same file can still trigger
+one request to `https://HOST/.well-known/did.json` on the site you named. The CLI never follows an address from the file.
+Without `--seller`, or with `--offline`, nothing is sent. To check offline, save the key file and pass it with `--keys`.
+A saved key without a site name proves only that this key signed. Without `--seller`, the output then names no site.
 
-A signed offer is also compared with the terms the 402 lists beside it. A signature that does not match can mean that the text
-was altered, or that the site has since put a new key under the old name; the two look the same from outside.
+A signed offer is also compared with the terms the 402 lists beside it. If the 402 names a different resource, the result is
+INCOMPLETE. The comparison includes the path and query string. A signature mismatch can mean that the text was altered or
+that the site has since put a new key under the old name.
 
 A signature by a bare `did:key` names no site, so it is INCOMPLETE unless you pass that key with `--keys`. So is a signature by
 one site about another, and a key the site no longer lists. Signatures in the EIP-712 format are not verified yet.
@@ -172,7 +173,7 @@ characters, so only those are shown.
 
 The transaction ID goes to the RPC server: `mainnet.base.org`, `api.mainnet-beta.solana.com` or your `--rpc`. The seller's
 address goes to Coinbase's public x402 listing; `--no-listing` turns that off. For an OpenRouter call, only the model's name goes
-to OpenRouter, and with `--prices` nothing is sent. With `--seller`, that site gets one request for its key file. Nothing goes to
+to OpenRouter, and with `--prices` nothing is sent. With `--seller`, that site gets at most one request for its key file. Nothing goes to
 TWZRD.
 
 Node 18.3 or newer. One dependency, [`twzrd-receipt-verifier`](https://www.npmjs.com/package/twzrd-receipt-verifier), pinned to

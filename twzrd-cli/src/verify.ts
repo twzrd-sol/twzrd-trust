@@ -1,7 +1,7 @@
 // `twzrd verify receipt`, and the signer check in `twzrd check bill`.
 import type { Check, Status } from "./bill.js";
 import { fetchDid, hostName, parseKeyFile } from "./keys.js";
-import { listedIn, mayDiffer, resourceOf, sameTerms, savedDocs, USDC, type Offer, type Quote } from "./quote.js";
+import { listedIn, mayDiffer, resourceAgrees, resourceOf, sameTerms, sameUrl, savedDocs, USDC, type Offer, type Quote } from "./quote.js";
 import { EXIT, fileName, isoTime, print, read, Usage, type Io, type Report } from "./report.js";
 import { checkSigned, findSigned, type Found, type Kind, type Signed, type Trust, type Verdict } from "./signed.js";
 import { checkTwzrd, findTwzrd } from "./twzrd.js";
@@ -30,7 +30,7 @@ export function trustFrom(v: TrustOptions, io: Io, sent: string[]): Trust {
 }
 
 /** `lists` holds the accepts[] of every JSON document in the file, shared by all items; `at` is the one the signature is in. */
-interface Item { found: Found; at: number; lists: unknown[][] }
+interface Item { found: Found; at: number; lists: unknown[][]; docs: unknown[] }
 function itemsIn(docs: unknown[]): Item[] {
   const items: Item[] = [];
   const seen = new Set<string>();
@@ -41,7 +41,7 @@ function itemsIn(docs: unknown[]): Item[] {
       const key = `${found.foundAs} ${found.token}`;
       if (found.token !== null && seen.has(key)) continue;
       seen.add(key);
-      items.push({ found, at, lists });
+      items.push({ found, at, lists, docs });
     }
   });
   return items;
@@ -60,23 +60,25 @@ function termsProblem({ at, lists }: Item, terms: Offer): Pick<Verdict, "status"
 }
 
 /** Checks them in order; an offer must also match the terms shown beside it. */
-async function checkItems(items: Item[], trust: Trust): Promise<Verdict[]> {
+async function checkItems(items: Item[], trust: Trust, quoted: string | null = null): Promise<Verdict[]> {
   const out: Verdict[] = [];
   for (const item of items.slice(0, MAX_ITEMS)) {
     const v = await checkSigned(item.found, trust);
     const problem = v.status === "fail" || v.signed?.terms == null ? null : termsProblem(item, v.signed.terms);
+    if (problem === null && v.status === "pass" && v.signed?.terms != null) {
+      const { terms, resource } = v.signed;
+      // Repeated signatures are checked once, but every enclosing quote still has to agree.
+      const mismatch = quoted !== null && !sameUrl(quoted, resource);
+      if (mismatch || item.docs.some((doc) => !resourceAgrees(doc, terms, resource))) {
+        const detail = mismatch ? `The signed offer is for ${resource}, but the quote is for ${quoted}.` : "The signed offer and the surrounding 402 do not agree on the resource.";
+        out.push({ ...v, status: "unknown", detail, signer: null });
+        continue;
+      }
+    }
     out.push(problem === null || (problem.status === "unknown" && v.status === "unknown") ? v : { ...v, ...problem, signer: null });
   }
   if (items.length > MAX_ITEMS) out.push({ status: "unknown", detail: `Only the first ${MAX_ITEMS} of ${items.length} signatures were checked.`, signed: null, foundAs: null, signer: null });
   return out;
-}
-
-function sameUrl(a: string, b: string): boolean {
-  try {
-    return new URL(a).href === new URL(b).href;
-  } catch {
-    return false;
-  }
 }
 
 const worst = (list: Status[]): keyof typeof EXIT => (list.includes("fail") ? "fail" : list.length === 0 || list.includes("unknown") ? "incomplete" : "pass");
@@ -99,7 +101,8 @@ export async function quoteSigner(quote: Quote, judged: Offer | null, paidUnix: 
     return { check: null, notes: [], remark: host === null ? "not checked: the quote is signed, but its signature names no site" : `not checked: the quote says ${host} signed it. If that is who you dealt with, add --seller ${host}` };
   }
   if (items.length === 0) return check("unknown", "This quote carries no signed offer, so nothing shows who wrote it.");
-  const verdicts = await checkItems(items, trust);
+  const quoted = resourceOf(quote, judged);
+  const verdicts = await checkItems(items, trust, quoted);
   const bad = verdicts.find((v) => v.status === "fail");
   if (bad) return check("fail", `The quote's signature: ${bad.detail}`);
   const about = judged === null ? verdicts : verdicts.filter((v) => v.signed?.terms != null && sameTerms(v.signed.terms, judged));
@@ -107,9 +110,6 @@ export async function quoteSigner(quote: Quote, judged: Offer | null, paidUnix: 
   const good = about.find((v) => v.status === "pass");
   if (!good) return check("unknown", `The quote's signature: ${about[0]!.detail}`);
   const { resource, timeUnix: until } = good.signed!;
-  // The signature covers one address. The quote around it may show another.
-  const quoted = resourceOf(quote, judged);
-  if (quoted !== null && !sameUrl(quoted, resource)) return check("unknown", `The signed offer is for ${resource}, but the quote is for ${quoted}.`);
   return check("pass", `The quoted terms are signed by ${good.signer}${quoted === null ? `, for ${resource},` : ""} and unaltered.`, until !== null && paidUnix !== null && paidUnix > until ? [`The signed offer was valid until ${isoTime(until)}, before this payment.`] : []);
 }
 
