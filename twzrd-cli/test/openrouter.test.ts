@@ -214,6 +214,34 @@ test("prices this tool cannot tell apart can pass but not fail", () => {
   assert.equal(at(reasoned, {}, [openai({}, { internal_reasoning: "0.00001" })]).result, "fail");
 });
 
+test("each price on the serving tier can explain a search charge, in either order", () => {
+  const plain = openai();
+  const search = openai({ tag: "openai/search" }, { web_search: "0.01" });
+  const cheaper = openai({ tag: "openai/lower" }, { prompt: "0.000001", web_search: "0.011" });
+  for (const [alternative, tag, price] of [[search, "openai/search", "0.003"], [cheaper, "openai/lower", "0.002"]] as const) {
+    for (const rows of [[plain, alternative], [alternative, plain]]) {
+      const b = at({ cost: 0.013 }, {}, rows);
+      assert.deepEqual([b.result, b.endpoint, b.expected], ["incomplete", tag, usd(price)]);
+      assert.match(last(b), /listed price of 1 web search,/);
+      assert.equal(at({ cost: 0.014 }, {}, rows).result, "fail", "never combine one row's tokens with another's search rate");
+    }
+  }
+});
+
+test("uncertainty on a cheaper row matters only for the same provider and tier", () => {
+  const plain = openai();
+  const fee = openai({ tag: "openai/fee" }, { prompt: "0.000001", request: "0.0005" });
+  for (const rows of [[plain, fee], [fee, plain]]) {
+    const b = at({ cost: 0.013 }, {}, rows);
+    assert.deepEqual([b.result, b.endpoint, b.expected], ["incomplete", "openai/fee", usd("0.0025")]);
+    assert.match(last(b), /fee per request/);
+    assert.equal(at({}, {}, rows).result, "pass", "an exact match takes precedence");
+  }
+  for (const other of [{ service_tier: "flex" }, { provider_name: "Other" }]) {
+    assert.equal(at({ cost: 0.013 }, {}, [plain, { ...fee, ...other }]).result, "fail");
+  }
+});
+
 test("a cost that is off by exactly the listed web searches is not an overcharge", () => {
   const rows = [openai({}, { web_search: "0.01" })];
   for (const [cost, said] of [[0.013, /listed price of 1 web search,/], [0.033, /listed price of 3 web searches,/]] as const) {

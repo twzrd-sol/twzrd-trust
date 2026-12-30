@@ -158,7 +158,8 @@ characters, so only those are shown.
 - **Whether a TWZRD score is right.** The signature shows that TWZRD wrote it.
 - **Whether OpenRouter counted your tokens correctly.** The counts and the cost come from the same response.
 - **Whether a web search was billed.** When a cost is off by exactly the listed price of up to 20 searches and the response
-  does not mention any, the result is INCOMPLETE.
+  does not mention any, the result is INCOMPLETE. Before reporting an overcharge, the CLI checks each listed endpoint for
+  the same provider and service tier. It pairs each endpoint's search fee with its own token prices.
 - **What you were quoted, if you saved the quote after paying.** Sellers change prices. When the saved response has a `date`
   header more than two minutes after the payment, the result is INCOMPLETE, whether or not the amounts agree. Without a date it
   cannot tell.

@@ -223,6 +223,15 @@ const same = (a: bigint, b: bigint): boolean => near(a, b) && apart(a, b) * 1000
 /** A small enough search price goes into any difference a whole number of times. One answer does not take more than this. */
 const MAX_SEARCHES = 20n;
 
+/** Search charges must use the same endpoint's token total and search rate. */
+function possibleSearches(row: Priced, cost: bigint): bigint {
+  if (row.search === 0n) return 0n;
+  const extra = cost - max(row.totals);
+  if (extra <= 0n) return 0n;
+  const count = (extra + row.search / 2n) / row.search;
+  return count > 0n && count <= MAX_SEARCHES && near(extra, count * row.search) ? count : 0n;
+}
+
 // OpenRouter catalog pairs (canonical_slug -> id, 2026-09-09). Match the full IDs in
 // this direction only. Stripping dates or variant suffixes can mix different tariffs.
 const livePriceIds = new Map([
@@ -295,8 +304,14 @@ export function judgeCost(call: Call, page: unknown, readUnix: number | null): C
   // The dearest listing of the tier that served the call: a cost above it is above all of them.
   const top = (served.length > 0 ? served : rows).reduce((a, b) => (max(b.totals) > max(a.totals) ? b : a));
   const hit = served.find(matches);
-  const shown = hit ?? top;
-  use(shown, hit ? hit.totals.find((t) => same(cost, t))! : max(top.totals));
+  let shown = hit ?? top;
+  // Before calling a charge above every listed price an overcharge, check the
+  // other endpoints on this tier. Report the row that explains the uncertainty.
+  if (!hit && cost > max(top.totals)) {
+    const uncertain = (k: Priced) => k.doubt !== null || k.totals.some((t) => near(cost, t)) || possibleSearches(k, cost) > 0n;
+    if (!uncertain(top)) shown = served.find(uncertain) ?? top;
+  }
+  use(shown, hit ? hit.totals.find((t) => same(cost, t))! : max(shown.totals));
 
   const age = readUnix === null || call.createdUnix === null ? null : readUnix - call.createdUnix;
   const early = age !== null && age < -CLOCK_SKEW_SECONDS;
@@ -313,9 +328,8 @@ export function judgeCost(call: Call, page: unknown, readUnix: number | null): C
   if (shown.doubt !== null) return done("cost", "unknown", `${ratio}, but ${shown.doubt}.`);
   if (shown.totals.some((t) => near(cost, t))) return done("cost", "unknown", `${ratio}, but the difference is less than a hundredth of a millionth of a dollar, which rounding could explain.`);
   // Searches are billed on top of the tokens, and a response does not always say that it searched.
-  const extra = cost - expected;
-  const searches = extra > 0n && shown.search > 0n ? (extra + shown.search / 2n) / shown.search : 0n;
-  if (searches > 0n && searches <= MAX_SEARCHES && near(extra, searches * shown.search)) return done("cost", "unknown", `${ratio}. The difference is exactly the listed price of ${searches} web search${searches === 1n ? "" : "es"}, and the response does not say whether it searched.`);
+  const searches = possibleSearches(shown, cost);
+  if (searches > 0n) return done("cost", "unknown", `${ratio}. The difference is exactly the listed price of ${searches} web search${searches === 1n ? "" : "es"}, and the response does not say whether it searched.`);
   if (early) return done("cost", "unknown", `${ratio}. The response is dated ${span(-age!)} after this computer's clock, so that price may not be the one you were charged at.`);
   if (old) return done("cost", "unknown", `${ratio}. That price was read ${age === null ? "at an unknown time after the call" : `${span(age)} after the call`}, so it may not be the price you were charged at.`);
   if (cost < expected) return done("cost", "unknown", `${ratio}. A batch price or a discount would explain a lower cost; the response does not say.`);
