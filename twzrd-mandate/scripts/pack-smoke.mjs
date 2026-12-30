@@ -4,10 +4,8 @@
  * into an empty consumer, then import the public API and run the installed
  * CLI the way `npx @twzrd1111/mandate` runs it.
  *
- * @twzrd1111/mandate has never been on npm, so its first tarball is the one
- * every `npx @twzrd1111/mandate init` user gets. The publish workflow runs
- * this before `npm publish`; it fails on a tarball that misses a declared
- * entry point or the receipt fixtures the breaker proof replays, ships the
+ * The publish workflow runs this before publishing. It fails on a tarball
+ * missing an entry point or a required receipt fixture, one that ships the
  * tests or a key file, or installs a CLI that cannot run.
  *
  * The consumer install fetches the three runtime dependencies from the
@@ -118,6 +116,17 @@ try {
   if (!existsSync(bin)) throw new Error("pack-smoke: the install created no `mandate` bin");
   const version = run(bin, ["--version"], consumer, { env }).stdout.trim();
   if (version !== pkg.version) throw new Error(`pack-smoke: mandate --version printed ${version}`);
+
+  // Exercise the installed bin with throwaway bytes before any files exist.
+  // Do not forward captured output, even when the old behavior returns.
+  const inline = JSON.stringify(Array.from({ length: 32 }, (_, i) => i));
+  for (const args of [["verify"], ["self-issue", "--daily", "1"]]) {
+    const result = run(bin, [...args, "--agent-key", inline], consumer, { env, allowFail: true });
+    if (result.status !== 2 || result.stdout || result.stderr !== "mandate: expected a key file path, never key material\n" ||
+        existsSync(join(consumer, inline)) || existsSync(join(consumer, "mandate.json"))) {
+      throw new Error("pack-smoke: installed CLI failed to refuse inline key input cleanly");
+    }
+  }
 
   // The quickstart, as a user types it.
   run(bin, ["init", "--daily", "5.00", "--min-trust", "75"], consumer, { env });

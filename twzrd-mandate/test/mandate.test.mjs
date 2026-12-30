@@ -9,6 +9,7 @@ import {
   issueMandate,
   keyFromSeed,
   loadKeyFile,
+  loadOrCreateKeyFile,
   loadMandateFile,
   mandateLimitsMicro,
   parseMandate,
@@ -222,4 +223,91 @@ test("the published JSON Schema is well formed and matches a real mandate's shap
   for (const key of schema.required) assert.ok(key in mandate, `mandate lacks required ${key}`);
   assert.match(mandate.signature.value, new RegExp(schema.properties.signature.properties.value.pattern));
   assert.equal(parseMandate(mandate).ok, true);
+});
+
+test("key helpers refuse inline keys and omit paths from filesystem errors", () => {
+  const bytes = crypto.randomBytes(32);
+  bytes[0] = 1; // The base64 test input must be relative even in a broken build.
+  const inline = [
+    JSON.stringify([...bytes]), JSON.stringify([...bytes, ...bytes]), bytes.toString("hex"),
+    bytes.toString("base64"), keyFromSeed(bytes).publicKey, [...bytes].join(","),
+  ];
+  // A regression must never create a key in the checkout.
+  const cwd = process.cwd();
+  const dir = tempDir();
+  try {
+    process.chdir(dir);
+    for (const fn of [loadKeyFile, generateKeyFile, loadOrCreateKeyFile]) {
+      for (const value of inline) {
+        assert.throws(() => fn(value), (err) => err.message === "expected a key file path, never key material");
+      }
+    }
+    assert.equal(fs.readdirSync(dir).length, 0);
+  } finally {
+    process.chdir(cwd);
+  }
+  const file = path.join(tempDir(), "test key.json");
+  fs.writeFileSync(file, JSON.stringify([...bytes]));
+  assert.equal(loadKeyFile(file).publicKey, keyFromSeed(bytes).publicKey);
+  assert.throws(() => generateKeyFile(file), (err) => !err.message.includes(file) && !err.cause);
+  assert.equal(loadKeyFile(file).publicKey, keyFromSeed(bytes).publicKey);
+});
+
+test("an encoded key stays invalid when a caller resolves the path first", () => {
+  const dir = tempDir();
+  const bytes = Buffer.alloc(32, 3);
+  for (const value of [bytes.toString("hex"), keyFromSeed(bytes).publicKey, bytes.toString("base64url")]) {
+    for (const fn of [loadKeyFile, generateKeyFile, loadOrCreateKeyFile]) {
+      assert.throws(() => fn(path.resolve(dir, "new", value)), (err) =>
+        err.message === "expected a key file path, never key material" && !err.cause);
+    }
+  }
+  assert.equal(fs.readdirSync(dir).length, 0);
+});
+
+test("resolved standard base64 still counts as an inline key across path components", () => {
+  const dir = tempDir();
+  for (const size of [32, 64]) {
+    const bytes = Buffer.alloc(size, 1);
+    bytes[3] = 252;
+    const padded = bytes.toString("base64");
+    assert.ok(padded.indexOf("/") > 0);
+    for (const token of [padded, padded.replace(/=+$/, "")]) {
+      const file = path.resolve(dir, "missing", token);
+      for (const fn of [loadKeyFile, generateKeyFile, loadOrCreateKeyFile]) {
+        assert.throws(() => fn(file), (err) =>
+          err.message === "expected a key file path, never key material" && !err.cause);
+      }
+    }
+  }
+  assert.equal(fs.readdirSync(dir).length, 0);
+});
+
+test("a normal extensionless path is not mistaken for encoded key data", () => {
+  const dir = tempDir();
+  const file = "relative/tools/mandate/operator/agent-key-0";
+  assert.equal(file.length, 43);
+  const cwd = process.cwd();
+  try {
+    process.chdir(dir);
+    const { key, created } = loadOrCreateKeyFile(file);
+    assert.equal(created, true);
+    assert.equal(loadKeyFile(file).publicKey, key.publicKey);
+  } finally {
+    process.chdir(cwd);
+  }
+});
+
+test("key reads are bounded and damaged contents or paths stay out of diagnostics", () => {
+  const dir = tempDir();
+  const file = path.join(dir, "custom key.json");
+  const seed = Array(32).fill(9);
+  for (const text of ["[truncated", "null", "[1,2]", JSON.stringify([...seed, ...seed]),
+    JSON.stringify([256, ...seed.slice(1)]), " ".repeat(64 * 1024) + JSON.stringify(seed)]) {
+    fs.writeFileSync(file, text);
+    for (const fn of [loadKeyFile, loadOrCreateKeyFile]) {
+      assert.throws(() => fn(file), (err) => !err.message.includes(file) && !err.message.includes(text) && !err.cause);
+    }
+    assert.ok(fs.readFileSync(file, "utf8") === text);
+  }
 });

@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { b58decode, b58encode } from "twzrd-log-verifier";
+import { assertKeyPath, KeyFileError } from "./key-path.js";
 
 const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
@@ -75,21 +76,42 @@ export function verifySignature(publicKey: string, message: Uint8Array, signatur
   }
 }
 
-/** Read a Solana-format keypair file. Throws with a message that names the file, never its content. */
+// Even a pretty-printed 64-byte key is small. Bound the read itself and
+// reject devices and pipes before attempting to parse any data.
+function readKeyText(where: string): string {
+  const fd = fs.openSync(where, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > 64 * 1024) throw new KeyFileError("invalid key file");
+    const buf = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < buf.length) {
+      const n = fs.readSync(fd, buf, offset, buf.length - offset, offset);
+      if (!n) throw new KeyFileError("incomplete key file");
+      offset += n;
+    }
+    return buf.toString("utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Read a Solana-format keypair file. Errors omit both the path and the contents. */
 export function loadKeyFile(filePath: string): MandateKey {
+  assertKeyPath(filePath);
   const where = path.resolve(filePath);
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(where, "utf8"));
+    parsed = JSON.parse(readKeyText(where));
   } catch {
-    throw new Error(`key file ${where} is not readable JSON`);
+    throw new KeyFileError("cannot read key file as JSON");
   }
   if (!Array.isArray(parsed) || (parsed.length !== 64 && parsed.length !== 32)) {
-    throw new Error(`key file ${where} must be a JSON array of 64 (or 32) byte values`);
+    throw new KeyFileError("key file must be a JSON array of 64 (or 32) byte values");
   }
   for (const n of parsed) {
     if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > 255) {
-      throw new Error(`key file ${where} holds a value that is not a byte`);
+      throw new KeyFileError("key file holds a value that is not a byte");
     }
   }
   const bytes = Uint8Array.from(parsed as number[]);
@@ -97,31 +119,52 @@ export function loadKeyFile(filePath: string): MandateKey {
   if (bytes.length === 64) {
     const stated = b58encode(bytes.subarray(32));
     if (stated !== key.publicKey) {
-      throw new Error(`key file ${where}: the public half does not belong to the secret half`);
+      throw new KeyFileError("the public half does not belong to the secret half");
     }
   }
   return key;
 }
 
-/**
- * Create a new keypair file (mode 0600). Refuses to overwrite: a key that
- * signed a mandate in force must not be replaced by accident.
- */
-export function generateKeyFile(filePath: string): MandateKey {
-  const where = path.resolve(filePath);
+// New keys stay in memory until the CLI has validated the entire issuance.
+function newKeyFile(filePath: string) {
   const seed = crypto.randomBytes(32);
   const key = keyFromSeed(seed);
   const raw = decodePublicKey(key.publicKey);
-  if (!raw) throw new Error("generated key did not encode");
-  fs.mkdirSync(path.dirname(where), { recursive: true });
-  const body = JSON.stringify([...seed, ...raw]);
-  // "wx": fail if the file exists.
-  fs.writeFileSync(where, body, { mode: 0o600, flag: "wx" });
-  return key;
+  if (!raw) throw new KeyFileError("generated key did not encode");
+  const where = path.resolve(filePath);
+  const save = () => {
+    try {
+      fs.mkdirSync(path.dirname(where), { recursive: true });
+      fs.writeFileSync(where, JSON.stringify([...seed, ...raw]), { mode: 0o600, flag: "wx" });
+    } catch {
+      throw new KeyFileError("cannot create key file (check permissions and whether the file exists)");
+    }
+  };
+  return { key, save };
+}
+
+/** Internal to the CLI. Do not replace a damaged or inaccessible file with a new key. */
+export function prepareKeyFile(filePath: string): { key: MandateKey; save?: () => void } {
+  assertKeyPath(filePath);
+  try {
+    if (!fs.lstatSync(path.resolve(filePath), { throwIfNoEntry: false })) return newKeyFile(filePath);
+  } catch {
+    throw new KeyFileError("cannot inspect key file");
+  }
+  return { key: loadKeyFile(filePath) };
+}
+
+/** Create a new keypair file (mode 0600). Never overwrite an existing file. */
+export function generateKeyFile(filePath: string): MandateKey {
+  assertKeyPath(filePath);
+  const pending = newKeyFile(filePath);
+  pending.save();
+  return pending.key;
 }
 
 /** Load the key file, creating it first when it does not exist. */
 export function loadOrCreateKeyFile(filePath: string): { key: MandateKey; created: boolean } {
-  if (fs.existsSync(filePath)) return { key: loadKeyFile(filePath), created: false };
-  return { key: generateKeyFile(filePath), created: true };
+  const { key, save } = prepareKeyFile(filePath);
+  save?.();
+  return { key, created: save !== undefined };
 }
