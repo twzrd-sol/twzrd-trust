@@ -443,6 +443,16 @@ test("output cannot replace a key directly, through an alias, or under --force",
   assert.equal(run(dir, ["verify", "--agent-key", name]).code, 0);
 });
 
+test("a module failure with a numeric error code keeps its original diagnostic", () => {
+  const dir = tempDir();
+  const key = "private agent.json";
+  assert.equal(run(dir, ["self-issue", "--agent-key", key, "--daily", "1"]).code, 0);
+  fs.writeFileSync(path.join(dir, "fixture.mjs"), 'throw Object.assign(new Error("module unavailable"), { code: 17 });\n');
+  const out = run(dir, ["serve", "--host", "invalid", "--agent-key", key, "--pay-module", "fixture.mjs"]);
+  assert.equal(out.code, 1);
+  assert.ok(out.stdout === "" && out.stderr === "mandate: module unavailable\n");
+});
+
 test("a private key cannot also be a program, rates file or pin input", () => {
   const dir = tempDir();
   const key = "private agent.json";

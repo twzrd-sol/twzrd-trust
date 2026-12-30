@@ -938,9 +938,9 @@ main(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;
   },
-  (err: Error & { code?: string }) => {
+  (err: Error & { code?: unknown }) => {
     // A usage error or a refusal to start is one line, not a stack trace.
-    const parseError = err.code?.startsWith("ERR_PARSE_ARGS");
+    const parseError = typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS");
     const usage = err instanceof UsageError || err instanceof KeyFileError || parseError;
     // parseArgs may quote a key or a fragment split by the shell.
     const hideArgs = parseError && process.argv.slice(2).some((arg) => /^--(?:agent-key|operator-key|key)(?:=|$)/.test(arg));
