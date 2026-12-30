@@ -34,6 +34,29 @@ test("paying someone else, or moving no USDC, fails", () => {
   assert.equal(why(judge(quote(), settled({ state: "failed", transfers: [] }), "base")), "transaction:fail");
 });
 
+test("a seller moving USDC within its own wallet is not a payment", () => {
+  const self = pay(5000n, SELLER, SELLER.toUpperCase().replace("0X", "0x"));
+  for (const payer of [undefined, SELLER]) {
+    const b = judge(quote(), settled({ transfers: [self] }), "base", payer);
+    assert.equal(why(b), "seller:fail");
+    assert.equal(b.settled, null);
+    assert.equal(b.offer, null);
+  }
+  const both = settled({ transfers: [self, pay(5000n)] });
+  assert.equal(judge(quote(), both, "base").payer, PAYER);
+  assert.equal(judge(quote(), both, "base").result, "pass");
+  assert.equal(judge(quote(), both, "base", SELLER).result, "incomplete");
+});
+
+test("a transfer between Solana accounts of one owner cannot pay that owner", () => {
+  const s = settled({ transfers: [{ from: "Owner", to: "Owner", toAccount: "SecondAccount", amount: 5000n }], authorizers: [] });
+  for (const payTo of ["Owner", "SecondAccount"]) {
+    const b = judge(quote(entry({ network: "solana", asset: USDC.solana, payTo })), s, "solana");
+    assert.equal(why(b), "seller:fail");
+    assert.equal(b.settled, null);
+  }
+});
+
 test("what cannot be told is incomplete, never a pass", () => {
   const cases: [string, ReturnType<typeof judge>][] = [
     ["not found", judge(quote(), settled({ state: "not_found", transfers: [] }), "base")],
@@ -146,6 +169,22 @@ test("a quote dated after the payment proves neither a match nor a mismatch", ()
 
 test("a seller that forwards the money on is still paid by you", () => {
   assert.equal(judge(quote(), settled({ transfers: [pay(5000n), pay(5000n, OTHER, SELLER)] }), "base", PAYER).result, "pass");
+});
+
+test("Solana reports the address of the offer used for comparison, in either order", () => {
+  const s = settled({ transfers: [{ from: "Payer", to: "Owner", toAccount: "Account", amount: 5000n }], authorizers: [] });
+  const sol = (payTo: string, amount: string) => entry({ network: "solana", asset: USDC.solana, payTo, amount });
+  for (const [selected, other] of [["Account", "Owner"], ["Owner", "Account"]]) {
+    for (const amount of ["5000", "4999"]) {
+      const a = sol(selected, amount), b = sol(other, "1");
+      for (const q of [quote(a, b), quote(b, a)]) {
+        const bill = judge(q, s, "solana");
+        assert.equal(bill.result, amount === "5000" ? "pass" : "fail");
+        assert.equal(bill.offer?.payTo, selected);
+        assert.equal(bill.payTo, selected);
+      }
+    }
+  }
 });
 
 test("Solana: a payTo may name the token account, and case matters", () => {

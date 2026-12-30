@@ -34,7 +34,8 @@ client sent, or `-` for stdin.
 It checks that:
 
 1. The transaction succeeded and is final.
-2. The money went to the address in the quote.
+2. The money went from a different wallet to the address in the quote. Moving USDC between two accounts of one wallet does
+   not count as paying a seller.
 3. The amount is what was quoted: equal for `exact`, at or under the maximum for `upto`.
 4. No other USDC left your wallet in the same transaction.
 

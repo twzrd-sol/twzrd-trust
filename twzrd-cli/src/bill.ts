@@ -60,10 +60,11 @@ export function judge(quote: Quote, s: Settlement, network: Network, onlyPayer?:
     add("seller", "unknown", `The quote has no USDC offer on ${CHAIN[network]}, so there is nothing to compare this payment with.`);
     return done();
   }
-  // A transfer of nothing is not a payment, unless nothing is all that moved.
-  const moved = s.transfers.some((t) => t.amount > 0n) ? s.transfers.filter((t) => t.amount > 0n) : s.transfers;
+  // Only money crossing wallets can pay a seller. Keep the original events for authorization counts below.
+  const between = s.transfers.filter((t) => !sameAddress(t.from, t.to));
+  const moved = between.some((t) => t.amount > 0n) ? between.filter((t) => t.amount > 0n) : between;
   if (moved.length === 0) {
-    add("seller", "fail", "No USDC moved in this transaction.");
+    add("seller", "fail", "No USDC moved between wallets in this transaction.");
     return done();
   }
 
@@ -100,12 +101,11 @@ export function judge(quote: Quote, s: Settlement, network: Network, onlyPayer?:
   const payment = payments[0]!;
   const candidates = offers.filter((o) => goesTo(o.payTo)(payment));
   bill.payer = payment.from;
-  bill.payTo = candidates[0]!.payTo;
   bill.settled = payment.amount;
   add("seller", "pass", "Paid to the address in the quote.");
 
   // A wallet that was handed USDC and then paid may only have passed on someone else's money. A refund from the seller is not that.
-  const credits = moved.filter((t) => sameAddress(t.to, payment.from) && !sameAddress(t.from, payment.from));
+  const credits = moved.filter((t) => sameAddress(t.to, payment.from));
   const handed = onlyPayer === undefined ? credits.filter((t) => !sameAddress(t.from, payment.to)) : [];
 
   const meets = (o: Offer) => o.amount !== null && ((o.scheme === "exact" && payment.amount === o.amount) || (o.scheme === "upto" && payment.amount <= o.amount));
@@ -126,8 +126,10 @@ export function judge(quote: Quote, s: Settlement, network: Network, onlyPayer?:
       : candidates.length === 1 ? `Charged ${usdc(-gap)} USDC less than quoted.` : "The charge matches none of the amounts quoted.");
   }
 
-  // Money coming in never offsets money going out: the two can be unrelated. Transfers of nothing stay in this count,
-  // because each can use up an authorization.
+  // A Solana quote may name both the owner's wallet and its token account at different prices.
+  bill.payTo = bill.offer?.payTo ?? candidates[0]!.payTo;
+
+  // Money coming in never offsets money going out. Zero and same-wallet transfers can each use up an authorization.
   const outgoing = s.transfers.filter((t) => sameAddress(t.from, payment.from));
   const extra = outgoing.filter((t) => t !== payment && t.amount > 0n && !sameAddress(t.to, payment.from));
   const incoming = sum(credits);
