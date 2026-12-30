@@ -18,6 +18,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { formatBreakerReport, verifyBreakers } from "./breakers.js";
+import { assertKeyPath, KeyFileError } from "./key-path.js";
 import { type MandateKey, loadKeyFile, loadOrCreateKeyFile } from "./keys.js";
 import { verifyDecisionLedger } from "./ledger.js";
 import { type IssueMandateInput, issueMandate, loadMandateFile, mandateStateDir, writeMandateFile } from "./mandate.js";
@@ -203,10 +204,14 @@ function issue(mode: IssuerMode, argv: string[]): number {
   if (trustScreen === "off" && minTrust !== 0) fail("--trust-screen off checks no score, so --min-trust must be 0");
   const chains = (list(values.chains) ?? ["solana"]) as MandateChain[];
   for (const chain of chains) if (!MANDATE_CHAINS.includes(chain)) fail(`--chains takes solana and base, not "${chain}"`);
+  // Validate both options before creating either file.
+  if (values["operator-key"] !== undefined) assertKeyPath(values["operator-key"]);
+  if (values["agent-key"] !== undefined) assertKeyPath(values["agent-key"]);
+  const agentHint = values["agent-key"] === undefined ? "agent.json" : '"${AGENT_KEY_FILE:?set AGENT_KEY_FILE to the key path}"';
   const created: string[] = [];
-  const keyAt = (file: string): MandateKey => {
+  const keyAt = (role: "agent" | "operator", file: string): MandateKey => {
     const got = loadOrCreateKeyFile(file);
-    if (got.created) created.push(path.resolve(file));
+    if (got.created) created.push(role);
     return got.key;
   };
 
@@ -215,26 +220,26 @@ function issue(mode: IssuerMode, argv: string[]): number {
   let serveHint: string;
   const out = path.resolve(values.out ?? "mandate.json");
   if (mode === "human-operator") {
-    issuerKey = keyAt(values["operator-key"] ?? "operator.json");
+    issuerKey = keyAt("operator", values["operator-key"] ?? "operator.json");
     if (values.agent !== undefined) {
       agent = values.agent;
       serveHint = `--trust-issuer ${issuerKey.publicKey}`;
     } else {
       const agentFile = values["agent-key"] ?? "agent.json";
-      agent = keyAt(agentFile).publicKey;
-      serveHint = `--agent-key ${agentFile} --trust-issuer ${issuerKey.publicKey}`;
+      agent = keyAt("agent", agentFile).publicKey;
+      serveHint = `--agent-key ${agentHint} --trust-issuer ${issuerKey.publicKey}`;
     }
     if (agent === issuerKey.publicKey) fail("the operator key and the agent key are the same key; use self-issue for a self-signed mandate");
   } else {
     const agentFile = values["agent-key"] ?? fail("--agent-key <file> is required: the agent's own key signs this mandate");
     if (mode === "ephemeral-session" && values["operator-key"] !== undefined) {
-      issuerKey = keyAt(values["operator-key"]);
-      agent = keyAt(agentFile).publicKey;
-      serveHint = `--agent-key ${agentFile} --trust-issuer ${issuerKey.publicKey}`;
+      issuerKey = keyAt("operator", values["operator-key"]);
+      agent = keyAt("agent", agentFile).publicKey;
+      serveHint = `--agent-key ${agentHint} --trust-issuer ${issuerKey.publicKey}`;
     } else {
-      issuerKey = keyAt(agentFile);
+      issuerKey = keyAt("agent", agentFile);
       agent = issuerKey.publicKey;
-      serveHint = `--agent-key ${agentFile}`;
+      serveHint = `--agent-key ${agentHint}`;
     }
   }
   if (mode === "ephemeral-session" && !values.task) fail('--task "<what this session is for>" is required for a session mandate');
@@ -281,7 +286,7 @@ function issue(mode: IssuerMode, argv: string[]): number {
       : `  trust     sellers scoring ${mandate.minTrustScore} or more, on ${mandate.allowedChains.join(" and ")}`,
     `  tools     ${mandate.allowedTools.join(", ")}`,
     `  expires   ${mandate.expiresAt}`,
-    ...created.map((file) => `  new key   ${file} (mode 0600; keep it out of version control)`),
+    ...created.map((role) => `  new key   ${role} (mode 0600; keep it out of version control)`),
     "",
     "next:",
     `  npx @twzrd1111/mandate serve --mandate ${path.relative(process.cwd(), out) || "mandate.json"} ${serveHint}`,
@@ -921,8 +926,11 @@ main(process.argv.slice(2)).then(
   },
   (err: Error & { code?: string }) => {
     // A usage error or a refusal to start is one line, not a stack trace.
-    const usage = err instanceof UsageError || (typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS"));
-    process.stderr.write(`mandate: ${err.message}\n`);
+    const parseError = err.code?.startsWith("ERR_PARSE_ARGS");
+    const usage = err instanceof UsageError || err instanceof KeyFileError || parseError;
+    // parseArgs may quote a key or a fragment split by the shell.
+    const hideArgs = parseError && process.argv.slice(2).some((arg) => /^--(?:agent-key|operator-key|key)(?:=|$)/.test(arg));
+    process.stderr.write(`mandate: ${hideArgs ? "invalid arguments; pass key file paths only" : err.message}\n`);
     if (!usage && process.env.TWZRD_MANDATE_DEBUG === "1" && err.stack) process.stderr.write(`${err.stack}\n`);
     process.exitCode = usage ? 2 : 1;
   },

@@ -9,6 +9,7 @@ import {
   issueMandate,
   keyFromSeed,
   loadKeyFile,
+  loadOrCreateKeyFile,
   loadMandateFile,
   mandateLimitsMicro,
   parseMandate,
@@ -222,4 +223,32 @@ test("the published JSON Schema is well formed and matches a real mandate's shap
   for (const key of schema.required) assert.ok(key in mandate, `mandate lacks required ${key}`);
   assert.match(mandate.signature.value, new RegExp(schema.properties.signature.properties.value.pattern));
   assert.equal(parseMandate(mandate).ok, true);
+});
+
+test("key helpers refuse inline keys and omit paths from filesystem errors", () => {
+  const bytes = crypto.randomBytes(32);
+  bytes[0] = 1; // The base64 test input must be relative even in a broken build.
+  const inline = [
+    JSON.stringify([...bytes]), JSON.stringify([...bytes, ...bytes]), bytes.toString("hex"),
+    bytes.toString("base64"), keyFromSeed(bytes).publicKey, [...bytes].join(","),
+  ];
+  // A regression must never create a key in the checkout.
+  const cwd = process.cwd();
+  const dir = tempDir();
+  try {
+    process.chdir(dir);
+    for (const fn of [loadKeyFile, generateKeyFile, loadOrCreateKeyFile]) {
+      for (const value of inline) {
+        assert.throws(() => fn(value), (err) => err.message === "expected a key file path, never key material");
+      }
+    }
+    assert.equal(fs.readdirSync(dir).length, 0);
+  } finally {
+    process.chdir(cwd);
+  }
+  const file = path.join(tempDir(), "test key.json");
+  fs.writeFileSync(file, JSON.stringify([...bytes]));
+  assert.equal(loadKeyFile(file).publicKey, keyFromSeed(bytes).publicKey);
+  assert.throws(() => generateKeyFile(file), (err) => !err.message.includes(file) && !err.cause);
+  assert.equal(loadKeyFile(file).publicKey, keyFromSeed(bytes).publicKey);
 });

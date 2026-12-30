@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Reject inline key arrays before loading or creating key files. Key file
+  errors and setup instructions no longer echo the supplied key paths.
+
 ## 0.2.0 (2026-12-04)
 
 MCP tool pinning. Off unless `--mcp-tool-pins` is given. Without it the

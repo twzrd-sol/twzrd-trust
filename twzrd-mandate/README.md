@@ -23,6 +23,13 @@ npx @twzrd1111/mandate serve --trust-issuer <issuer printed by init> \
 filled in. `serve` listens on `http://127.0.0.1:4029` and refuses to start
 on a mandate it cannot verify.
 
+Pass file paths to `--agent-key`, `--operator-key` and `--key`. Never paste
+key material into arguments. Shell history and process listings can retain it.
+The CLI refuses inline JSON keys and common encoded key strings. Use a
+descriptive filename such as `agent.json` to avoid ambiguity. When you
+supply a custom agent key path, set `AGENT_KEY_FILE` to that path before
+running the printed `serve` command.
+
 Without `--tools`, a mandate allows `http:intel.twzrd.xyz` and four TWZRD
 trust tools over MCP (`evaluate_x402_resource`, `get_merchant_card`,
 `get_readiness_card_tool`, `verify_receipt`). Name anything else the agent

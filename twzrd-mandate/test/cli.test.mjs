@@ -294,3 +294,50 @@ test("mcp-stdio: the proxy over stdio, and as a bridge to a running sidecar", as
   assert.equal(neither.code, 2);
   assert.match(neither.stderr, /--sidecar|--mcp-upstream/);
 });
+
+test("key options refuse inline bytes before creating any keys or mandates", () => {
+  const seed = Array.from({ length: 32 }, (_, i) => i + 1);
+  const pair = JSON.stringify([...seed, ...seed]);
+  const cases = [
+    ["verify", "--agent-key", pair],
+    ["self-issue", "--daily", "1", "--agent-key", "  [1, 2, 3]  "],
+    ["serve", "--agent-key", pair],
+    ["mcp-stdio", "--agent-key", pair],
+    ["pin", "--key", JSON.stringify(seed)],
+    ["self-issue", "--daily", "1", "--agent-key", pair],
+    ["init", "--daily", "1", "--agent-key", JSON.stringify(seed, null, 2)],
+    ["init", "--daily", "1", "--operator-key", pair],
+    ["session", "--task", "test", "--daily", "1", "--operator-key", "operator.json", "--agent-key", pair],
+  ];
+  for (const args of cases) {
+    const dir = tempDir();
+    const out = run(dir, args, { TWZRD_MANDATE_DEBUG: "1" });
+    // Never include the arguments, child output or directory entries in test failures.
+    assert.equal(out.code, 2, args[0]);
+    assert.ok(out.stdout === "");
+    assert.ok(out.stderr === "mandate: expected a key file path, never key material\n");
+    assert.equal(fs.readdirSync(dir).length, 0);
+  }
+});
+
+test("key file errors and successful setup instructions omit custom key paths", () => {
+  const dir = tempDir();
+  const file = "private name.json";
+  const args = ["self-issue", "--daily", "1", "--agent-key", file];
+  const issued = run(dir, args);
+  assert.equal(issued.code, 0);
+  assert.ok(!issued.stdout.includes(file) && issued.stderr === "");
+  assert.equal(run(dir, ["verify", "--agent-key", file]).code, 0);
+  fs.writeFileSync(path.join(dir, file), "[throwaway");
+  const broken = run(dir, ["verify", "--agent-key", file], { TWZRD_MANDATE_DEBUG: "1" });
+  assert.equal(broken.code, 2);
+  assert.ok(broken.stdout === "" && broken.stderr === "mandate: cannot read key file as JSON\n");
+});
+
+test("a shell-split inline key cannot appear in argument parser diagnostics", () => {
+  const dir = tempDir();
+  const out = run(dir, ["self-issue", "--daily", "1", "--agent-key", "[1,", "2,", "3]"]);
+  assert.equal(out.code, 2);
+  assert.ok(out.stdout === "" && out.stderr === "mandate: invalid arguments; pass key file paths only\n");
+  assert.equal(fs.readdirSync(dir).length, 0);
+});
