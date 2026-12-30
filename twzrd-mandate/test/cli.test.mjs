@@ -338,6 +338,135 @@ test("a shell-split inline key cannot appear in argument parser diagnostics", ()
   const dir = tempDir();
   const out = run(dir, ["self-issue", "--daily", "1", "--agent-key", "[1,", "2,", "3]"]);
   assert.equal(out.code, 2);
-  assert.ok(out.stdout === "" && out.stderr === "mandate: invalid arguments; pass key file paths only\n");
+  assert.ok(out.stdout === "" && out.stderr === "mandate: expected a key file path, never key material\n");
+  assert.equal(fs.readdirSync(dir).length, 0);
+});
+
+test("every key option is checked before dispatch, even if another value would win", () => {
+  const inline = JSON.stringify(Array.from({ length: 32 }, (_, i) => i));
+  for (const args of [
+    [`--agent-key=${inline}`, "verify"],
+    [`--key=${inline}`, "pin"],
+    ["self-issue", "--daily", "1", `--agent-key=${inline}`, "--agent-key", "agent.json"],
+    ["init", "--daily", "1", "--operator-key", inline, "--operator-key=op.json"],
+    ["mcp-stdio", "--sidecar", "http://127.0.0.1:1", "--agent-key", inline],
+  ]) {
+    const dir = tempDir();
+    const result = run(dir, args, { TWZRD_MANDATE_DEBUG: "1" });
+    assert.equal(result.code, 2);
+    assert.ok(result.stdout === "" && result.stderr === "mandate: expected a key file path, never key material\n");
+    assert.equal(fs.readdirSync(dir).length, 0);
+  }
+});
+
+test("invalid issuance leaves no new keys, even when a second key or the output is invalid", () => {
+  for (const args of [
+    ["session", "--agent-key", "a.json"],
+    ["self-issue", "--agent-key", "a.json", "--expires", "400d"],
+    ["init", "--agent", "invalid"],
+    ["init", "--tools", "*"],
+    ["init", "--per-call", "2"],
+    ["init", "--operator-key", "private/a.json", "--agent-key", "./private/a.json"],
+    ["init", "--agent-key", "nested/a.json", "--out", "./nested/a.json", "--force"],
+    ["init", "--operator-key", "operator.json", "--out", "operator.json/child.json"],
+  ]) {
+    const dir = tempDir();
+    const result = run(dir, [...args, "--daily", "1"]);
+    assert.notEqual(result.code, 0);
+    assert.equal(fs.readdirSync(dir).length, 0);
+  }
+  for (const file of ["agent.json", "mandate.json"]) {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, file), "[damaged");
+    assert.notEqual(run(dir, ["init", "--daily", "1"]).code, 0);
+    assert.deepEqual(fs.readdirSync(dir), [file]);
+    assert.ok(fs.readFileSync(path.join(dir, file), "utf8") === "[damaged");
+  }
+});
+
+test("output cannot replace a key directly, through an alias, or under --force", () => {
+  const dir = tempDir();
+  const name = "private agent.json";
+  const file = path.join(dir, name);
+  assert.equal(run(dir, ["self-issue", "--agent-key", name, "--daily", "1"]).code, 0);
+  const original = fs.readFileSync(file);
+  const targets = [name, "./" + name];
+  if (process.platform !== "win32") {
+    fs.linkSync(file, path.join(dir, "linked.json"));
+    fs.symlinkSync(file, path.join(dir, "alias.json"));
+    targets.push("linked.json", "alias.json");
+  }
+  for (const target of targets) {
+    for (const args of [
+      ["self-issue", "--agent-key", name, "--daily", "1"],
+      ["self-issue", "--agent-key", name, "--daily", "1", "--force"],
+      ["pin", "--key", name],
+    ]) {
+      const result = run(dir, [...args, "--out", target], { TWZRD_MANDATE_DEBUG: "1" });
+      assert.equal(result.code, 2);
+      assert.ok(result.stdout === "" && result.stderr === "mandate: output must be separate from key files\n");
+      assert.ok(original.equals(fs.readFileSync(file)));
+    }
+  }
+  assert.equal(run(dir, ["verify", "--agent-key", name]).code, 0);
+});
+
+test("a custom path, a default key and a second valid invocation preserve permissions and contents", () => {
+  const dir = tempDir();
+  const args = ["init", "--agent-key", "private folder/agent key", "--daily", "1"];
+  const result = run(dir, args);
+  assert.equal(result.code, 0);
+  const key = path.join(dir, "private folder/agent key");
+  const bytes = fs.readFileSync(key, "utf8");
+  assert.ok(!result.stdout.includes("private folder") && !result.stdout.includes(bytes) && result.stderr === "");
+  if (process.platform !== "win32") assert.equal(fs.statSync(key).mode & 0o777, 0o600);
+  // A shorter replacement must leave no bytes from the previous mandate.
+  fs.appendFileSync(path.join(dir, "mandate.json"), " ".repeat(500));
+  assert.equal(run(dir, [...args, "--force"]).code, 0);
+  const rewritten = fs.readFileSync(path.join(dir, "mandate.json"), "utf8");
+  assert.equal(rewritten, JSON.stringify(JSON.parse(rewritten), null, 2) + "\n");
+  assert.ok(bytes === fs.readFileSync(key, "utf8"));
+});
+
+test("even a key not passed as an input is protected from output writes", () => {
+  const dir = tempDir();
+  const file = path.join(dir, "unrelated.json");
+  const text = "  " + JSON.stringify(Array(32).fill(7));
+  fs.writeFileSync(file, text, { mode: 0o600 });
+  const issue = run(dir, ["init", "--daily", "1", "--out", file, "--force"]);
+  assert.equal(issue.code, 2);
+  assert.equal(fs.readdirSync(dir).length, 1);
+  assert.ok(fs.readFileSync(file, "utf8") === text);
+  assert.equal(run(dir, ["self-issue", "--daily", "1", "--agent-key", "agent.json"]).code, 0);
+  const pin = run(dir, ["pin", "--key", "agent.json", "--out", file]);
+  assert.equal(pin.code, 2);
+  assert.ok(pin.stderr === "mandate: refusing to replace a possible key file\n");
+  assert.ok(fs.readFileSync(file, "utf8") === text);
+});
+
+test("session preparation never writes the first key if the second is damaged", () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, "agent.json"), "[1,2,3]");
+  const out = run(dir, ["session", "--daily", "1", "--task", "demo", "--operator-key", "new/op.json", "--agent-key", "agent.json"]);
+  assert.equal(out.code, 2);
+  assert.deepEqual(fs.readdirSync(dir), ["agent.json"]);
+  assert.ok(!out.stderr.includes("agent.json") && !out.stderr.includes("new/op.json"));
+});
+
+test("a session may explicitly reuse its signing key for the agent", () => {
+  const dir = tempDir();
+  const result = run(dir, ["session", "--task", "demo", "--daily", "1", "--agent-key", "a.json", "--operator-key", "./a.json"]);
+  assert.equal(result.code, 0);
+  assert.equal(run(dir, ["verify", "--agent-key", "a.json"]).code, 0);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["a.json", "mandate.json"]);
+});
+
+test("a resolved inline array is still refused before creating its parent", () => {
+  const dir = tempDir();
+  const inline = JSON.stringify(Array(32).fill(1));
+  const file = path.join(dir, "missing", inline);
+  const out = run(dir, ["init", "--agent-key", file, "--daily", "1"]);
+  assert.equal(out.code, 2);
+  assert.ok(out.stdout === "" && out.stderr === "mandate: expected a key file path, never key material\n");
   assert.equal(fs.readdirSync(dir).length, 0);
 });

@@ -3,7 +3,9 @@
  * that enforces it before anything is signed. See SPEC.md.
  */
 export * from "./schema.js";
-export * from "./keys.js";
+export {
+  type MandateKey, keyFromSeed, decodePublicKey, verifySignature, loadKeyFile, generateKeyFile, loadOrCreateKeyFile,
+} from "./keys.js";
 export * from "./mandate.js";
 export * from "./ledger.js";
 export * from "./challenge.js";

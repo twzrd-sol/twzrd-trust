@@ -30,6 +30,12 @@ descriptive filename such as `agent.json` to avoid ambiguity. When you
 supply a custom agent key path, set `AGENT_KEY_FILE` to that path before
 running the printed `serve` command.
 
+Use a regular JSON file containing a 32-byte seed or a 64-byte Solana
+keypair, written as an array of integers from 0 to 255. The file size
+limit is 64 KiB. New keys use mode 0600. Keep the key paths separate
+from `--out`. The CLI refuses to replace arrays, symlinks and files with
+multiple hard links, even with `--force`.
+
 Without `--tools`, a mandate allows `http:intel.twzrd.xyz` and four TWZRD
 trust tools over MCP (`evaluate_x402_resource`, `get_merchant_card`,
 `get_readiness_card_tool`, `verify_receipt`). Name anything else the agent

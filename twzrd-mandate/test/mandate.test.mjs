@@ -252,3 +252,32 @@ test("key helpers refuse inline keys and omit paths from filesystem errors", () 
   assert.throws(() => generateKeyFile(file), (err) => !err.message.includes(file) && !err.cause);
   assert.equal(loadKeyFile(file).publicKey, keyFromSeed(bytes).publicKey);
 });
+
+test("a normal extensionless path is not mistaken for encoded key data", () => {
+  const dir = tempDir();
+  const file = "relative/tools/mandate/operator/agent-key-0";
+  assert.equal(file.length, 43);
+  const cwd = process.cwd();
+  try {
+    process.chdir(dir);
+    const { key, created } = loadOrCreateKeyFile(file);
+    assert.equal(created, true);
+    assert.equal(loadKeyFile(file).publicKey, key.publicKey);
+  } finally {
+    process.chdir(cwd);
+  }
+});
+
+test("key reads are bounded and damaged contents or paths stay out of diagnostics", () => {
+  const dir = tempDir();
+  const file = path.join(dir, "custom key.json");
+  const seed = Array(32).fill(9);
+  for (const text of ["[truncated", "null", "[1,2]", JSON.stringify([...seed, ...seed]),
+    JSON.stringify([256, ...seed.slice(1)]), " ".repeat(64 * 1024) + JSON.stringify(seed)]) {
+    fs.writeFileSync(file, text);
+    for (const fn of [loadKeyFile, loadOrCreateKeyFile]) {
+      assert.throws(() => fn(file), (err) => !err.message.includes(file) && !err.message.includes(text) && !err.cause);
+    }
+    assert.ok(fs.readFileSync(file, "utf8") === text);
+  }
+});

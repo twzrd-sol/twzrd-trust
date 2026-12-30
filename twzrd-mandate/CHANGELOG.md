@@ -4,6 +4,10 @@
 
 - Reject inline key arrays before loading or creating key files. Key file
   errors and setup instructions no longer echo the supplied key paths.
+- Validate the entire mandate before saving new keys. Keep mandate and pin
+  outputs separate from keys, including when replacing an existing output.
+- Limit key reads to regular files up to 64 KiB. Existing 32-byte seed
+  and 64-byte keypair formats remain supported.
 
 ## 0.2.0 (2026-12-04)
 

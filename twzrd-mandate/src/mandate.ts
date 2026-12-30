@@ -7,6 +7,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { replaceOutput } from "./output-file.js";
 import { type MandateKey, verifySignature } from "./keys.js";
 import {
   CLOCK_SKEW_MS,
@@ -242,6 +243,8 @@ export function mandateStateDir(filePath: string): { ok: true; stateDir: string;
 export function writeMandateFile(filePath: string, mandate: Mandate, opts: { overwrite?: boolean } = {}): string {
   const where = path.resolve(filePath);
   fs.mkdirSync(path.dirname(where), { recursive: true });
-  fs.writeFileSync(where, `${JSON.stringify(mandate, null, 2)}\n`, { flag: opts.overwrite ? "w" : "wx", mode: 0o644 });
+  const text = `${JSON.stringify(mandate, null, 2)}\n`;
+  if (opts.overwrite) replaceOutput(where, text, 0o644);
+  else fs.writeFileSync(where, text, { flag: "wx", mode: 0o644 });
   return where;
 }
