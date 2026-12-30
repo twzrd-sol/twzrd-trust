@@ -81,6 +81,43 @@ test("a dated name is answered with its model's page, but never with another var
   assert.match(last(at({}, { model: "openai/gpt-5.2:batch" })), /^The price page is for openai\/gpt-5\.2, and the response is from openai\/gpt-5\.2:batch\.$/);
 });
 
+test("a live price page must identify the same model even when provider, variant and price agree", () => {
+  for (const [model, id] of [
+    ["openai/gpt-5.2", "openai/gpt-5.2-mini"],
+    ["openai/gpt-5.2", "other/gpt-5.2"],
+    ["openai/gpt-5.2:free", "other/model:free"],
+    ["openai/gpt-5.2:batch", "openai/gpt-5.2-mini:batch"],
+    ["openai/gpt-5.2-20250101", "openai/gpt-5.2"],
+    ["openai/gpt-5.2", "openai/gpt-5.2-20251211"],
+    ["openai/gpt-5.2-20251211", "openai/gpt-5.2-pro"],
+    ["openai/gpt-5.2-20251211", "openai/gpt-5.2:free"],
+  ]) {
+    const call = parseCall(answer({}, { model }));
+    const b = judgeCost(call, { data: { id, endpoints: [openai()] } }, 1796000060);
+    assert.deepEqual([b.result, b.expected, b.endpoint, b.price], ["incomplete", null, null, null], model + " vs " + id);
+    assert.deepEqual(b.checks.map((c) => [c.id, c.status]), [["usage", "pass"], ["price", "unknown"]]);
+  }
+});
+
+test("a known live alias cannot override conflicting checkpoint metadata", () => {
+  const model = "poolside/laguna-xs-2.1-20260625";
+  const call = { ...parseCall(SAVED), model };
+  const live = (slug: unknown) => judgeCost(call, { data: { ...page().data, canonical_slug: slug } }, NOW);
+  assert.equal(judgeCost(call, page(), NOW).result, "pass");
+  assert.equal(live(model).result, "pass");
+  for (const slug of ["poolside/laguna-xs-2.1-20260701", null, 123]) {
+    assert.equal(live(slug).result, "incomplete");
+  }
+});
+
+test("model matching preserves case-insensitive IDs, explicit variants and the saved-page boundary", () => {
+  const call = parseCall(answer({}, { model: "OpenAI/GPT-5.2:batch" }));
+  const prices = { data: { id: "openai/gpt-5.2:batch", endpoints: [openai()] } };
+  assert.equal(judgeCost(call, prices, 1796000060).result, "pass");
+  assert.equal(at({}, { model: "OpenAI/GPT-5.2-20251211" }).result, "pass");
+  assert.equal(at({}, { model: "openai/gpt-5.2-20251211" }, [openai()], null).result, "incomplete");
+});
+
 test("a listed fee per request is part of the price", () => {
   const rows = [openai({}, { request: "0.01" })];
   const whole = at({ cost: 0.013 }, {}, rows);
@@ -247,6 +284,25 @@ test("the command prints the result, sends the model's name only, and exits 0, 1
   const old = await cli(["--openrouter", "-", "--json"], doubled, page(), NOW + 86400);
   const j = JSON.parse(old.out);
   assert.deepEqual([old.code, j.schema, j.result, j.exitCode, j.costUsd, j.listedUsd], [3, "twzrd.check-bill-openrouter.v0", "incomplete", 3, dollars(usd(real.usage.cost * 2)!), dollars(usd(real.usage.cost)!)]);
+});
+
+test("another model's live rates cannot clear a bill at the same price", async () => {
+  const wrong = { data: { id: "poolside/another-model", endpoints: [row()] } };
+  const same = await cli(["--openrouter", "-"], SAVED, wrong);
+  assert.equal(same.code, 3);
+  assert.match(same.out, /^INCOMPLETE /);
+  assert.match(same.out, /price page is for poolside\/another-model/);
+  assert.doesNotMatch(same.out, /^\s*Listed\s/m);
+  assert.deepEqual(same.asked, [pricesUrl(real.model)]);
+});
+
+test("a cheaper live page for another model reports no comparison in JSON", async () => {
+  const half = { prompt: "0.00000003", completion: "0.00000006", input_cache_read: "0.000000015" };
+  const wrong = { data: { id: "poolside/another-model", endpoints: [row({}, half)] } };
+  const lower = await cli(["--openrouter", "-", "--json"], SAVED, wrong);
+  const bill = JSON.parse(lower.out);
+  assert.deepEqual([lower.code, bill.exitCode, bill.result, bill.listedUsd, bill.price], [3, 3, "incomplete", null, null]);
+  assert.deepEqual(lower.asked, [pricesUrl(real.model)]);
 });
 
 test("a saved price page is used without the network, and names can be given", async () => {

@@ -77,9 +77,18 @@ After 10 minutes a cost that equals today's price still passes, with the time of
 because the price may have changed. So is a cost below the list price, and any call that tokens alone do not price: your own
 provider key, server tools, web search, images, audio.
 
-The price page has to be for the model the response names. OpenRouter prices `:free`, `:batch` and other variants on pages of
-their own, so those are never compared with each other. If a proxy renamed the model or dropped the provider, name them with
-`--model` and `--provider`; the output shows what the response said.
+The full model ID on the price page must match the response, ignoring case. This includes the author and any variant such
+as `:free` or `:batch`. A mismatch gives INCOMPLETE and no listed price. If a proxy renamed the model or dropped the provider,
+use `--model` or `--provider` after checking your records. The output also shows what the response said.
+
+For live lookups, the CLI also recognizes these dated names from the [OpenRouter catalog](https://openrouter.ai/docs/guides/routing/model-variants/overview).
+The exception applies only in the direction shown and only if the page does not identify a different checkpoint.
+Saved pages (`--prices`) always require the full ID to match.
+
+| Model in the response | Accepted live price page ID |
+|---|---|
+| `openai/gpt-5.2-20251211` | `openai/gpt-5.2` |
+| `poolside/laguna-xs-2.1-20260625` | `poolside/laguna-xs-2.1` |
 
 ## A signed receipt or offer
 

@@ -222,8 +222,22 @@ const near = (a: bigint, b: bigint): boolean => apart(a, b) <= TOLERANCE;
 const same = (a: bigint, b: bigint): boolean => near(a, b) && apart(a, b) * 1000n <= b;
 /** A small enough search price goes into any difference a whole number of times. One answer does not take more than this. */
 const MAX_SEARCHES = 20n;
-/** ":free", ":batch" and the like are priced apart from the model they are a variant of. */
-const variant = (model: string): string => /:[^/:]*$/.exec(model)?.[0].toLowerCase() ?? "";
+
+// OpenRouter catalog pairs (canonical_slug -> id, 2026-09-09). Match the full IDs in
+// this direction only. Stripping dates or variant suffixes can mix different tariffs.
+const livePriceIds = new Map([
+  ["openai/gpt-5.2-20251211", "openai/gpt-5.2"],
+  ["poolside/laguna-xs-2.1-20260625", "poolside/laguna-xs-2.1"],
+]);
+
+function matchesModel(model: string, listed: string, canonical: unknown, live: boolean): boolean {
+  const requested = model.toLowerCase();
+  const id = listed.toLowerCase();
+  if (requested === id) return true;
+  if (!live || livePriceIds.get(requested) !== id) return false;
+  // A live page that names a different checkpoint supersedes the catalog snapshot.
+  return canonical === undefined || text(canonical)?.toLowerCase() === requested;
+}
 
 /** How many times b goes into a, to four decimals. */
 export function times(a: bigint, b: bigint): string {
@@ -258,10 +272,10 @@ export function judgeCost(call: Call, page: unknown, readUnix: number | null): C
   const all = endpoints(page);
   if (all === null) return done("price", "unknown", "The price page could not be read.");
   if (call.model === null) return done("price", "unknown", "The response does not name its model. Name it with --model.");
-  const listed = text(record(record(page)["data"])["id"]);
+  const data = record(record(page)["data"]);
+  const listed = text(data["id"]);
   if (listed === null) return done("price", "unknown", "The price page does not say which model it is for.");
-  // OpenRouter answers a dated or older name with the page of the model it stands for, under that model's own name.
-  if (readUnix === null ? listed.toLowerCase() !== call.model.toLowerCase() : variant(listed) !== variant(call.model)) {
+  if (!matchesModel(call.model, listed, data["canonical_slug"], readUnix !== null)) {
     return done("price", "unknown", `The price page is for ${listed}, and the response is from ${call.model}.${readUnix === null ? ` If they are the same model, add --model ${listed}.` : ""}`);
   }
   if (call.provider === null) return done("price", "unknown", "The response does not name the provider that served the call. Name it with --provider; your OpenRouter activity page shows it.");
