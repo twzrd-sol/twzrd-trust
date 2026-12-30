@@ -253,6 +253,18 @@ test("key helpers refuse inline keys and omit paths from filesystem errors", () 
   assert.equal(loadKeyFile(file).publicKey, keyFromSeed(bytes).publicKey);
 });
 
+test("an encoded key stays invalid when a caller resolves the path first", () => {
+  const dir = tempDir();
+  const bytes = Buffer.alloc(32, 3);
+  for (const value of [bytes.toString("hex"), keyFromSeed(bytes).publicKey, bytes.toString("base64url")]) {
+    for (const fn of [loadKeyFile, generateKeyFile, loadOrCreateKeyFile]) {
+      assert.throws(() => fn(path.resolve(dir, "new", value)), (err) =>
+        err.message === "expected a key file path, never key material" && !err.cause);
+    }
+  }
+  assert.equal(fs.readdirSync(dir).length, 0);
+});
+
 test("a normal extensionless path is not mistaken for encoded key data", () => {
   const dir = tempDir();
   const file = "relative/tools/mandate/operator/agent-key-0";

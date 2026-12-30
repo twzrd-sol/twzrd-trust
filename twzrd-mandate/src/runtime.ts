@@ -35,6 +35,8 @@ import {
 } from "twzrd-x402-gate";
 import { type PricedOffer, type X402Challenge, narrowChallenge, readChallenge, readOffer, sameOffer, strictBase64ToUtf8 } from "./challenge.js";
 import type { MandateKey } from "./keys.js";
+import { KeyFileError } from "./key-path.js";
+import { readMarker } from "./output-file.js";
 import { type DecisionInput, type DecisionLedger, type DecisionRecord, ledgerAgreesWithHeartbeat, openDecisionLedger } from "./ledger.js";
 import { type InclusionCheck, type ReceiptCheck, checkInclusion, checkReceipt, findInclusion, findReceipt } from "./receipts.js";
 import { type Mandate, mandateLimitsMicro, microToUsd } from "./schema.js";
@@ -396,14 +398,18 @@ function takeLock(stateDir: string): () => void {
       return () => {
         openDirs.delete(stateDir);
         try {
-          if (fs.readFileSync(lockPath, "utf8").trim() === String(process.pid)) fs.unlinkSync(lockPath);
+          if (readMarker(lockPath) === String(process.pid)) fs.unlinkSync(lockPath);
         } catch {
           // already gone
         }
       };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-      const holder = Number(fs.readFileSync(lockPath, "utf8").trim());
+      // Recover an interrupted (empty) write or a stale PID, never an
+      // arbitrary file that happens to occupy the lock path.
+      const marker = readMarker(lockPath);
+      if (!/^\d{0,10}$/.test(marker)) throw new KeyFileError("unrecognized runtime lock, refusing to remove it");
+      const holder = Number(marker);
       if (Number.isInteger(holder) && holder > 0 && holder !== process.pid && pidAlive(holder)) {
         throw new Error(`state directory ${stateDir} is in use by process ${holder}`);
       }

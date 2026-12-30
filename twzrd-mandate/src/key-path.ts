@@ -21,24 +21,37 @@ function encodedKey(value: string): boolean {
   return [standard, url].some((text) => value === text || value === text.replace(/=+$/, ""));
 }
 
+// ENOENT at a missing parent can mask an invalid component farther down
+// the path. Check the names before creating directories or a sibling key.
+export function assertFileName(file: string): void {
+  const parts = file.split(process.platform === "win32" ? /[\\/]/ : "/");
+  const leaf = parts.at(-1);
+  if (!leaf || leaf === "." || leaf === ".." || parts.some((name) =>
+    (process.platform === "linux" ? Buffer.byteLength(name) : name.length) > 255)) {
+    throw new KeyFileError("expected a valid file path");
+  }
+}
+
 /** Check before probing the filesystem. Never interpret serialized keys as filenames. */
 export function assertKeyPath(file: string): void {
   if (typeof file !== "string") throw new KeyFileError("expected a key file path, never key material");
   const value = file.trim();
-  // Callers may have resolved an inline JSON argument against their cwd.
+  // Callers may have resolved an inline argument against their cwd.
   const serialized = value.split(/[\\/]/).some((part) => /^\s*(?:\[\s*\d|\{\s*"|\d+\s*,)/.test(part));
   const leaf = path.basename(value).trimStart();
   if (
     !value || /[\x00-\x1f]/.test(file) || file.endsWith(path.sep) ||
-    serialized || /^[\[{"']/.test(leaf) || value.startsWith("-----BEGIN ") || encodedKey(value)
+    serialized || /^[\[{"']/.test(leaf) || leaf.startsWith("-----BEGIN ") ||
+    encodedKey(value) || (value !== leaf && encodedKey(leaf))
   ) {
     throw new KeyFileError("expected a key file path, never key material");
   }
+  assertFileName(file);
 }
 
 // Resolve existing ancestors too: two names for a directory can point at the
 // same file before that file exists. Never propagate a filesystem diagnostic.
-function destination(file: string) {
+function destination(file: string, forWrite = true) {
   try {
     let current = path.resolve(file);
     const missing: string[] = [];
@@ -49,7 +62,7 @@ function destination(file: string) {
     const stat = fs.statSync(current, { bigint: true });
     if (missing.length) {
       if (!stat.isDirectory()) throw new KeyFileError("invalid parent directory");
-      fs.accessSync(current, fs.constants.W_OK);
+      if (forWrite) fs.accessSync(current, fs.constants.W_OK | fs.constants.X_OK);
     }
     return {
       name: path.join(fs.realpathSync(current), ...missing.reverse()),
@@ -61,17 +74,21 @@ function destination(file: string) {
 }
 
 /** Refuse key/output collisions, including links and paths nested under a future file. */
-export function checkFileLayout(out: string, keys: string[]): { sharedKey: boolean } {
+export function checkFileLayout(out: string, keys: string[], stateFiles: string[] = []): { sharedKey: boolean } {
   let sharedKey = false;
-  const files = [out, ...keys].map(destination);
+  const files = [out, ...keys].map((file) => destination(file));
+  // The operator need not have write access to the eventual runtime's state.
+  const state = stateFiles.map((file) => destination(file, false));
   for (const [i, a] of files.entries()) {
-    for (const b of files.slice(i + 1)) {
+    for (const b of [...files.slice(i + 1), ...state]) {
       const same = a.name === b.name || (a.id !== null && a.id === b.id);
       const nested = a.name.startsWith(b.name + path.sep) || b.name.startsWith(a.name + path.sep);
-      if (i === 0 && (same || nested)) throw new KeyFileError("output must be separate from key files");
+      if (!same && !nested) continue;
+      if (state.includes(b)) throw new KeyFileError("keep key files and the mandate separate from runtime state files");
+      if (i === 0) throw new KeyFileError("output must be separate from key files");
       if (nested) throw new KeyFileError("a key file cannot also be a directory");
       // A session may explicitly name the same key in both roles.
-      if (same) sharedKey = true;
+      sharedKey = true;
     }
   }
   return { sharedKey };

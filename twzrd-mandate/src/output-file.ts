@@ -15,6 +15,24 @@ function checkOutput(fd: number): void {
 
 const { O_RDWR, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
 
+/** Read only a short runtime marker before considering it for removal. */
+export function readMarker(file: string): string {
+  try {
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    try {
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size > 80) throw new Error();
+      const buf = Buffer.alloc(stat.size);
+      if (fs.readSync(fd, buf, 0, buf.length, 0) !== buf.length) throw new Error();
+      return buf.toString("utf8").trim();
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    throw new KeyFileError("cannot safely read runtime state marker");
+  }
+}
+
 function openOutput(file: string, create: boolean, mode: number): number | undefined {
   try {
     return fs.openSync(file, O_RDWR | O_NOFOLLOW | O_NONBLOCK | (create ? O_CREAT : 0), mode);

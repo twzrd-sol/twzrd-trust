@@ -18,7 +18,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { formatBreakerReport, verifyBreakers } from "./breakers.js";
-import { assertKeyPath, checkFileLayout, KeyFileError } from "./key-path.js";
+import { HEARTBEAT_LOG } from "./heartbeat.js";
+import { assertFileName, assertKeyPath, checkFileLayout, KeyFileError } from "./key-path.js";
 import { type MandateKey, loadKeyFile, prepareKeyFile } from "./keys.js";
 import { checkExistingOutput, replaceOutput } from "./output-file.js";
 import { verifyDecisionLedger } from "./ledger.js";
@@ -40,7 +41,7 @@ import {
   toolPinObject,
   verifyToolPins,
 } from "./tool-pins.js";
-import { type MandateRuntime, STATE_FILES, type WrapPay, createMandateRuntime } from "./runtime.js";
+import { type MandateRuntime, RECEIPT_LEAVES_FILE, STATE_FILES, type WrapPay, createMandateRuntime } from "./runtime.js";
 import { type IssuerMode, MANDATE_CHAINS, type MandateChain, MAX_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, formatUtcSecond, parseUtcSecond, usdToMicro, microToUsd } from "./schema.js";
 import { CONTROL_TOKEN_FILE, DEFAULT_HOST, DEFAULT_PORT, INFERENCE_TOOL, type InferenceMeter, startInferenceMeter, startSidecar } from "./server.js";
 import { VERSION } from "./version.js";
@@ -194,6 +195,13 @@ const ISSUE_OPTIONS = {
   task: { type: "string" },
 } as const;
 
+function runtimeFiles(dir: string): string[] {
+  return [
+    ...Object.values(STATE_FILES), RECEIPT_LEAVES_FILE, CONTROL_TOKEN_FILE, HEARTBEAT_LOG,
+    "inference-meter.json", `${STATE_FILES.heartbeat}.${process.pid}.tmp`,
+  ].map((name) => path.join(dir, name));
+}
+
 function issue(mode: IssuerMode, argv: string[]): number {
   const { values } = parseArgs({ args: argv, options: ISSUE_OPTIONS, strict: true });
   const daily = usd("daily", values.daily) ?? fail("--daily <usd> is required: the most this agent may spend in a day");
@@ -207,14 +215,17 @@ function issue(mode: IssuerMode, argv: string[]): number {
   const chains = (list(values.chains) ?? ["solana"]) as MandateChain[];
   for (const chain of chains) if (!MANDATE_CHAINS.includes(chain)) fail(`--chains takes solana and base, not "${chain}"`);
   if (mode === "ephemeral-session" && !values.task) fail('--task "<what this session is for>" is required for a session mandate');
+  if (values.out !== undefined) assertFileName(values.out);
   const out = path.resolve(values.out ?? "mandate.json");
+  const killswitchDir = values["state-dir"] ?? ".twzrd-mandate";
   const operatorFile = mode === "human-operator" ? values["operator-key"] ?? "operator.json" : values["operator-key"];
   const agentFile = mode === "human-operator" ? values["agent-key"] ?? "agent.json" : values["agent-key"];
   if (mode !== "human-operator" && agentFile === undefined) fail("--agent-key <file> is required: the agent's own key signs this mandate");
   const useAgentFile = mode !== "human-operator" || values.agent === undefined;
   const useOperatorFile = mode !== "self-mandated" && operatorFile !== undefined;
   const keyPaths = [operatorFile, useAgentFile ? agentFile : values["agent-key"]].filter((v): v is string => v !== undefined);
-  const { sharedKey } = checkFileLayout(out, keyPaths);
+  const stateFiles = runtimeFiles(path.resolve(path.dirname(out), killswitchDir));
+  const { sharedKey } = checkFileLayout(out, keyPaths, stateFiles);
   if (values.force) checkExistingOutput(out);
   else if (fs.existsSync(out)) fail("output already exists; pass --force to replace it, or --out <file>");
 
@@ -249,7 +260,7 @@ function issue(mode: IssuerMode, argv: string[]): number {
     allowedTools: list(values.tools) ?? [...DEFAULT_TOOLS],
     requireV7Receipt: values["require-receipt"] === true || values["require-inclusion"] === true,
     requireMerkleInclusion: values["require-inclusion"] === true,
-    killswitchDir: values["state-dir"] ?? ".twzrd-mandate",
+    killswitchDir,
     lifetimeMs: parseLifetime(values.expires ?? (mode === "ephemeral-session" ? "1h" : "30d"), mode),
   };
   const hourly = usd("hourly", values.hourly);
@@ -358,6 +369,9 @@ async function openRuntime(flags: RuntimeFlags): Promise<{ runtime: MandateRunti
     fail(`refusing to start: ${loaded.code}: ${loaded.detail}${hint}`);
   }
   if (agentKey && agentKey.publicKey !== loaded.mandate.agent) fail("refusing to start: --agent-key is not the agent this mandate names");
+  // The file layout may have changed since the mandate was issued.
+  const keyPaths = flags["agent-key"] === undefined ? [] : [flags["agent-key"]];
+  checkFileLayout(loaded.filePath, keyPaths, runtimeFiles(loaded.stateDir));
   const wrapPay = flags["pay-module"] !== undefined ? await loadPayModule(flags["pay-module"]) : undefined;
   let receiptMaxAgeSeconds: number | null | undefined;
   const maxAge = flags["receipt-max-age"];
@@ -518,6 +532,7 @@ async function pinCommand(argv: string[]): Promise<number> {
     strict: true,
   });
   if (values.key === undefined) fail("--key <issuer key file> is required: pins are signed with the mandate's issuer key");
+  if (values.out !== undefined) assertFileName(values.out);
   const file = path.resolve(values.out ?? "mcp-tool-pins.json");
   checkFileLayout(file, [values.key]);
   checkExistingOutput(file);
@@ -864,10 +879,12 @@ function verifyCommand(argv: string[]): number {
 async function main(argv: string[]): Promise<number> {
   // Check each occurrence before parseArgs can discard an earlier value,
   // skip it in sidecar mode, or quote a misplaced option in a diagnostic.
+  let positional = false;
   for (const [i, arg] of argv.entries()) {
-    if (arg === "--") break;
+    if (arg === "--") positional = true;
     const option = /^--(?:agent-key|operator-key|key)(?:=([\s\S]*))?$/.exec(arg);
     if (!option) continue;
+    if (positional) fail("put key options before --");
     const value = option[1] ?? argv[i + 1];
     if (value !== undefined) assertKeyPath(value);
     if (i === 0) fail("put key options after the command");
@@ -911,7 +928,7 @@ async function main(argv: string[]): Promise<number> {
       return report.ok ? 0 : 1;
     }
     default:
-      fail(`unknown command "${command}"; run "mandate help"`);
+      fail('unknown command, run "mandate help"');
   }
 }
 

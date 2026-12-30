@@ -28,6 +28,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { emitHeartbeat, lastHeartbeat } from "./heartbeat.js";
 import { BodyTooLargeError, callRequestFromHttp, forwardProxyTarget, payRouteTarget, readRequestBody, writeCallResult, writeJson } from "./http-proxy.js";
 import type { McpGateway } from "./mcp-proxy.js";
+import { readMarker, replaceOutput } from "./output-file.js";
 import type { MandateRuntime } from "./runtime.js";
 import { mandateLimitsMicro } from "./schema.js";
 
@@ -103,7 +104,7 @@ export async function startInferenceMeter(options: InferenceMeterOptions): Promi
   const require = createRequire(import.meta.url);
   const entry = path.join(path.dirname(require.resolve("@twzrd1111/agent-killswitch/package.json")), "dist", "index.js");
   const configPath = path.join(runtime.stateDir, "inference-meter.json");
-  fs.writeFileSync(configPath, "{}\n", { mode: 0o600 });
+  replaceOutput(configPath, "{}\n", 0o600);
   const port = await freePort();
   const token = crypto.randomBytes(32).toString("base64url");
   const apiKeyEnv = options.apiKeyEnv ?? "OPENAI_API_KEY";
@@ -202,8 +203,7 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
   }
   const controlToken = crypto.randomBytes(32).toString("hex");
   const tokenPath = path.join(runtime.stateDir, CONTROL_TOKEN_FILE);
-  fs.writeFileSync(tokenPath, `${controlToken}\n`, { mode: 0o600 });
-  fs.chmodSync(tokenPath, 0o600);
+  replaceOutput(tokenPath, `${controlToken}\n`, 0o600);
   const log = options.log ?? (() => {});
   let listenPort = options.port ?? DEFAULT_PORT;
 
@@ -450,7 +450,7 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
       return new Promise((resolve) => {
         server.close(() => {
           try {
-            fs.unlinkSync(tokenPath);
+            if (readMarker(tokenPath) === controlToken) fs.unlinkSync(tokenPath);
           } catch {
             // already gone
           }

@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { VERSION, createLoopbackPayer, startLoopbackWorld, verifyBreakers } from "../dist/index.js";
-import { tempDir } from "./helpers.mjs";
+import { assertPrivateSeedAbsent, tempDir } from "./helpers.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -75,7 +75,7 @@ test("init: the 60-second path writes a verifying operator mandate and two key f
   assert.deepEqual(mandate.allowedTools, ["http:intel.twzrd.xyz", "mcp:evaluate_x402_resource", "mcp:get_merchant_card", "mcp:get_readiness_card_tool", "mcp:verify_receipt"]);
   for (const file of ["operator.json", "agent.json"]) assert.equal(fs.statSync(path.join(dir, file)).mode & 0o777, 0o600, file);
   assert.match(init.stdout, /claude mcp add --transport http twzrd-mandate http:\/\/127\.0\.0\.1:4029\/mcp/);
-  assert.equal(init.stdout.includes(fs.readFileSync(path.join(dir, "agent.json"), "utf8").slice(1, 40)), false, "key material was printed");
+  for (const file of ["operator.json", "agent.json"]) assertPrivateSeedAbsent(dir, file, init.stdout, init.stderr);
 
   // Verification needs to be told which operator to trust.
   const untrusted = run(dir, ["verify"]);
@@ -106,6 +106,7 @@ test("self-issue and session: signed by the agent's own key, with every limit fl
   const dir = tempDir();
   const self = run(dir, ["self-issue", "--agent-key", "./agent.json", "--daily", "2.00"]);
   assert.equal(self.code, 0, self.stderr);
+  assertPrivateSeedAbsent(dir, "agent.json", self.stdout, self.stderr);
   const mandate = JSON.parse(fs.readFileSync(path.join(dir, "mandate.json"), "utf8"));
   assert.deepEqual([mandate.issuerMode, mandate.issuer === mandate.agent, mandate.limits.dailyCeilingUsd], ["self-mandated", true, "2.00"]);
   assert.equal(run(dir, ["verify", "--agent-key", "agent.json"]).code, 0);
@@ -117,6 +118,7 @@ test("self-issue and session: signed by the agent's own key, with every limit fl
     "--block-counterparty", "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM", "--require-inclusion", "--expires", "45m", "--state-dir", "state", "--out", "session.json",
   ]);
   assert.equal(full.code, 0, full.stderr);
+  assertPrivateSeedAbsent(dir, "agent.json", full.stdout, full.stderr);
   const session = JSON.parse(fs.readFileSync(path.join(dir, "session.json"), "utf8"));
   assert.deepEqual(
     [session.issuerMode, session.task, session.limits, session.minTrustScore, session.allowedChains, session.allowedTools.length, session.requireV7Receipt, session.requireMerkleInclusion, session.killswitchDir],
@@ -236,6 +238,7 @@ test("serve, then status, kill, resume and ledger against the running sidecar", 
     await serve.exited;
     await world.close();
   }
+  assertPrivateSeedAbsent(dir, "agent.json", serve.out(), serve.err());
   // With no sidecar: kill writes the file directly, resume clears it, status says nothing is listening.
   assert.equal(fs.existsSync(path.join(dir, ".twzrd-mandate", "mandate.lock")), false, "the lock outlived the sidecar");
   assert.match(JSON.parse(run(dir, ["kill"]).stdout).killFile, /\.kill$/);
@@ -263,6 +266,7 @@ test("mcp-stdio: the proxy over stdio, and as a bridge to a running sidecar", as
     while (lines().filter((l) => l.id !== undefined).length < 4 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
     proc.child.stdin.end();
     const code = await proc.exited;
+    assertPrivateSeedAbsent(dir, "agent.json", proc.out(), proc.err());
     return { code, byId: Object.fromEntries(lines().map((l) => [l.id, l])), err: proc.err() };
   };
   try {
@@ -327,7 +331,10 @@ test("key file errors and successful setup instructions omit custom key paths", 
   const issued = run(dir, args);
   assert.equal(issued.code, 0);
   assert.ok(!issued.stdout.includes(file) && issued.stderr === "");
-  assert.equal(run(dir, ["verify", "--agent-key", file]).code, 0);
+  const verified = run(dir, ["verify", "--agent-key", file], { TWZRD_MANDATE_DEBUG: "1" });
+  assert.equal(verified.code, 0);
+  assert.ok(!verified.stdout.includes(file) && verified.stderr === "");
+  assertPrivateSeedAbsent(dir, file, verified.stdout, verified.stderr);
   fs.writeFileSync(path.join(dir, file), "[throwaway");
   const broken = run(dir, ["verify", "--agent-key", file], { TWZRD_MANDATE_DEBUG: "1" });
   assert.equal(broken.code, 2);
@@ -355,6 +362,31 @@ test("every key option is checked before dispatch, even if another value would w
     const result = run(dir, args, { TWZRD_MANDATE_DEBUG: "1" });
     assert.equal(result.code, 2);
     assert.ok(result.stdout === "" && result.stderr === "mandate: expected a key file path, never key material\n");
+    assert.equal(fs.readdirSync(dir).length, 0);
+  }
+});
+
+test("verify never interprets misplaced key options after the delimiter as filenames", () => {
+  const dir = tempDir();
+  for (const args of [
+    ["--agent-key=" + JSON.stringify(Array(32).fill(4))],
+    ["--agent-key=custom private key.json"],
+    ["--key", "custom private key.json"],
+  ]) {
+    for (const debug of ["0", "1"]) {
+      const result = run(dir, ["verify", "--", ...args], { TWZRD_MANDATE_DEBUG: debug });
+      assert.equal(result.code, 2);
+      assert.ok(result.stdout === "" && result.stderr === "mandate: put key options before --\n");
+    }
+  }
+  assert.equal(fs.readdirSync(dir).length, 0);
+});
+
+test("invalid names below a missing directory do not leave new keys or directories", () => {
+  for (const flag of ["--agent-key", "--out"]) {
+    const dir = tempDir();
+    const result = run(dir, ["init", "--daily", "1", flag, path.join("new", "a".repeat(256))]);
+    assert.equal(result.code, 2);
     assert.equal(fs.readdirSync(dir).length, 0);
   }
 });
@@ -409,6 +441,44 @@ test("output cannot replace a key directly, through an alias, or under --force",
     }
   }
   assert.equal(run(dir, ["verify", "--agent-key", name]).code, 0);
+});
+
+test("a key or mandate cannot occupy a reserved runtime file", () => {
+  for (const [flag, name] of [
+    ["--operator-key", "mandate.lock"], ["--agent-key", "control.token"],
+    ["--agent-key", "heartbeat.json"], ["--out", "spend-ledger.jsonl"],
+  ]) {
+    const dir = tempDir();
+    const file = path.join("state", name);
+    const result = run(dir, ["init", "--daily", "1", "--state-dir", path.join(dir, "state"), flag, file]);
+    assert.equal(result.code, 2, flag);
+    assert.ok(result.stdout === "" && !result.stderr.includes(file));
+    assert.equal(fs.readdirSync(dir).length, 0);
+  }
+  // Relative state paths are resolved from the mandate's directory, not the shell's.
+  const dir = tempDir();
+  const ok = run(dir, ["init", "--daily", "1", "--out", "nested/mandate.json",
+    "--agent-key", "state/control.token", "--state-dir", "state"]);
+  assert.equal(ok.code, 0);
+});
+
+test("runtime startup protects keys moved into its state files after issuance", () => {
+  for (const [command, name] of [["mcp-stdio", "mandate.lock"], ["serve", "control.token"]]) {
+    const dir = tempDir();
+    assert.equal(run(dir, ["self-issue", "--daily", "1", "--agent-key", "a.json", "--state-dir", "state"]).code, 0);
+    const state = path.join(dir, "state");
+    fs.mkdirSync(state);
+    const file = path.join(state, name);
+    fs.renameSync(path.join(dir, "a.json"), file);
+    const original = fs.readFileSync(file);
+    // No upstream or usable bind address even if a regression lets startup proceed.
+    const extra = command === "serve" ? ["--host", "invalid"] : [];
+    const result = run(dir, [command, "--agent-key", file, ...extra], { TWZRD_MANDATE_DEBUG: "1" });
+    assert.equal(result.code, 2);
+    assert.ok(result.stdout === "" && result.stderr.includes("runtime state") && !result.stderr.includes(file));
+    assert.deepEqual(fs.readdirSync(state), [name]);
+    assert.ok(original.equals(fs.readFileSync(file)));
+  }
 });
 
 test("a custom path, a default key and a second valid invocation preserve permissions and contents", () => {

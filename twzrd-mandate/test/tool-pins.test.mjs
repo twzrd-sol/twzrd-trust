@@ -36,7 +36,7 @@ import {
   verifyDecisionLedger,
   verifyToolPins,
 } from "../dist/index.js";
-import { makeRig, tempDir } from "./helpers.mjs";
+import { assertPrivateSeedAbsent, makeRig, tempDir } from "./helpers.mjs";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/stdio-mcp-server.mjs", import.meta.url));
 const VECTORS = fileURLToPath(new URL("./vectors/mcp-tool-pins-v1.json", import.meta.url));
@@ -800,6 +800,7 @@ test("mandate pin, serve and mcp-stdio: approve, re-sign, refuse --yes on change
   assert.match(piped.stderr, /approvals are read from a terminal/);
   const first = cli(dir, ["pin", "--key", "agent.json", "--mcp-upstream-cmd", cmd, "--out", "pins.json", "--answers-from-stdin"], { env, input: "y\nn\ny\n" });
   assert.equal(first.code, 0, first.stderr);
+  assertPrivateSeedAbsent(dir, "agent.json", first.stdout, first.stderr);
   assert.match(first.stderr, /approve new tool "echo"/);
   assert.match(first.stdout, /serverInfo new: name stdio-fixture, version 0/);
   assert.match(first.stderr, /approve the server name and version\?/);
