@@ -16,7 +16,7 @@ function checkOutput(fd: number): void {
 const { O_RDWR, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
 
 /** Read only a short runtime marker before considering it for removal. */
-export function readMarker(file: string): string {
+export function readMarker(file: string): string | null {
   try {
     const fd = fs.openSync(file, fs.constants.O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     try {
@@ -28,7 +28,8 @@ export function readMarker(file: string): string {
     } finally {
       fs.closeSync(fd);
     }
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw new KeyFileError("cannot safely read runtime state marker");
   }
 }

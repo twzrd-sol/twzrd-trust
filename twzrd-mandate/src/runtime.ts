@@ -408,6 +408,7 @@ function takeLock(stateDir: string): () => void {
       // Recover an interrupted (empty) write or a stale PID, never an
       // arbitrary file that happens to occupy the lock path.
       const marker = readMarker(lockPath);
+      if (marker === null) continue;
       if (!/^\d{0,10}$/.test(marker)) throw new KeyFileError("unrecognized runtime lock, refusing to remove it");
       const holder = Number(marker);
       if (Number.isInteger(holder) && holder > 0 && holder !== process.pid && pidAlive(holder)) {

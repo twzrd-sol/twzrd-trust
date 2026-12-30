@@ -70,8 +70,10 @@ function destination(file: string, forWrite = true) {
     let current = path.resolve(file);
     const missing: string[] = [];
     while (!fs.lstatSync(current, { throwIfNoEntry: false })) {
+      const parent = path.dirname(current);
+      if (parent === current) throw new KeyFileError("unavailable filesystem root");
       missing.push(path.basename(current));
-      current = path.dirname(current);
+      current = parent;
     }
     const stat = fs.statSync(current, { bigint: true });
     if (missing.length) {

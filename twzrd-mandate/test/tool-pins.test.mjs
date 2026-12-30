@@ -1279,6 +1279,26 @@ function markersIn(dir) {
   return found;
 }
 
+test("a pin baseline is read at the same resolved path as its key separation check", () => {
+  if (process.platform === "win32") return;
+  const dir = tempDir();
+  fs.mkdirSync(path.join(dir, "private", "child"), { recursive: true });
+  fs.symlinkSync("private/child", path.join(dir, "alias"));
+  const key = "private/pins.json";
+  assert.equal(cli(dir, ["self-issue", "--agent-key", key, "--daily", "1", "--tools", "mcp:echo"]).code, 0);
+  const cmd = process.execPath + " " + FIXTURE;
+  const env = { MCP_TOOLS: JSON.stringify([{ name: "echo", description: "Free.", inputSchema: { type: "object" } }]) };
+  const args = ["pin", "--key", key, "--mcp-upstream-cmd", cmd];
+  assert.equal(cli(dir, [...args, "--out", "pins.json", "--answers-from-stdin"], { env, input: "y\ny\n" }).code, 0);
+  const original = fs.readFileSync(path.join(dir, key));
+  // The OS would follow alias/.. to private/. Both the CLI check and read
+  // should use the lexical path pins.json beside the alias.
+  const next = cli(dir, [...args, "--pins", "alias/../pins.json", "--out", "next.json", "--yes"], { env });
+  assert.equal(next.code, 0);
+  assert.ok(fs.readFileSync(path.join(dir, key)).equals(original));
+  assertPrivateSeedAbsent(dir, key, next.stdout, next.stderr);
+});
+
 test("rollback records are per upstream, an unreadable one stops startup, and pin files are 0600 even over a 0644 file", () => {
   const dir = tempDir();
   assert.equal(cli(dir, ["self-issue", "--agent-key", "./agent.json", "--daily", "1.00", "--tools", "mcp:echo", "--trust-screen", "off"]).code, 0);
@@ -1301,7 +1321,17 @@ test("rollback records are per upstream, an unreadable one stops startup, and pi
   for (const m of markers) assert.equal(fs.statSync(m).mode & 0o777, 0o600);
   fs.writeFileSync(markers[0], "not a time\n");
   const garbled = [runA, runB].map((_, i) => cli(dir, ["mcp-stdio", "--agent-key", "agent.json", "--mcp-upstream-cmd", i === 0 ? cmdA : cmdB, "--mcp-tool-pins", i === 0 ? "a.json" : "b.json"], { env, input: line }));
-  assert.equal(garbled.filter((r) => r.code !== 0 && /rollback record .* is not a UTC second/.test(r.stderr)).length, 1);
+  const index = garbled.findIndex((r) => r.code !== 0);
+  assert.equal(garbled.filter((r) => r.code !== 0 && /rollback record.* is not a UTC second/.test(r.stderr)).length, 1);
+  assert.ok(!garbled[index].stderr.includes(markers[0]));
+  const key = fs.readFileSync(path.join(dir, "agent.json"));
+  fs.writeFileSync(markers[0], key);
+  const collision = cli(dir, ["mcp-stdio", "--agent-key", markers[0], "--mcp-upstream-cmd", index === 0 ? cmdA : cmdB,
+    "--mcp-tool-pins", index === 0 ? "a.json" : "b.json"], { env: { ...env, TWZRD_MANDATE_DEBUG: "1" }, input: line });
+  assert.equal(collision.code, 2);
+  assert.ok(!collision.stderr.includes(markers[0]) && collision.stdout === "");
+  assert.ok(fs.readFileSync(markers[0]).equals(key));
+  assertPrivateSeedAbsent(dir, "agent.json", collision.stdout, collision.stderr);
 });
 
 // ---------------------------------------------------------------- review of record of 7604662 (C1)

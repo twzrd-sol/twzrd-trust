@@ -21,7 +21,7 @@ import { formatBreakerReport, verifyBreakers } from "./breakers.js";
 import { HEARTBEAT_LOG } from "./heartbeat.js";
 import { assertFileName, assertKeyPath, checkFileLayout, checkKeyInputs, KeyFileError } from "./key-path.js";
 import { type MandateKey, loadKeyFile, prepareKeyFile } from "./keys.js";
-import { checkExistingOutput, replaceOutput } from "./output-file.js";
+import { checkExistingOutput, readMarker, replaceOutput } from "./output-file.js";
 import { verifyDecisionLedger } from "./ledger.js";
 import { type IssueMandateInput, issueMandate, loadMandateFile, mandateStateDir, writeMandateFile } from "./mandate.js";
 import readline from "node:readline";
@@ -461,7 +461,7 @@ function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGat
   if (runtime === null) fail("--mcp-tool-pins needs a mandate");
   const loaded = loadToolPinsFile(pinsFile, { mandate: runtime.mandate, upstream: named.pinUpstream, trustedIssuers: trustedIssuers(flags) });
   if (!loaded.ok) fail(`refusing to start: ${loaded.code}: ${loaded.detail}`);
-  refuseRolledBackPins(runtime.stateDir, loaded.pins.doc.upstream, loaded.pins.doc.issuedAt);
+  refuseRolledBackPins(runtime.stateDir, loaded.pins.doc.upstream, loaded.pins.doc.issuedAt, flags["agent-key"]);
   if (loaded.pins.agentCanRepin) {
     process.stderr.write(
       "warning: the MCP tool pins are signed by this self-mandated agent's own key, so the agent can re-pin a changed tool; pass --trust-issuer to require an operator key\n",
@@ -483,19 +483,15 @@ function mcpGateway(runtime: MandateRuntime | null, flags: RuntimeFlags): McpGat
  * write the state directory can remove the record; this guards the pin file
  * path only.
  */
-function refuseRolledBackPins(stateDir: string, upstream: unknown, issuedAt: string): void {
+function refuseRolledBackPins(stateDir: string, upstream: unknown, issuedAt: string, agentFile?: string): void {
   const key = crypto.createHash("sha256").update(canonicalJson(upstream), "utf8").digest("hex").slice(0, 32);
   const marker = path.join(stateDir, `mcp-tool-pins.${key}.newest`);
   const issuedMs = parseUtcSecond(issuedAt);
   if (issuedMs === null) fail(`refusing to start: mcp_tool_pins_invalid: issuedAt ${issuedAt} is not a UTC second`);
-  let text: string | null = null;
-  try {
-    text = fs.readFileSync(marker, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") fail(`refusing to start: mcp_tool_pins_invalid: the pin rollback record ${marker} cannot be read`);
-  }
-  const newest = text === null ? null : parseUtcSecond(text.trim());
-  if (text !== null && newest === null) fail(`refusing to start: mcp_tool_pins_invalid: the pin rollback record ${marker} is not a UTC second; remove it only if you know why it changed`);
+  checkKeyInputs(agentFile, marker);
+  const text = readMarker(marker);
+  const newest = text === null ? null : parseUtcSecond(text);
+  if (text !== null && newest === null) fail("refusing to start: mcp_tool_pins_invalid: the pin rollback record is not a UTC second; remove it only if you know why it changed");
   if (newest !== null && issuedMs < newest) {
     fail(`refusing to start: mcp_tool_pins_invalid: this pin file was issued at ${issuedAt}, before one this state directory already used (${formatUtcSecond(newest)}); an older pin file cannot be put back`);
   }
@@ -539,6 +535,7 @@ async function pinCommand(argv: string[]): Promise<number> {
   checkFileLayout(file, [values.key]);
   checkExistingOutput(file);
   const key = loadKeyFile(values.key);
+  if (values.pins !== undefined) values.pins = path.resolve(values.pins);
   checkKeyInputs(values.key, values.mandate ?? "mandate.json", values.pins);
   const trusted = trustedIssuers(values);
   const loaded = loadMandateFile(values.mandate ?? "mandate.json", { trustedIssuers: [...trusted, key.publicKey], allowSelfMandate: true, heldAgentKey: key.publicKey });
@@ -679,6 +676,7 @@ async function serve(argv: string[]): Promise<number> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail("--port takes a port number");
   const heartbeat = values.heartbeat === undefined ? 0 : Number(values.heartbeat);
   if (!Number.isInteger(heartbeat) || heartbeat < 0) fail("--heartbeat takes a whole number of seconds");
+  if (values["model-rates"] !== undefined) values["model-rates"] = path.resolve(values["model-rates"]);
   const { runtime, expiresAtMs } = await openRuntime(values);
   let inference: InferenceMeter | undefined;
   let mcp: McpGateway | undefined;
