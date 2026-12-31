@@ -5,7 +5,7 @@ import {
 } from "./gate.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Ledger } from "./ledger.js";
+import { canonicalPath, Ledger } from "./ledger.js";
 
 /**
  * Hard spend guard for paid tool calls (a search API, a scraper, an x402 or
@@ -210,28 +210,12 @@ export class ToolNotSentError extends Error {
 interface SharedState {
   path: string;
   ledger: Ledger;
-  holds: Map<number, number>;
-  nextHoldId: number;
   // A pause that could not be written to disk, or that covers spend the
   // ledger would not take. Shared, so every guard on this file honours it.
   heldPauseUntilMs: number;
 }
 // Entries live for the life of the process: one per distinct ledger file.
 const sharedStates = new Map<string, SharedState>();
-
-/** The ledger's real path, so a symlink or a different spelling is the same file. */
-function canonicalPath(ledgerPath: string): string {
-  const abs = path.resolve(ledgerPath);
-  try {
-    return fs.realpathSync(abs);
-  } catch {
-    try {
-      return path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs));
-    } catch {
-      return abs;
-    }
-  }
-}
 
 // The same entries by file identity (device and inode), so a second name for
 // one file (a hard link) reaches the state its first name made.
@@ -277,7 +261,7 @@ function sharedStateFor(ledgerPath: string): SharedState {
   if (state === undefined) {
     const ledger = new Ledger(key);
     ledger.load();
-    state = { path: key, ledger, holds: new Map(), nextHoldId: 1, heldPauseUntilMs: 0 };
+    state = { path: key, ledger, heldPauseUntilMs: 0 };
   }
   sharedStates.set(key, state);
   if (fileId !== null) sharedStatesByFile.set(fileId, state);
@@ -376,9 +360,7 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
    */
   function spendNow(nowMs: number): { hourUsd: number; dayUsd: number } {
     const window = ledger.window(nowMs);
-    let held = 0;
-    for (const usd of shared.holds.values()) held += usd;
-    return { hourUsd: window.hourUsd + held, dayUsd: window.dayUsd + held };
+    return { hourUsd: window.hourUsd, dayUsd: window.dayUsd };
   }
 
   function line(
@@ -501,21 +483,27 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
     if (worst > maxCostPerCallUsd + EPS_USD) {
       return refuse("per_request_cap", `worst case $${worst} is over the per-call cap $${maxCostPerCallUsd}`);
     }
+    // Say when part of the total is a call this process cannot settle: without
+    // it, a guard blocked by one looks like a guard that spent its budget. No
+    // path: the agent may read this, and deleting that file frees the budget.
+    const left = ledger.toolsLeftOpen();
+    const leftText = left.count === 0
+      ? ""
+      : ` ($${left.costUsd} of that is held by ${left.count} ${left.count === 1 ? "call" : "calls"} another process left open)`;
     if (window.hourUsd + worst > maxUsdPerHour + EPS_USD) {
       return refuse(
         "budget_exceeded",
-        `worst case $${worst} on top of $${window.hourUsd} this hour is over the hourly limit $${maxUsdPerHour}`,
+        `worst case $${worst} on top of $${window.hourUsd} this hour${leftText} is over the hourly limit $${maxUsdPerHour}`,
       );
     }
     if (window.dayUsd + worst > maxUsdPerDay + EPS_USD) {
       return refuse(
         "budget_exceeded",
-        `worst case $${worst} on top of $${window.dayUsd} today is over the daily limit $${maxUsdPerDay}`,
+        `worst case $${worst} on top of $${window.dayUsd} today${leftText} is over the daily limit $${maxUsdPerDay}`,
       );
     }
 
-    const holdId = shared.nextHoldId++;
-    shared.holds.set(holdId, worst);
+    const holdId = ledger.hold(0, worst, nowMs, true, { name: tool, requestId });
     let open = true;
     // Set by the first settle() whose ledger write failed. From then on the
     // bill is fixed: a retry cannot swap in a smaller one, and the hold can
@@ -536,7 +524,8 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
           tripReason = `tool "${tool}" billed $${billed}, over its worst case $${worst}`;
         }
         try {
-          append(line(
+          endTornTail(shared.path);
+          ledger.settle(holdId, line(
             { name: tool, event: "settled", worst_case_usd: worst, billed_usd: billed },
             { allowed: true, costUsd, veto: null, requestId, metered },
           ));
@@ -546,12 +535,10 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
           // possible, in memory always), and leave the hold open so a later
           // settle() can retry the write.
           attempted = { billed };
-          shared.holds.set(holdId, Math.max(costUsd, worst));
           forcePause(requestId);
           shared.heldPauseUntilMs = Math.max(shared.heldPauseUntilMs, Date.now() + tripPauseMs);
           throw err;
         }
-        shared.holds.delete(holdId);
         open = false;
         if (tripReason !== null) trip(tool, worst, tripReason, requestId);
         return { costUsd, metered, tripped: tripReason !== null, tripReason };
@@ -561,7 +548,7 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
         if (attempted !== null) {
           throw new Error("a settle was attempted on this hold: it can only be settled, not released");
         }
-        shared.holds.delete(holdId);
+        ledger.release(holdId);
         open = false;
       },
     });
@@ -605,7 +592,11 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
           }
         }
         if (notSent) {
-          hold.release();
+          try {
+            hold.release();
+          } catch {
+            // The hold keeps counting. The caller needs the tool's own error.
+          }
           throw err;
         }
         // The call may have been billed: count the worst case and stop.

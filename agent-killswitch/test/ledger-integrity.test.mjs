@@ -342,3 +342,24 @@ for (const order of ["target first", "link first"]) {
     first.hold.release();
   });
 }
+
+test("health reports recovered chat holds and refuses a retry before forwarding", async (t) => {
+  const dir = tmpDir("recovered");
+  const up = await startUpstream();
+  const cfg = cfgFor(dir, up.port);
+  new Ledger(cfg.ledgerPath).hold(100, cfg.maxUsdPerHour);
+  const proxy = createServer(cfg);
+  const port = await listen(proxy);
+  t.after(async () => {
+    await close(proxy);
+    await close(up.server);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const health = await (await fetch(`http://127.0.0.1:${port}/healthz`)).json();
+  assert.equal(health.in_flight, 1);
+  assert.equal(health.reservations_recovered, 1);
+  assert.equal(health.reservations_lost_in_memory, 0);
+  assert.equal(health.hour_usd, cfg.maxUsdPerHour);
+  assert.equal((await post(port, CHAT)).status, 429);
+  assert.equal(up.state.hits, 0);
+});
