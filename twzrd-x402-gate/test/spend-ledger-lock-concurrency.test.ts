@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { Worker } from "node:worker_threads";
 
 import { createFileSpendLedger } from "../src/spend-ledger-file.js";
 
@@ -60,6 +61,44 @@ const deadPid = () => new Promise<number>((resolve, reject) => {
   child.once("exit", () => resolve(child.pid!));
 });
 
+/**
+ * A second thread that counts its own timer ticks: what an event loop nobody
+ * blocks gets on this machine at this moment. "The event loop kept running" is
+ * judged against it, never against a fixed count: a busy machine slows both
+ * threads, a ledger that sleeps the thread slows only ours.
+ */
+async function freeThreadTicker(everyMs: number) {
+  // [0] ticks so far, [1] its longest gap between two ticks since mark(), in ms.
+  const shared = new Int32Array(new SharedArrayBuffer(8));
+  const worker = new Worker(`
+    const { parentPort, workerData } = require("node:worker_threads");
+    const shared = new Int32Array(workerData);
+    let timer, last;
+    parentPort.on("message", (m) => {
+      if (m === "start") {
+        last = performance.now();
+        timer = setInterval(() => {
+          const now = performance.now(), gap = Math.round(now - last);
+          last = now;
+          Atomics.add(shared, 0, 1);
+          if (gap > Atomics.load(shared, 1)) Atomics.store(shared, 1, gap);
+        }, ${everyMs});
+        parentPort.postMessage("started");
+      } else { clearInterval(timer); parentPort.postMessage(Atomics.load(shared, 0)); }
+    });
+    parentPort.postMessage("ready");`, { eval: true, workerData: shared.buffer });
+  const answer = () => new Promise<unknown>((resolve, reject) => { worker.once("message", resolve); worker.once("error", reject); });
+  await answer();
+  return {
+    start: async () => { worker.postMessage("start"); await answer(); },
+    /** Readable in the middle of a synchronous call: the worker runs on. */
+    ticks: () => Atomics.load(shared, 0),
+    mark: () => { Atomics.store(shared, 1, 0); },
+    longestGapMs: () => Atomics.load(shared, 1),
+    stop: async () => { worker.postMessage("stop"); const ticks = await answer() as number; await worker.terminate(); return ticks; },
+  };
+}
+
 test("a held lock makes the hold API wait without blocking the event loop, then reject", async () => {
   // Fresh unreadable lock: a write that may still be finishing. Not reaped.
   const fresh = tmpLedger("fresh");
@@ -77,7 +116,9 @@ test("a held lock makes the hold API wait without blocking the event loop, then 
   const otherNs = tmpLedger("other-ns");
   lockAt(otherNs, { pid: await deadPid(), hostname: hostname(), acquiredAt: Date.now() - 10_000, token: "other-ns" });
 
-  let ticks = 0;
+  const free = await freeThreadTicker(50);
+  await free.start();
+  let ticks = 0, freeTicks = 0;
   const timer = setInterval(() => { ticks += 1; }, 50);
   const started = Date.now();
   try {
@@ -89,9 +130,9 @@ test("a held lock makes the hold API wait without blocking the event loop, then 
     assert.doesNotMatch(reason(a), /reaper/, "no reaper hint when none is stuck");
     assert.match(reason(b), /spend ledger lock timeout/);
     assert.match(reason(c), /lock\.reaper.*remove it only when no process is using this ledger/, "a stuck reaper is named, not silently waited on");
-  } finally { clearInterval(timer); }
+  } finally { clearInterval(timer); freeTicks = await free.stop(); }
   assert.ok(Date.now() - started >= 2_900, "waits about 3 s before rejecting");
-  assert.ok(ticks >= 20, `the event loop kept running while waiting (${ticks} ticks)`);
+  assert.ok(ticks >= 1 && ticks * 3 >= freeTicks, `the event loop kept running while waiting (${ticks} ticks; a free thread got ${freeTicks})`);
   assert.ok(existsSync(`${fresh}.lock`) && existsSync(`${remote}.lock`), "live locks are left alone");
 });
 
@@ -121,6 +162,7 @@ test("a reaper directory never blocks release, and the lock is not left behind",
   assert.equal(existsSync(`${file}.lock`), false);
 });
 
+const HOLD_FACTOR = 2, HOLD_SLACK_MS = 15;
 const journals = (file: string) => readdirSync(dirname(file)).filter(name => name.includes(".pending."));
 const chainRows = (file: string) => readFileSync(file, "utf8").trim().split("\n").length;
 const tagOf = (identity: string) => createHash("sha256").update(identity).digest("hex").slice(0, 16);
@@ -133,25 +175,55 @@ test("the synchronous record never waits: under a live foreign lock it journals,
   lockAt(file, { pid: process.ppid, hostname: await localIdentity(), acquiredAt: Date.now() - 120_000, token: "parent" });
   assert.equal(ledger.spentMicro("s", 60_000, Date.now()), 4n, "reads take no lock");
   assert.equal(ledger.firstSeen("s") !== undefined, true);
-  let ticks = 0;
-  const timer = setInterval(() => { ticks += 1; }, 5);
-  const started = Date.now();
-  ledger.record("s", 1n, Date.now());
-  const took = Date.now() - started;
-  await new Promise(done => setTimeout(done, 30));
-  clearInterval(timer);
-  assert.ok(took < 200, `record returned without waiting for the lock (${took} ms)`);
-  assert.ok(ticks >= 2, "the event loop kept running");
-  assert.equal(journals(file).length, 1, "the row went to this writer's journal");
+  // A slow record is a waiting record only when a free thread ran on meanwhile:
+  // on a starved machine both stand still, under a waited lock only ours does.
+  const free = await freeThreadTicker(5);
+  await free.start();
+  const records = 1, spent = 5n;
+  try {
+    const freeBefore = free.ticks(), started = Date.now();
+    ledger.record("s", 1n, Date.now());
+    const took = Date.now() - started, freeDuring = free.ticks() - freeBefore;
+    assert.ok(freeDuring < 30, `record returned without waiting for the lock (${took} ms; a free thread ticked ${freeDuring} times meanwhile)`);
+    // The background flush started by record() must not hold the thread either.
+    // Judged by the longest gap between two of our 5 ms ticks against the free
+    // thread's longest gap over the same stretch. A machine that stalls one thread
+    // and not the other does it now and then, a flush that holds the thread does it
+    // on every flush: so up to three flushes, each on a ledger of its own.
+    // Stated limits: a hold shorter than about 15 ms passes, and so does one that
+    // happens once in the life of the process and not again on the next flush.
+    const stretch = async () => {
+      free.mark();
+      let last = performance.now(), longest = 0, ticks = 0;
+      await new Promise<void>(done => {
+        const timer = setInterval(() => {
+          const now = performance.now();
+          longest = Math.max(longest, now - last); last = now;
+          if (++ticks === 20) { clearInterval(timer); done(); }
+        }, 5);
+      });
+      return { ours: Math.round(longest), free: free.longestGapMs() };
+    };
+    const seen = [await stretch()];
+    const held = (s: { ours: number; free: number }) => s.ours > Math.max(HOLD_FACTOR * s.free, s.free + HOLD_SLACK_MS);
+    while (held(seen[seen.length - 1]) && seen.length < 3) {
+      const again = tmpLedger(`sync-again-${seen.length}`);
+      lockAt(again, { pid: process.ppid, hostname: await localIdentity(), acquiredAt: Date.now() - 120_000, token: "parent" });
+      createFileSpendLedger(again).record("s", 1n, Date.now());
+      seen.push(await stretch());
+    }
+    assert.ok(!held(seen[seen.length - 1]), `the event loop kept running after record (longest gap between ticks, ours/free thread, per flush: ${seen.map(s => `${s.ours}/${s.free} ms`).join(", ")})`);
+  } finally { await free.stop(); }
+  assert.equal(journals(file).length, 1, "the rows went to this writer's journal");
   assert.equal(chainRows(file), 1, "not in the chain while another process holds the lock");
-  assert.equal(ledger.spentMicro("s", 60_000, Date.now()), 5n, "this process counts the journaled row");
-  assert.equal(createFileSpendLedger(file).spentMicro("s", 60_000, Date.now()), 5n, "so does every other reader");
-  assert.equal(await createFileSpendLedger(file).reserveAsync("s", 1n, "x", 5n, 60_000, Date.now()).catch(() => "timeout"), "timeout", "the lock is still held");
+  assert.equal(ledger.spentMicro("s", 60_000, Date.now()), spent, "this process counts the journaled rows");
+  assert.equal(createFileSpendLedger(file).spentMicro("s", 60_000, Date.now()), spent, "so does every other reader");
+  assert.equal(await createFileSpendLedger(file).reserveAsync("s", 1n, "x", spent, 60_000, Date.now()).catch(() => "timeout"), "timeout", "the lock is still held");
   unlinkSync(`${file}.lock`);
   assert.equal(await ledger.flushPending(), true);
   assert.equal(journals(file).length, 0, "journal folded and removed");
-  assert.equal(chainRows(file), 2, "merged into the chain");
-  assert.equal(createFileSpendLedger(file).spentMicro("s", 60_000, Date.now()), 5n, "counted once");
+  assert.equal(chainRows(file), 1 + records, "merged into the chain");
+  assert.equal(createFileSpendLedger(file).spentMicro("s", 60_000, Date.now()), spent, "counted once");
   assert.equal(await ledger.flushPending(), true, "nothing left to flush");
 });
 
