@@ -210,8 +210,6 @@ export class ToolNotSentError extends Error {
 interface SharedState {
   path: string;
   ledger: Ledger;
-  holds: Map<number, number>;
-  nextHoldId: number;
   // A pause that could not be written to disk, or that covers spend the
   // ledger would not take. Shared, so every guard on this file honours it.
   heldPauseUntilMs: number;
@@ -277,7 +275,7 @@ function sharedStateFor(ledgerPath: string): SharedState {
   if (state === undefined) {
     const ledger = new Ledger(key);
     ledger.load();
-    state = { path: key, ledger, holds: new Map(), nextHoldId: 1, heldPauseUntilMs: 0 };
+    state = { path: key, ledger, heldPauseUntilMs: 0 };
   }
   sharedStates.set(key, state);
   if (fileId !== null) sharedStatesByFile.set(fileId, state);
@@ -376,9 +374,7 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
    */
   function spendNow(nowMs: number): { hourUsd: number; dayUsd: number } {
     const window = ledger.window(nowMs);
-    let held = 0;
-    for (const usd of shared.holds.values()) held += usd;
-    return { hourUsd: window.hourUsd + held, dayUsd: window.dayUsd + held };
+    return { hourUsd: window.hourUsd, dayUsd: window.dayUsd };
   }
 
   function line(
@@ -514,8 +510,7 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
       );
     }
 
-    const holdId = shared.nextHoldId++;
-    shared.holds.set(holdId, worst);
+    const holdId = ledger.hold(0, worst, nowMs, true);
     let open = true;
     // Set by the first settle() whose ledger write failed. From then on the
     // bill is fixed: a retry cannot swap in a smaller one, and the hold can
@@ -536,7 +531,8 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
           tripReason = `tool "${tool}" billed $${billed}, over its worst case $${worst}`;
         }
         try {
-          append(line(
+          endTornTail(shared.path);
+          ledger.settle(holdId, line(
             { name: tool, event: "settled", worst_case_usd: worst, billed_usd: billed },
             { allowed: true, costUsd, veto: null, requestId, metered },
           ));
@@ -546,12 +542,10 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
           // possible, in memory always), and leave the hold open so a later
           // settle() can retry the write.
           attempted = { billed };
-          shared.holds.set(holdId, Math.max(costUsd, worst));
           forcePause(requestId);
           shared.heldPauseUntilMs = Math.max(shared.heldPauseUntilMs, Date.now() + tripPauseMs);
           throw err;
         }
-        shared.holds.delete(holdId);
         open = false;
         if (tripReason !== null) trip(tool, worst, tripReason, requestId);
         return { costUsd, metered, tripped: tripReason !== null, tripReason };
@@ -561,7 +555,7 @@ export function createToolGuard(options: ToolGuardOptions): ToolGuard {
         if (attempted !== null) {
           throw new Error("a settle was attempted on this hold: it can only be settled, not released");
         }
-        shared.holds.delete(holdId);
+        ledger.release(holdId);
         open = false;
       },
     });

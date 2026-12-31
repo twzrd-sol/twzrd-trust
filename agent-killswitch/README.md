@@ -141,9 +141,18 @@ When the call ends, the hold becomes a ledger line:
 - **Upstream answers non-2xx without usage** (for example a 402 payment
   challenge): the hold is released and no spend is written.
 
-A veto before the request is sent leaves no hold. Holds live in memory only:
-a crash while a call is in flight drops its hold rather than charging an
-unsettled estimate forever. `/healthz` reports `in_flight`.
+Before forwarding, the proxy persists each hold in a private directory beside
+the ledger (`<ledger>.reservations`). Keep both on the same persistent volume.
+An unwritable hold blocks forwarding. A malformed saved hold blocks startup.
+After a restart a chat estimate counts in its original minute, hour and day
+windows, so a crash can use up budget for up to 24 hours. A matching settlement
+ID supersedes that estimate, even after a crash between append and cleanup. An
+unbilled release removes the hold. This covers a process that dies, not a
+machine that loses power before the directory entry reaches the disk.
+
+`/healthz` reports `in_flight`, `reservations_recovered` at replay, and
+`reservations_lost_in_memory` for current local holds without full durable
+backing. The last count cannot reconstruct holds lost by older versions.
 
 ## What the kill switch protects against
 
@@ -610,15 +619,17 @@ Limits of the guard:
 
 - It trusts the caller's `worstCaseUsd` and the tool's own bill. It cannot
   see a charge the tool does not report.
-- A hold lives in the process that made it. A crash between `authorize`
-  and `settle` drops the hold and records nothing, as with the proxy.
-- An open hold counts in full until it is settled or released, however
-  long the call takes. A hold you never close keeps its budget until the
-  process exits.
+- An open hold counts in full until it is settled or released, however long
+  the call takes, and it survives a restart. **A tool hold left by a crash
+  never expires**, because the guard cannot tell whether the tool was paid.
+  It keeps its share of the hourly and daily limits until you remove it: check
+  the provider's records, then delete its file in `<ledger>.reservations`.
 - Guards in one process that use the same ledger file (by its real path,
   so through a symlink too) share their holds and any pause held in memory.
-  The proxy's own holds, and holds in another process, are not visible:
-  those callers see each other's settled spend only.
+  A process reads the saved holds when it starts and drops each one when its
+  owner closes it. It does not see holds another process opens later, so two
+  processes on one ledger can together go over a limit. Use one writer per
+  ledger.
 - The ledger's sliding windows use the wall clock. A clock that steps
   backwards hides spend stamped after the new time until the clock passes
   it again.

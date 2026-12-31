@@ -218,7 +218,7 @@ async function handle(
           : {}),
       hour_usd: w.hourUsd,
       day_usd: w.dayUsd,
-      in_flight: ledger.inFlight(),
+      ...ledger.reservationStats(),
       ...breakersHealth(breakers, paused),
     });
     return;

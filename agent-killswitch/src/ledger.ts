@@ -1,3 +1,4 @@
+import { Reservations } from "./reservations.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { nextPrev } from "./chain.js";
@@ -15,6 +16,7 @@ export interface LedgerLine {
   completion_tokens: number;
   total_tokens: number;
   cost_usd: number;
+  reservation_id?: string;
   allowed: boolean;
   veto_reason: string | null;
   request_id: string | null;
@@ -83,10 +85,7 @@ export class Ledger {
   // number. They are still applied as before; unreadableCostLines() lets a
   // caller refuse to rely on totals that include them.
   private badCosts: number[] = [];
-  // In-flight holds: counted by window() but never written to the JSONL.
-  // A crash drops them; an unsettled hold must not consume budget forever.
-  private holds = new Map<number, TimedSpend>();
-  private nextHoldId = 1;
+  private readonly holds: Reservations;
   // Incremental-read bookkeeping: bytes consumed from the file by this
   // instance, a trailing unterminated line held between refreshes, and the
   // stat snapshot the fast path uses to skip no-op reads.
@@ -96,7 +95,9 @@ export class Ledger {
   private lastMtimeMs = 0;
   private lastInode = 0;
 
-  constructor(private readonly filePath: string) {}
+  constructor(private readonly filePath: string) {
+    this.holds = new Reservations(filePath + ".reservations");
+  }
 
   /** Replay the last 48 h of the ledger to rebuild the windows. */
   load(): number {
@@ -107,7 +108,10 @@ export class Ledger {
     this.lastSize = 0;
     this.lastMtimeMs = 0;
     this.lastInode = 0;
-    return this.refresh(true);
+    this.holds.load();
+    const lines = this.refresh(true);
+    this.holds.finishReplay();
+    return lines;
   }
 
   /**
@@ -184,6 +188,7 @@ export class Ledger {
         continue; // A torn write must never break a refresh.
       }
       if (!parsed.allowed) continue; // Vetoed calls cost nothing.
+      if (parsed.reservation_id) this.holds.close(parsed.reservation_id, true);
       const atMs = Date.parse(parsed.timestamp);
       if (!Number.isFinite(atMs) || atMs < cutoff) continue;
       const cost = parsed.cost_usd;
@@ -204,12 +209,13 @@ export class Ledger {
   }
 
   window(nowMs: number = Date.now()): SpendWindow {
+    this.holds.dropClosedElsewhere(); // Before refresh(): see its comment.
     this.refresh();
     let minuteTokens = 0;
     let hourUsd = 0;
     let dayUsd = 0;
     for (const s of [...this.spends, ...this.holds.values()]) {
-      const age = nowMs - s.atMs;
+      const age = "tool" in s && s.tool ? 0 : nowMs - s.atMs;
       if (age < 0) continue;
       if (age < 24 * 3600 * 1000) {
         dayUsd += s.costUsd;
@@ -239,27 +245,27 @@ export class Ledger {
   }
 
   /** Reserve an in-flight estimate. Synchronous: call it in the same turn as the gate check. */
-  hold(totalTokens: number, costUsd: number, atMs: number = Date.now()): number {
-    const id = this.nextHoldId++;
-    this.holds.set(id, { atMs, totalTokens, costUsd });
-    return id;
+  hold(totalTokens: number, costUsd: number, atMs: number = Date.now(), tool = false): number {
+    return this.holds.hold({ atMs, totalTokens, costUsd, tool });
   }
 
-  /** Drop a hold without recording spend (the call never reached a billable state). */
   release(id: number): void {
-    this.holds.delete(id);
+    this.holds.close(this.holds.key(id), false);
   }
 
-  /** Replace a hold with a durable line (real usage or the held estimate). */
   settle(id: number, line: LedgerLine): void {
-    // Append first: if the write throws, the hold keeps counting in memory.
-    this.append(line);
-    this.holds.delete(id);
+    const key = this.holds.key(id);
+    this.holds.raise(id, line.cost_usd);
+    this.append({ ...line, reservation_id: key });
+    this.holds.close(key, true);
   }
 
-  /** Number of in-flight holds (for tests and /healthz). */
   inFlight(): number {
-    return this.holds.size;
+    return this.holds.stats().in_flight;
+  }
+
+  reservationStats() {
+    return this.holds.stats();
   }
 
   // True from an append that threw until the next one that completes.

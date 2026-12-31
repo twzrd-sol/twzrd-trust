@@ -4,6 +4,16 @@
 
 ### Fixed
 
+- **A crash no longer frees the budget of a call that was in flight.** Holds
+  lived in memory only, so a proxy or tool guard killed after it sent a call
+  restarted with that spend uncounted. One that crashed on every call never
+  reached its daily limit. Each hold is now saved in `<ledger>.reservations`
+  before the call is sent and read back at startup. Three behaviours change:
+  a crash can use up budget (a chat estimate for up to 24 hours, a tool hold
+  until you remove its file), a hold that cannot be saved stops the call from
+  being sent, and a saved hold that cannot be read stops startup. `/healthz`
+  adds `reservations_recovered` and `reservations_lost_in_memory`, and a
+  settled ledger line adds `reservation_id`.
 - **Refusal messages no longer round a sub-cent limit to $0.00.** The
   hourly, daily and per-request messages printed limits with two decimals,
   so a $0.0005 per-request cap read "$0.00". Dollar amounts in messages now
