@@ -35,6 +35,8 @@ type HarnessOptions = {
   unpaid?: (req: Request) => Promise<Response | void> | Response | void;
 };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** F3 and F4 wait for an event, never for a number of milliseconds; this only ends a wait that a broken guard would make endless. */
+const STALL_MS = 5_000;
 const abortable = <T>(p: Promise<T>, signal: AbortSignal): Promise<T> =>
   signal.aborted
     ? Promise.reject(new DOMException("aborted", "AbortError"))
@@ -441,30 +443,40 @@ test("F2b: a request to /a (seller declares /b) races a direct request to /b; ea
 
 test("F3: free (never-402) calls to one URL are not serialized: 5 concurrent calls reach 5 in flight", async () => {
   const ledger = createMemoryOutcomeLedger();
-  const h = harness(okPaid, {}, { unpaid: async () => { await sleep(50); return new Response("free", { status: 200 }); } });
+  // The seller answers none of them until all five have arrived. A guard that
+  // queued them would never let the fifth arrive: the stall limit then lets
+  // them go one by one, and the count in flight says so.
+  let arrived = 0, allArrived!: () => void;
+  const together = new Promise<void>((r) => { allArrived = r; });
+  const stall = setTimeout(allArrived, STALL_MS);
+  const h = harness(okPaid, {}, { unpaid: async () => { if (++arrived === 5) allArrived(); await together; return new Response("free", { status: 200 }); } });
   const guarded = createGuardedX402Fetch({ client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
-  const t0 = Date.now();
-  const res = await Promise.all([1, 2, 3, 4, 5].map(() => guarded(RESOURCE)));
-  const ms = Date.now() - t0;
+  const res = await Promise.all([1, 2, 3, 4, 5].map(() => guarded(RESOURCE))).finally(() => clearTimeout(stall));
   assert.deepEqual(res.map((r) => r.status), [200, 200, 200, 200, 200]);
-  assert.equal(h.counter.max, 5, `max in flight ${h.counter.max}; 5 x 50 ms took ${ms} ms`);
-  assert.ok(ms < 200, `5 concurrent 50 ms free calls took ${ms} ms`);
+  assert.equal(h.counter.max, 5, `max in flight ${h.counter.max}`);
   assert.equal(h.signs(), 0);
 });
 
-test("F4: an aborted call rejects promptly while another call to the same URL is in flight", async () => {
+test("F4: an aborted call rejects while another call to the same URL is still in flight", async () => {
   const ledger = createMemoryOutcomeLedger();
-  // Every unpaid leg is slow, so the second call can only settle early by honouring its own signal.
-  const h = harness(okPaid, {}, { unpaid: () => sleep(600) });
+  // No unpaid leg is answered until the second call has settled, so it can only settle by honouring its own signal.
+  let firstArrived!: () => void, answer!: () => void;
+  const inFlight = new Promise<void>((r) => { firstArrived = r; });
+  const answered = new Promise<void>((r) => { answer = r; });
+  const h = harness(okPaid, {}, { unpaid: () => { firstArrived(); return answered; } });
   const guarded = createGuardedX402Fetch({ maxValidityWindowSeconds: LEDGER_WINDOW_SECONDS, client: h.client, fetch: h.transport, twzrd: { disabled: true }, outcomeLedger: { ledger, settlement: CONFIRMED } });
-  const slow = settled(guarded(RESOURCE, { ...POST, body: JSON.stringify({ q: "slow" }) }));
-  await sleep(10);
-  const t0 = Date.now();
-  const r = await settled(guarded(RESOURCE, { ...POST, body: JSON.stringify({ q: "queued" }), signal: AbortSignal.timeout(50) }));
-  const ms = Date.now() - t0;
+  let slowSettled = false;
+  const slow = settled(guarded(RESOURCE, { ...POST, body: JSON.stringify({ q: "slow" }) })).finally(() => { slowSettled = true; });
+  await inFlight;
+  let stall!: NodeJS.Timeout;
+  const stalled = new Promise<{ ok: false; error: string }>((r) => { stall = setTimeout(() => r({ ok: false, error: "STALLED: the call waited for the one in flight" }), STALL_MS); });
+  const r = await Promise.race([settled(guarded(RESOURCE, { ...POST, body: JSON.stringify({ q: "queued" }), signal: AbortSignal.timeout(50) })), stalled]);
+  clearTimeout(stall);
+  const whileInFlight = !slowSettled;
+  answer();
   assert.equal(r.ok, false, "the aborted call rejects");
   assert.match((r as { error: string }).error, /abort/i);
-  assert.ok(ms < 200, `call with a 50 ms signal rejected after ${ms} ms`);
+  assert.ok(whileInFlight, "it rejected before the first call was answered");
   assert.equal((await slow).ok, true);
   assert.deepEqual(ledger.unresolved(), []);
 });
