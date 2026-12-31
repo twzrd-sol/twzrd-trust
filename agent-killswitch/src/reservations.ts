@@ -1,13 +1,20 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 interface Reservation {
   atMs: number;
   totalTokens: number;
   costUsd: number;
   tool: boolean;
+  /** For the person who finds the file: which tool, and the caller's own id. */
+  name?: string;
+  requestId?: string | null;
 }
+
+// Only files this class wrote. A stray file (one a copy tool or an editor
+// left) is not a hold, and must not stop startup.
+const HOLD_FILE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$/;
 
 function check(r: Reservation): void {
   if (!Number.isFinite(r.atMs) || !Number.isFinite(r.costUsd) || r.costUsd < 0 ||
@@ -28,16 +35,29 @@ export class Reservations {
 
   private write(key: string, row: Reservation): void {
     check(row);
+    // Parents first, with normal permissions: `mode` would also apply to them,
+    // and `.kill` often lives there. A process under another user that cannot
+    // enter that directory reads the kill file as absent.
+    fs.mkdirSync(dirname(this.dir), { recursive: true });
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     const tmp = join(this.dir, randomUUID() + ".tmp");
     const fd = fs.openSync(tmp, "wx", 0o600);
     try {
-      fs.writeFileSync(fd, JSON.stringify(row));
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
+      try {
+        fs.writeFileSync(fd, JSON.stringify(row));
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmp, join(this.dir, key + ".json"));
+    } catch (error) {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        // Inert either way: only a .json file is a hold.
+      }
+      throw error;
     }
-    fs.renameSync(tmp, join(this.dir, key + ".json"));
     this.active.set(key, row);
     this.memoryOnly.delete(key);
   }
@@ -58,8 +78,9 @@ export class Reservations {
   raise(id: number, amount: number): void {
     const key = this.key(id);
     const row = this.active.get(key)!;
-    if (amount <= row.costUsd && !this.memoryOnly.has(key)) return;
-    row.costUsd = Math.max(amount, row.costUsd);
+    // Written so that NaN raises nothing: a NaN total passes every limit.
+    if (amount > row.costUsd) row.costUsd = amount;
+    else if (!this.memoryOnly.has(key)) return;
     this.memoryOnly.add(key);
     this.write(key, row);
   }
@@ -90,17 +111,18 @@ export class Reservations {
     const own = new Set(this.local.values());
     for (const key of this.active.keys()) if (!own.has(key)) this.active.delete(key);
     for (const name of files) {
-      if (!name.endsWith(".json")) continue;
+      if (!HOLD_FILE.test(name)) continue;
       const key = name.slice(0, -5);
       if (own.has(key)) continue;
+      const file = join(this.dir, name);
       let row: Reservation;
       try {
-        row = JSON.parse(fs.readFileSync(join(this.dir, name), "utf8"));
+        row = JSON.parse(fs.readFileSync(file, "utf8"));
+        check(row);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-        throw error;
+        throw new Error(`Invalid budget reservation ${file}: ${(error as Error).message}`, { cause: error });
       }
-      check(row);
       this.active.set(key, row);
     }
   }
@@ -137,10 +159,28 @@ export class Reservations {
     const own = new Set(this.local.values());
     for (const [key, row] of this.active) {
       if (!row.tool && Date.now() - row.atMs >= 86_400_000 && !own.has(key)) {
-        this.close(key, false);
+        // It counts for nothing now, so a file that cannot be deleted is not a
+        // reason to fail the call that found it.
+        this.close(key, true);
       }
     }
     return this.active.values();
+  }
+
+  /**
+   * Tool holds this process did not make. They count in every window until
+   * someone removes them; a chat hold leaves the windows as it ages.
+   */
+  toolsLeftOpen(): { count: number; costUsd: number } {
+    const own = new Set(this.local.values());
+    let count = 0;
+    let costUsd = 0;
+    for (const [key, row] of this.active) {
+      if (own.has(key) || !row.tool) continue;
+      count += 1;
+      costUsd += row.costUsd;
+    }
+    return { count, costUsd };
   }
 
   stats() {

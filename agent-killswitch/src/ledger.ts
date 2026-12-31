@@ -68,6 +68,31 @@ interface TimedSpend {
 const REPLAY_MS = 48 * 3600 * 1000;
 const RETAIN_MS = 48 * 3600 * 1000;
 
+/** The ledger's real path, so a symlink or a different spelling is the same file. */
+export function canonicalPath(ledgerPath: string, hops = 40): string {
+  const abs = path.resolve(ledgerPath);
+  try {
+    return fs.realpathSync(abs);
+  } catch {
+    // Not created yet: resolve what exists.
+  }
+  let dir: string;
+  try {
+    dir = fs.realpathSync(path.dirname(abs));
+  } catch {
+    return abs;
+  }
+  const entry = path.join(dir, path.basename(abs));
+  try {
+    // A symlink to a file that does not exist yet. Its target is the name the
+    // first write creates, so it is the ledger's name now as well.
+    if (hops > 0) return canonicalPath(path.resolve(dir, fs.readlinkSync(entry)), hops - 1);
+  } catch {
+    // Not a symlink.
+  }
+  return entry;
+}
+
 /** Append-only JSONL ledger (source of truth) + in-memory sliding windows.
  *
  * Multi-instance: every Ledger tracks its own byte offset into the file.
@@ -96,7 +121,9 @@ export class Ledger {
   private lastInode = 0;
 
   constructor(private readonly filePath: string) {
-    this.holds = new Reservations(filePath + ".reservations");
+    // Beside the real file, so a process that names the ledger through a
+    // symlink finds the holds of one that does not.
+    this.holds = new Reservations(canonicalPath(filePath) + ".reservations");
   }
 
   /** Replay the last 48 h of the ledger to rebuild the windows. */
@@ -215,7 +242,9 @@ export class Ledger {
     let hourUsd = 0;
     let dayUsd = 0;
     for (const s of [...this.spends, ...this.holds.values()]) {
-      const age = "tool" in s && s.tool ? 0 : nowMs - s.atMs;
+      // An open tool hold never ages. A hold stamped after `nowMs` (the clock
+      // stepped back) is still an open call, so it counts as new.
+      const age = "tool" in s ? (s.tool ? 0 : Math.max(0, nowMs - s.atMs)) : nowMs - s.atMs;
       if (age < 0) continue;
       if (age < 24 * 3600 * 1000) {
         dayUsd += s.costUsd;
@@ -245,8 +274,19 @@ export class Ledger {
   }
 
   /** Reserve an in-flight estimate. Synchronous: call it in the same turn as the gate check. */
-  hold(totalTokens: number, costUsd: number, atMs: number = Date.now(), tool = false): number {
-    return this.holds.hold({ atMs, totalTokens, costUsd, tool });
+  hold(
+    totalTokens: number,
+    costUsd: number,
+    atMs: number = Date.now(),
+    tool = false,
+    what: { name?: string; requestId?: string | null } = {},
+  ): number {
+    return this.holds.hold({ ...what, atMs, totalTokens, costUsd, tool });
+  }
+
+  /** Open tool holds made by another process, or by an earlier run of this one. */
+  toolsLeftOpen(): { count: number; costUsd: number } {
+    return this.holds.toolsLeftOpen();
   }
 
   release(id: number): void {
@@ -255,7 +295,14 @@ export class Ledger {
 
   settle(id: number, line: LedgerLine): void {
     const key = this.holds.key(id);
-    this.holds.raise(id, line.cost_usd);
+    // The hold carries the bill if the append fails or the process dies before
+    // it. When the hold cannot be rewritten the ledger still may be, so a
+    // failure here must not keep the bill off it.
+    try {
+      this.holds.raise(id, line.cost_usd);
+    } catch {
+      // Raised in memory all the same, and shown by reservationStats().
+    }
     this.append({ ...line, reservation_id: key });
     this.holds.close(key, true);
   }

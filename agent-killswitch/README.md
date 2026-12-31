@@ -145,10 +145,12 @@ Before forwarding, the proxy persists each hold in a private directory beside
 the ledger (`<ledger>.reservations`). Keep both on the same persistent volume.
 An unwritable hold blocks forwarding. A malformed saved hold blocks startup.
 After a restart a chat estimate counts in its original minute, hour and day
-windows, so a crash can use up budget for up to 24 hours. A matching settlement
-ID supersedes that estimate, even after a crash between append and cleanup. An
-unbilled release removes the hold. This covers a process that dies, not a
-machine that loses power before the directory entry reaches the disk.
+windows, so any stop with a call in flight (a crash, `docker stop`, a deploy)
+can use up budget for up to 24 hours. The proxy does not wait for open calls
+when it is told to stop. A matching settlement ID supersedes that estimate,
+even after a crash between append and cleanup. An unbilled release removes the
+hold. This covers a process that dies, not a machine that loses power before
+the directory entry reaches the disk.
 
 `/healthz` reports `in_flight`, `reservations_recovered` at replay, and
 `reservations_lost_in_memory` for current local holds without full durable
@@ -620,10 +622,16 @@ Limits of the guard:
 - It trusts the caller's `worstCaseUsd` and the tool's own bill. It cannot
   see a charge the tool does not report.
 - An open hold counts in full until it is settled or released, however long
-  the call takes, and it survives a restart. **A tool hold left by a crash
-  never expires**, because the guard cannot tell whether the tool was paid.
+  the call takes, and it survives a restart. **A tool hold left by a process
+  that stopped never expires**, whether it crashed or exited normally with the
+  call open, because the guard cannot tell whether the tool was paid.
   It keeps its share of the hourly and daily limits until you remove it: check
-  the provider's records, then delete its file in `<ledger>.reservations`.
+  the provider's records, then delete its file in `<ledger>.reservations`. The
+  file gives the tool's `name`, your `requestId`, the amount and the time. A
+  budget refusal says how much of the total such calls hold.
+- Name the ledger by one path or a symlink to it, not by a hard link: each
+  hard link has its own `.reservations`, so after a restart holds made under
+  one name are not found from another.
 - Guards in one process that use the same ledger file (by its real path,
   so through a symlink too) share their holds and any pause held in memory.
   A process reads the saved holds when it starts and drops each one when its
