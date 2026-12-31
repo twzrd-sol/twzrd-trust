@@ -24,6 +24,9 @@ path, its role, and the invariants — see [docs/REPO-MAP.md](./docs/REPO-MAP.md
   `npm run pack-smoke --workspace=@twzrd1111/mandate`. Publish via
   `.github/workflows/publish-mandate.yml` (workflow_dispatch only). All tests run on
   loopback; nothing in them signs with a real wallet.
+- `twzrd-cli/` — `twzrd`: the command that checks bills and signed receipts. Real `src/` + `test/`; it uses no sibling
+  workspace. Test: `npm test --workspace=twzrd`. Check the tarball with `npm run pack-smoke --workspace=twzrd`. Publish via
+  `.github/workflows/publish-cli.yml` (workflow_dispatch only).
 - `eliza-plugin-source/` — restored V7 Eliza plugin TypeScript (issue #90). Real
   `src/` + `test/`. Lint: `npm run typecheck --workspace=@wzrd_sol/eliza-plugin-source`.
   Test: `npm test --workspace=@wzrd_sol/eliza-plugin-source`. This is **not** the
