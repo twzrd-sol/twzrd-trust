@@ -5,6 +5,13 @@
 // a clone. A caller's 300 ms timeout was then ignored on a paid request that
 // never answered: the call hung for about 300 s (the transport's own limit).
 // These tests force that collection between the clone and the paid request.
+//
+// No test here gives the round trip a fixed number of milliseconds. Until
+// 2026-12-31 the first one did (300 ms for the 402, the signature, the
+// collection and the paid request) and failed good gates on a busy machine.
+// Now a controller is aborted by the mock seller when the paid request
+// arrives, and the one test that needs Node's own timer signal waits longer
+// and tries again when the timer fires before the paid request is out.
 // Real loopback HTTP and the real fetch transport; the signer is synthetic.
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -23,24 +30,27 @@ const network = 'eip155:8453';
 const seller = '0x00000000000000000000000000000000000000a1';
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64');
 /** A failed guarantee must fail the test in seconds, never stall the suite. */
-const STALL_MS = 5_000;
+const STALL_MS = 10_000;
 
 let server: http.Server;
 let base = '';
-let unpaidSeen = 0;
-let paidSeen = 0;
-let paidClosed = 0;
+// Counted per path: a request an earlier test abandoned can reach the seller
+// late, and must not be read as this test's own.
+const unpaidSeen = new Map<string, number>();
+const paidSeen = new Map<string, number>();
+const seen = (counts: Map<string, number>, path: string) => counts.get(path) ?? 0;
+const count = (counts: Map<string, number>, path: string | undefined) => { counts.set(path ?? '', seen(counts, path ?? '') + 1); };
 let answerPaid = false;
 
 before(async () => {
   server = http.createServer((req, res) => {
     if (req.headers['payment-signature']) {
-      paidSeen++;
+      count(paidSeen, req.url);
       if (answerPaid) { res.writeHead(200); res.end('ok'); return; }
-      res.on('close', () => { paidClosed++; });
       return; // never answers
     }
-    unpaidSeen++;
+    count(unpaidSeen, req.url);
+    if (req.url === '/timeout') return; // hang before issuing a challenge
     const challenge = { x402Version: 2, resource: { url: `${base}${req.url}` }, accepts: [{
       scheme: 'exact', network, asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
       amount: '1000', payTo: seller, maxTimeoutSeconds: 60, extra: {},
@@ -88,15 +98,14 @@ function setup(options: { beforeGate?: () => void; hourlyBudgetCap?: string } = 
 }
 
 /** Settle within STALL_MS or report a stall; never leave the test hanging. */
-async function outcomeOf(call: Promise<Response>): Promise<{ error?: unknown; status?: number; ms: number }> {
-  const started = Date.now();
+async function outcomeOf(call: Promise<Response>, stallMs = STALL_MS): Promise<{ error?: unknown; status?: number }> {
   let timer: NodeJS.Timeout | undefined;
   const stall = new Promise<{ error: unknown }>((resolve) => {
-    timer = setTimeout(() => resolve({ error: new Error('STALLED: the caller signal was not honoured') }), STALL_MS);
+    timer = setTimeout(() => resolve({ error: new Error('STALLED: the caller signal was not honoured') }), stallMs);
   });
   const result = await Promise.race([call.then((r) => ({ status: r.status }), (error: unknown) => ({ error })), stall]);
   clearTimeout(timer);
-  return { ...result, ms: Date.now() - started };
+  return result;
 }
 
 async function until(condition: () => boolean, ms = 2_000): Promise<boolean> {
@@ -108,40 +117,106 @@ async function until(condition: () => boolean, ms = 2_000): Promise<boolean> {
   return condition();
 }
 
-test('a timeout in init aborts a paid request that never answers, after a GC', async () => {
+// Keep a real timeout test, independent of how far the 402 round trip gets on a busy runner.
+test('init.signal preserves the caller timeout reason while waiting for the challenge', async () => {
   const h = setup();
-  const [paidBefore, closedBefore] = [paidSeen, paidClosed];
-  const out = await outcomeOf(h.fetch(`${base}/a`, { signal: AbortSignal.timeout(300) }));
-  assert.equal((out.error as Error | undefined)?.name, 'TimeoutError', String((out.error as Error | undefined)?.message));
-  assert.ok(out.ms < 2_000, `rejected after ${out.ms} ms`);
+  const signal = AbortSignal.timeout(50);
+  const out = await outcomeOf(h.fetch(`${base}/timeout`, { signal }));
+  assert.equal((out.error as Error)?.name, 'TimeoutError');
+  assert.equal(out.error, signal.reason);
+  assert.equal(h.signs(), 0);
+});
+
+/** Cancel only after the seller has accepted the paid retry. The overall stall bound still applies. */
+async function abortAtSeller(
+  start: () => Promise<Response>,
+  path: string,
+  controller: AbortController,
+  reason?: Error,
+) {
+  let closed = false;
+  let abortedAt = 0;
+  const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => {
+    if (req.url !== path || !req.headers['payment-signature']) return;
+    res.once('close', () => { closed = true; });
+    abortedAt = Date.now();
+    controller.abort(reason);
+  };
+  server.on('request', onRequest);
+  try {
+    const out = await outcomeOf(start());
+    assert.ok(abortedAt, 'the paid request reached the seller');
+    assert.equal(seen(paidSeen, path), 1);
+    assert.equal(out.error, controller.signal.reason);
+    assert.ok(Date.now() - abortedAt < 2_000, 'rejection took too long after cancellation');
+    assert.ok(await until(() => closed), 'the paid connection was closed');
+    return out;
+  } finally {
+    server.off('request', onRequest);
+  }
+}
+
+test('a signal in init aborts a paid request that never answers, after a GC', async () => {
+  const h = setup();
+  const controller = new AbortController();
+  const reason = new DOMException('caller timed out', 'TimeoutError');
+  await abortAtSeller(() => h.fetch(`${base}/a`, { signal: controller.signal }), '/a', controller, reason);
   assert.equal(h.signs(), 1, 'the payment was signed before the timeout');
-  assert.equal(paidSeen, paidBefore + 1, 'the paid request reached the seller');
-  // The transport itself was cancelled, not just the promise.
-  assert.ok(await until(() => paidClosed === closedBefore + 1), 'the paid connection was closed');
+});
+
+// The caller's usual signal is Node's own AbortSignal.timeout(), and the caller
+// keeps no reference to it: only the gate and the transport hold it across the
+// collection. A controller cannot stand in for that, so this test keeps the
+// real timer. The timer cannot be started by the seller, so a timer that fires
+// before the paid request arrived proves nothing either way: wait four times
+// longer and try again. Only the last wait can fail for being too short.
+test('a timeout in init aborts a paid request that never answers, after a GC', async () => {
+  const waits = [300, 1_200, 4_800, 19_200];
+  for (const [attempt, ms] of waits.entries()) {
+    const h = setup();
+    const path = `/t${ms}`;
+    let arrivedAt = 0;
+    let closed = false;
+    const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => {
+      if (req.url !== path || !req.headers['payment-signature']) return;
+      arrivedAt = Date.now();
+      res.once('close', () => { closed = true; });
+    };
+    server.on('request', onRequest);
+    try {
+      const started = Date.now();
+      const out = await outcomeOf(h.fetch(`${base}${path}`, { signal: AbortSignal.timeout(ms) }), ms + STALL_MS);
+      const settledAt = Date.now();
+      assert.equal((out.error as Error | undefined)?.name, 'TimeoutError', String((out.error as Error | undefined)?.message));
+      if (!arrivedAt && attempt < waits.length - 1) continue; // fired before the paid request was out
+      assert.ok(arrivedAt, `the paid request reached the seller within ${ms} ms`);
+      assert.equal(h.signs(), 1, 'the payment was signed before the timeout');
+      assert.ok(settledAt - started < ms + 2_000, `rejected ${settledAt - started} ms after the call, timer ${ms} ms`);
+      // The transport itself was cancelled, not just the promise.
+      assert.ok(await until(() => closed), 'the paid connection was closed');
+      return;
+    } finally {
+      server.off('request', onRequest);
+    }
+  }
 });
 
 test('a signal carried by a Request aborts the paid request too, after a GC', async () => {
   const h = setup();
-  const closedBefore = paidClosed;
   const controller = new AbortController();
-  const reason = new Error('caller gave up');
-  setTimeout(() => controller.abort(reason), 300);
-  const out = await outcomeOf(h.fetch(new Request(`${base}/b`, { signal: controller.signal })));
-  assert.equal(out.error, reason, 'rejects with the signal\'s own reason');
-  assert.ok(out.ms < 2_000, `rejected after ${out.ms} ms`);
+  const request = new Request(`${base}/b`, { signal: controller.signal });
+  await abortAtSeller(() => h.fetch(request), '/b', controller, new Error('caller gave up'));
   assert.equal(h.signs(), 1);
-  assert.ok(await until(() => paidClosed === closedBefore + 1), 'the paid connection was closed');
 });
 
 test('an already aborted signal rejects with its reason before any request or signature', async () => {
   const h = setup();
-  const [unpaidBefore, paidBefore] = [unpaidSeen, paidSeen];
   const reason = new Error('aborted before the call');
   const out = await outcomeOf(h.fetch(`${base}/c`, { signal: AbortSignal.abort(reason) }));
   assert.equal(out.error, reason);
   assert.equal(h.signs(), 0);
-  assert.equal(unpaidSeen, unpaidBefore);
-  assert.equal(paidSeen, paidBefore);
+  assert.equal(seen(unpaidSeen, '/c'), 0);
+  assert.equal(seen(paidSeen, '/c'), 0);
 });
 
 /**
@@ -186,8 +261,7 @@ test('the guarded fetch removes its own abort listener, on success and on abort'
   }
   const controller = new AbortController();
   const watch = watchGateListeners(controller.signal);
-  setTimeout(() => controller.abort(), 300);
-  const out = await outcomeOf(h.fetch(`${base}/e`, { signal: controller.signal }));
+  const out = await abortAtSeller(() => h.fetch(`${base}/e`, { signal: controller.signal }), '/e', controller);
   assert.equal((out.error as Error | undefined)?.name, 'AbortError');
   assert.equal(watch.added(), 1);
   assert.equal(watch.left(), 0, 'gate listeners left after an aborted call');
@@ -199,13 +273,12 @@ test('a signal that fires while the pre-sign checks run: nothing is signed and n
   const reason = new Error('gave up during the checks');
   let abortInHook = true;
   const h = setup({ hourlyBudgetCap: '0.001', beforeGate: () => { if (abortInHook) controller.abort(reason); } });
-  const paidBefore = paidSeen;
   const out = await outcomeOf(h.fetch(`${base}/g`, { signal: controller.signal }));
   assert.equal(out.error, reason);
   // The abandoned call keeps running underneath; give it time to reach the signer if it is going to.
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(h.signs(), 0, 'no payment was signed for a call the caller abandoned');
-  assert.equal(paidSeen, paidBefore, 'no paid request was sent');
+  assert.equal(seen(paidSeen, '/g'), 0, 'no paid request was sent');
   // The whole hour's budget is still there: the next call pays.
   abortInHook = false;
   controller = new AbortController();
