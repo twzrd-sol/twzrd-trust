@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-31)
+
+Crash release: the budget held for an open call now survives a restart. Three
+behaviours change for a caller, so this is a minor release, and a `^0.5.0`
+range does not pick it up. Read "Upgrading" first if you restart or deploy
+while calls are open.
+
+### Upgrading from 0.5.0
+
+- **Let open calls finish before you stop the proxy.** It does not wait for
+  them. A chat call cut off by any stop, a deploy included, keeps its
+  estimate counted for up to 24 hours.
+- **A paid tool call cut off by a stop counts until you clear it.** Check the
+  provider's records, then delete its file in `<ledger>.reservations`. The
+  file names the tool and your request id.
+- **The ledger's directory must be writable and kept across restarts.** Mount
+  the directory, not only the ledger file. A hold that cannot be saved stops
+  the call from being sent, and a saved hold that cannot be read stops
+  startup with an error that names the file.
+- **Going back to 0.5.0** ignores saved holds, so their budget is free again.
 
 ### Fixed
 
@@ -21,6 +40,15 @@
   so a $0.0005 per-request cap read "$0.00". Dollar amounts in messages now
   show two to six decimals (USDC precision). The numeric `spentUsd` and
   `limitUsd` fields are unchanged.
+
+### Known limits
+
+Both are also in 0.5.0.
+
+- Two processes on one ledger can together go over a limit: neither sees a
+  hold the other opens after it started. Use one proxy per ledger.
+- A chat call counts from the time it started, so one open for more than an
+  hour drops out of the hourly total. It still counts in the daily total.
 
 ## 0.5.0 (2026-11-17)
 
