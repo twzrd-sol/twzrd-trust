@@ -21,8 +21,10 @@
 // manager. The release job's `uses:` allowlist and trigger checks below are
 // what catch those.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -164,6 +166,95 @@ const holdsReleaseCredential = permissions => permissions === 'write-all'
 
 const workflowNames = () => readdirSync(workflowsDir).filter(name => /\.ya?ml$/.test(name)).sort();
 const loadWorkflow = name => yaml.load(read(new URL(name, workflowsDir)));
+
+// Run the actual step with a fake npm, an empty home and no real npm on PATH.
+// Only synthetic log lines go into the private directory for this invocation.
+function simulatePublish(t, code, log, { noTemp = false } = {}) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'killswitch-oidc-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const bin of ['awk', 'mktemp']) symlinkSync(`/usr/bin/${bin}`, path.join(dir, bin));
+  const { steps } = loadWorkflow('publish-agent-killswitch.yml').jobs.publish;
+  const step = steps.find(s => s.run?.includes('npm publish --access public --provenance'));
+  const stub = `
+    npm() {
+      case "$1" in
+        install|--version) return 0 ;;
+        publish)
+          echo "npm $*"
+          if [[ -n "$fixture" && -n "$npm_config_logs_dir" ]]; then
+            printf '%s\\n' "$fixture" > "$npm_config_logs_dir/fixture-debug-0.log"
+          fi
+          return "$code" ;;
+        *) return 125 ;;
+      esac
+    }
+  `;
+  const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stub + step.run], {
+    cwd: dir, encoding: 'utf8', timeout: 5000,
+    env: { PATH: dir, HOME: dir, RUNNER_TEMP: noTemp ? path.join(dir, 'absent') : dir, fixture: log, code: String(code) },
+  });
+  assert.equal(result.status, code, result.stderr);
+  assert.equal(result.stderr, '');
+  const [command, ...lines] = result.stdout.trimEnd().split('\n');
+  assert.equal(command, 'npm publish --access public --provenance');
+  return lines;
+}
+
+test('npm publish forwards success with no extra output, even if a log exists', t => {
+  assert.deepEqual(simulatePublish(t, 0, '1 verbose oidc Successfully retrieved and set token'), []);
+});
+
+test('npm publish preserves failure and reports only the exchange status and fixed reason', t => {
+  const exchange = 'https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/';
+  const log = [
+    '8 http fetch GET https://example.invalid/private 200 16ms',
+    `9 http fetch POST 403 ${exchange}@twzrd1111%2fagent-killswitch 57ms`,
+    '10 verbose oidc Failed token exchange request with body message: PRIVATE-FIXTURE Successfully retrieved and set token',
+    // npm prefixes each line of a multi-line response with the same log sequence.
+    '10 verbose oidc Successfully retrieved and set token',
+    '11 http fetch POST 401 https://example.invalid/unrelated 9ms',
+    `12 http fetch POST 401 ${exchange}@twzrd1111%2fother 6ms`,
+    '::error::PRIVATE-FIXTURE',
+  ].join('\n');
+  assert.deepEqual(simulatePublish(t, 23, log), ['::notice::npm OIDC: token exchange failed (exchange HTTP 403)']);
+});
+
+test('npm publish distinguishes GitHub, npm and later failures and tolerates missing logs', t => {
+  for (const [line, reason] of [
+    ['1 silly oidc Skipped because incorrect permissions for id-token within GitHub workflow', 'GitHub id-token unavailable'],
+    ['1 silly oidc Skipped because no id_token available', 'no identity token available'],
+    ['1 verbose oidc Failed to fetch id_token from GitHub: missing value', 'GitHub identity request failed'],
+    ['1 verbose oidc Failure with message: PRIVATE-FIXTURE', 'OIDC client error'],
+    ['1 verbose oidc Failed token exchange request with body message: Unknown error', 'token exchange failed'],
+    ['1 verbose oidc Failed because token exchange was missing the token in the response body', 'npm returned no token'],
+    ['1 verbose oidc Successfully retrieved and set token', 'token exchange succeeded'],
+    ['1 verbose oidc PRIVATE-FIXTURE', 'no stage recorded'],
+    ['', 'no log available'],
+  ]) assert.deepEqual(simulatePublish(t, 7, line), [`::notice::npm OIDC: ${reason}`]);
+});
+
+test('npm publish does not guess from malformed or conflicting diagnostics', t => {
+  const url = 'https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@twzrd1111%2fagent-killswitch';
+  const denied = `2 http fetch POST 403 ${url} 6ms`;
+  const success = '3 verbose oidc Successfully retrieved and set token';
+  assert.deepEqual(simulatePublish(t, 9, denied.replace('%2f', '%2F')),
+    ['::notice::npm OIDC: no stage recorded (exchange HTTP 403)']);
+  for (const log of [
+    ['1 verbose oidc Failed token exchange request', denied].join('\n'),
+    denied.replace('403', '403PRIVATE'),
+    denied.replace('403', '600'),
+    [denied, `3 http fetch POST 401 ${url} 11ms`].join('\n'),
+    [denied, '3 verbose oidc Failed because token exchange was missing the token'].join('\n'),
+    [denied, '3 verbose oidc Failed to fetch id_token from GitHub: missing value'].join('\n'),
+    [denied, success].join('\n'),
+    ['1 verbose oidc Failed token exchange request', success].join('\n'),
+  ]) assert.deepEqual(simulatePublish(t, 17, log), ['::notice::npm OIDC: inconclusive log']);
+});
+
+test('a temporary directory failure neither retries npm nor replaces its exit status', t => {
+  assert.deepEqual(simulatePublish(t, 0, '', { noTemp: true }), []);
+  assert.deepEqual(simulatePublish(t, 51, '', { noTemp: true }), ['::notice::npm OIDC: no log available']);
+});
 
 // --- the reader itself ------------------------------------------------------
 
