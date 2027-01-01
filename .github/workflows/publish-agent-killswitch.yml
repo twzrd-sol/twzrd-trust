@@ -160,7 +160,48 @@ jobs:
           NPMRC_PATH="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
           if [ -f "$NPMRC_PATH" ]; then sed -i '/_authToken/d' "$NPMRC_PATH"; fi
           if [ -f "$HOME/.npmrc" ] && [ "$HOME/.npmrc" != "$NPMRC_PATH" ]; then sed -i '/_authToken/d' "$HOME/.npmrc"; fi
-          npm publish --access public --provenance
+          # npm 11.21.2 can report ENEEDAUTH for several OIDC failures.
+          # Use only this invocation's debug log. Never echo raw log lines,
+          # URLs or response text. A diagnostic failure must not retry npm.
+          logs=$(mktemp -d "$RUNNER_TEMP/killswitch-npm.XXXXXXXX" 2>/dev/null) || logs=
+          if [[ -n "$logs" ]]; then export npm_config_logs_dir="$logs"; fi
+          npm publish --access public --provenance || {
+            rc=$?
+            if [[ -z "$logs" ]]; then
+              echo "::notice::npm OIDC: no log available"
+              exit "$rc"
+            fi
+            LC_ALL=C awk '
+              # Continuations of a multiline message repeat its sequence number.
+              $1 !~ /^[0-9]+$/ || seen[$1]++ { next }
+              $2 == "http" && $3 == "fetch" && $4 == "POST" {
+                  sub(/%2F/, "%2f", $6)
+                  if ($6 != "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@twzrd1111%2fagent-killswitch") next
+                  if (stage || $5 !~ /^[1-5][0-9][0-9]$/ || (status && status != $5)) uncertain = 1
+                  else status = $5
+              }
+              function note(label) {
+                if (stage && stage != label) uncertain = 1
+                stage = label
+              }
+              /^[0-9]+ silly oidc Skipped because incorrect permissions for id-token/ { note("GitHub id-token unavailable") }
+              /^[0-9]+ silly oidc Skipped because no id_token available/ { note("no identity token available") }
+              /^[0-9]+ verbose oidc Failed to fetch id_token from GitHub:/ { note("GitHub identity request failed") }
+              /^[0-9]+ verbose oidc Failure with message:/ { note("OIDC client error") }
+              /^[0-9]+ verbose oidc Failed token exchange request/ { note("token exchange failed") }
+              /^[0-9]+ verbose oidc Failed because token exchange was missing the token/ { note("npm returned no token") }
+              /^[0-9]+ verbose oidc Successfully retrieved and set token$/ { note("token exchange succeeded") }
+              END {
+                # A pre-exchange failure cannot have a POST result. npm
+                # rejects HTTP errors before it inspects the response token.
+                if (status && stage && stage != "token exchange failed" &&
+                    (status >= 400 || (stage != "token exchange succeeded" && stage != "npm returned no token"))) uncertain = 1
+                if (uncertain) print "::notice::npm OIDC: inconclusive log"
+                else print "::notice::npm OIDC: " (stage ? stage : "no stage recorded") (status ? " (exchange HTTP " status ")" : "")
+              }
+            ' "$logs"/*-debug-*.log 2>/dev/null || echo "::notice::npm OIDC: no log available"
+            exit "$rc"
+          }
 
       - name: Verify against the live registry
         run: bash ../scripts/verify-live-npm-version.sh "$PACKAGE" "$EXPECTED_VERSION"
