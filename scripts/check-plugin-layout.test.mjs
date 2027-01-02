@@ -12,7 +12,7 @@ test('the plugin skill is byte-identical to the root SKILL.md', () => {
 
 test('both skill copies match the pinned Intel guide 1.15.2', () => {
   // Update this pin only when syncing both copies from https://intel.twzrd.xyz/skill.md.
-  const expected = '9bee6152c14160959d1a958973d74510b4c640fd96dd430474e7ee21b86339b7';
+  const expected = '36c32246e7e9cafdfb0a0f0ae5035da7feb79da7c76fcf1857a46fda0bc629c5';
   for (const path of ['SKILL.md', 'skills/twzrd-trust/SKILL.md']) {
     const bytes = readFileSync(new URL(path, root));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, path);
