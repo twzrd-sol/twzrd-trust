@@ -783,6 +783,9 @@ if (runAsMain && process.argv[2] === "verify-ledger") {
   let cfg: KillswitchConfig;
   try {
     cfg = loadConfig(process.env.KILLSWITCH_CONFIG ?? "./config.yaml");
+    // createServer reads this list too. Read here first, so a bad entry is
+    // reported as itself and not as a ledger that cannot be read.
+    parseAllowedHosts(process.env.KILLSWITCH_ALLOWED_HOSTS);
   } catch (err) {
     fail(reason(err));
   }

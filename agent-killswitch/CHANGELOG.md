@@ -19,8 +19,10 @@ send a chat completion through it (spending on your key up to the caps), read
   for example in Docker: `KILLSWITCH_ALLOWED_HOSTS=killswitch,localhost`. Without
   it a non-loopback listener checks `Origin` and `Sec-Fetch-Site` only, and logs
   a warning at start. An entry that is not a host name (a URL, a wildcard, a
-  space) stops the proxy at start with the entry's position: a list that was
-  set and silently dropped would leave `Host` unchecked.
+  space, bare punctuation, a port that is not a number) stops the proxy at start
+  with the entry's position, and the message names the setting: a list that was
+  set and silently dropped would leave `Host` unchecked. An IPv6 address goes in
+  brackets (`[fd00::2]:4020`).
 - SDKs, `curl` and agent frameworks send neither header and are not affected,
   including through an `ssh -L` tunnel or another `127.x.x.x` address.
 - Now refused: anything that sends `Origin`, which includes a browser

@@ -38,12 +38,16 @@ export function isLoopbackAddress(address: string | undefined): boolean {
  * unchecked while they believe it is on. The entry is named by position, not
  * repeated, in case a URL with a password was pasted.
  */
+// A host name (a trailing dot is allowed) or a bracketed IPv6 address, then an
+// optional port. Underscores are accepted: container service names use them.
+const HOST_ENTRY = /^(?:\[[0-9a-f:.]{2,45}\]|[a-z0-9_](?:[a-z0-9._-]*[a-z0-9_])?\.?)(?::\d{1,5})?$/;
+
 export function parseAllowedHosts(raw: string | undefined): ReadonlySet<string> {
   const out = new Set<string>();
   if (raw === undefined || raw.trim() === "") return out;
   raw.split(",").forEach((part, i) => {
     const host = part.trim().toLowerCase();
-    if (!/^[a-z0-9._\-[\]:]{1,255}$/.test(host)) {
+    if (host.length > 255 || host.includes("..") || !HOST_ENTRY.test(host)) {
       throw new Error(
         `KILLSWITCH_ALLOWED_HOSTS: entry ${i + 1} is not a host name. ` +
           "Write host or host:port, separated by commas, without http:// or a path",

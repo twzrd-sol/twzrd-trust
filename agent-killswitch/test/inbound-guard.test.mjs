@@ -71,6 +71,14 @@ test("a KILLSWITCH_ALLOWED_HOSTS entry that is not a host name stops the start, 
   for (const raw of ["http://killswitch:4020", "*.internal", "bad host", "killswitch,", "killswitch,,proxy", "killswitch/v1", "a".repeat(256)]) {
     assert.throws(() => parseAllowedHosts(raw), /KILLSWITCH_ALLOWED_HOSTS: entry \d+ is not a host name/, raw);
   }
+  // Punctuation that is not a host, and a port that is not a number. Each would only ever match a
+  // Host that is the same text, but accepting it would also silence the start-up warning.
+  for (const raw of [":", "[", "]", "[]", "..", "a..b", "-", "::", ".internal", "-proxy", "proxy-", "localhost:", "localhost:abc", "localhost:123456", "[::1", "::1]"]) {
+    assert.throws(() => parseAllowedHosts(raw), /KILLSWITCH_ALLOWED_HOSTS: entry 1 is not a host name/, raw);
+  }
+  for (const ok of ["killswitch", "killswitch:4020", "agent_killswitch", "proxy.internal.", "a", "10.0.0.5:8080", "[::1]", "[fd00::2]:4020"]) {
+    assert.deepEqual([...parseAllowedHosts(ok)], [ok], ok);
+  }
   assert.throws(() => parseAllowedHosts("killswitch, http://user:s3cret@proxy"), (e) => /entry 2 /.test(e.message) && !e.message.includes("s3cret"));
   // Unset, empty and blank mean "no list", not an error.
   for (const raw of [undefined, "", "   "]) assert.equal(parseAllowedHosts(raw).size, 0);
