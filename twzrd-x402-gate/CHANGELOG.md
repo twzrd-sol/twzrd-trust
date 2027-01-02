@@ -4,7 +4,7 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
 ## 0.35.0 (2027-01-02)
 
-Security hardening of the buyer approval. Three behaviours change, so this is a minor release.
+Security hardening of the buyer approval. Five behaviours change, so this is a minor release.
 
 - **A decision the gate does not know is refused.** When an evaluated seller's card carries
   a decision, it must be `allow`, `warn` or `block`. Before this change only the words in
