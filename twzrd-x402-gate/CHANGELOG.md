@@ -2,7 +2,7 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
-## Unreleased
+## 0.35.0 (2027-01-02)
 
 Security hardening of the buyer approval. Three behaviours change, so the next release is a
 minor one (0.35.0).
