@@ -4,23 +4,38 @@ All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
 ## Unreleased
 
-Security hardening of the buyer approval. One behaviour changes, so the next release is a
+Security hardening of the buyer approval. Three behaviours change, so the next release is a
 minor one (0.35.0).
 
-- **A decision the gate does not know is refused.** An evaluated seller's card must say
-  `allow`, `warn` or `block`. Before this change only the words in `blockDecisions` refused,
-  so `BLOCK`, `deny`, `refuse` or any other string was read as `allow` whenever the score
-  cleared `preflightMinScore`. Such a card now refuses with `twzrd_decision_unrecognized`,
-  with `failOpen` on as well. The card's own string is not repeated in the reason. A seller
-  that was never evaluated keeps `twzrd_unevaluated_subject_<null_reason>`.
-- **`intelBase` must be https.** `resolveConfig` throws on a base URL that is not https.
-  Plain http is accepted for a loopback address only (`127.0.0.0/8`, `localhost`, `[::1]`),
-  which is what a local test server uses. This applies to the `intelBase` option and to
-  `TWZRD_INTEL_BASE`. If you point the gate at a plain-http address on another machine,
-  payments stop until you change it.
-- **The two trust calls do not follow redirects.** The preflight `POST` and the wash
-  lookup `GET` are sent with `redirect: "error"`. A redirect is an outage, decided by
-  `failOpen` like any other.
+- **A decision the gate does not know is refused.** When an evaluated seller's card carries
+  a decision, it must be `allow`, `warn` or `block`. Before this change only the words in
+  `blockDecisions` refused, so `BLOCK`, `deny`, `refuse`, any other string, a number or an
+  object was read as `allow` whenever the score cleared `preflightMinScore`. Such a card now
+  refuses with `twzrd_decision_unrecognized`, with `failOpen` on as well. The card's own
+  string is not repeated in the reason. Unchanged: a card with no decision (missing or
+  `null`) is read as `warn`, and a seller that was never evaluated keeps
+  `twzrd_unevaluated_subject_<null_reason>`.
+- **`block` always refuses.** `blockDecisions` and `TWZRD_BLOCK_DECISIONS` replace the
+  default set, so `TWZRD_BLOCK_DECISIONS=warn` used to pay a seller the service had
+  blocked. `block` now refuses with `twzrd_decision_block` whatever the set holds; the
+  setting only adds words.
+- **A caller's own provider is held to the same words.** `spendControlSafeFetch` refused
+  only the exact string `block` from `opts.preflight`; any other word outside `allow` and
+  `warn` now refuses with `intel_decision_unrecognized`. `evaluateIntent` does the same for
+  `options.intelligence` and reports it as `INTEL_BLOCK` (the `payment_decision.v1` reason
+  codes are a closed list). A provider that returns no decision behaves as before.
+- **`intelBase` must be https, on every entry point.** A base URL that is not https throws
+  (`quickCheck`, which never throws, answers `available: false` and sends nothing). Plain
+  http is accepted for a loopback address only (`127.0.0.0/8`, `localhost`, `[::1]`), which
+  is what a local test server uses. This covers the `intelBase` option and
+  `TWZRD_INTEL_BASE` in `resolveConfig`, the wash default, `twzrdPayerScreen`, the
+  directory listing, `quickCheck` and the Cloudflare Base preflight. If you point the gate
+  at a plain-http address on another machine, payments stop until you change it.
+- **The trust calls do not follow redirects.** The preflight `POST`, the wash lookup `GET`
+  and the Cloudflare Base preflight are sent with `redirect: "manual"`, and a redirect
+  answer is an outage, decided by `failOpen` like any other; on the wash lookup it is never
+  read as "this wallet is unseen". `manual` and not `error`: Cloudflare Workers with a
+  compatibility date before 2026-12-22 reject `redirect: "error"` before sending.
 
 ## 0.34.1 (2026-12-25)
 

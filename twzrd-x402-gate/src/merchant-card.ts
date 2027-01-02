@@ -97,8 +97,9 @@ export async function fetchMerchantCardResult(
     const resp = await opts.fetch(url, {
       method: "GET",
       headers: { accept: "application/json" },
-      // The wash answer comes from the configured service or not at all.
-      redirect: "error",
+      // The wash answer comes from the configured service or not at all. See
+      // the preflight call in policy.ts for why this is "manual", not "error".
+      redirect: "manual",
     });
     if (!resp.ok) {
       // Only a SERVICE failure is an outage. 5xx/429 mean intel could not
@@ -113,7 +114,9 @@ export async function fetchMerchantCardResult(
       if (resp.status === 401 || resp.status === 403) {
         return { reachable: false, card: null, error: `http_${resp.status}`, lookupFailed: true };
       }
-      if (resp.status >= 500 || resp.status === 429) {
+      // Below 400 and not ok is a redirect (3xx, or status 0 in a browser):
+      // the service did not answer, so it is an outage, never "unseen".
+      if (resp.status < 400 || resp.status >= 500 || resp.status === 429) {
         return { reachable: false, card: null, error: `http_${resp.status}` };
       }
       return { reachable: true, card: null };

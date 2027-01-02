@@ -21,6 +21,7 @@
 import { twzrdSentinelRefusal } from "./binding-plane.js";
 import { intelReceiptHeaders } from "./intel-headers.js";
 import type { TwzrdGateConfig } from "./types.js";
+import { checkedIntelBase } from "./intel-base.js";
 
 export type TwzrdTier = "Bronze" | "Silver" | "Gold" | "Platinum";
 
@@ -75,7 +76,13 @@ export async function quickCheck(
   if (typeof x402 !== "function") {
     return unavailable(sellerWallet, "no x402Fetch — quick tier needs a paying fetch ($0.001)");
   }
-  const base = (opts.intelBase ?? DEFAULT_BASE).replace(/\/+$/, "");
+  let base: string;
+  try {
+    base = checkedIntelBase(opts.intelBase ?? DEFAULT_BASE);
+  } catch {
+    // This call pays. Nothing is sent to a base that is not https.
+    return unavailable(sellerWallet, "intelBase must be an https URL");
+  }
   const timeoutMs = opts.timeoutMs ?? 5000;
   // This call is a payment of its own. Read here, with nothing awaited before
   // the paying fetch is invoked.

@@ -31,6 +31,7 @@ import { fetchMerchantCardResult, type TwzrdMerchantCard } from "./merchant-card
 import { classifyNetwork } from "./network.js";
 import type { TwzrdDecision } from "./types.js";
 import { isStrictBase64 } from "./strict-base64.js";
+import { checkedIntelBase } from "./intel-base.js";
 
 /**
  * Minimal structural view of an x402 `BeforeSettleHook`/`BeforeVerifyHook`
@@ -476,11 +477,11 @@ export function twzrdPayerScreen(opts?: {
   intelBase?: string;
   fetch?: typeof fetch;
 }): ScreenFn {
-  const intelBase = (
+  const intelBase = checkedIntelBase(
     opts?.intelBase ??
     process.env.TWZRD_INTEL_BASE ??
-    "https://intel.twzrd.xyz"
-  ).replace(/\/+$/, "");
+    "https://intel.twzrd.xyz",
+  );
   const fetchImpl = opts?.fetch ?? (globalThis.fetch as typeof fetch);
 
   return async function screen(payer: string): Promise<PayerScreen | null> {

@@ -8,7 +8,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { resolveConfig } from "../src/config.js";
+import { createLocalDecisionSigner } from "../src/decision-token.js";
+import type { PaymentIntent } from "../src/intent.js";
 import { evaluateReadinessCard, twzrdApprovePayment } from "../src/policy.js";
+import { createMemorySpendLedger, evaluateIntent } from "../src/policy-runtime.js";
+import { spendControlSafeFetch } from "../src/spend-control.js";
 import type { TwzrdReadinessCard } from "../src/types.js";
 
 const bd = (s = "block") => new Set(s.split(",").map((x) => x.trim()).filter(Boolean));
@@ -52,12 +56,17 @@ test("a seller that was never evaluated keeps its own refusal reason", () => {
   assert.equal(r.reason, "twzrd_unevaluated_subject_unknown_subject");
 });
 
-test("blockDecisions still widens the refusing set, and is unchanged when it leaves block out", () => {
+test("blockDecisions widens the refusing set and cannot switch block off", () => {
   assert.equal(evaluate("warn", bd("block,warn")).reason, "twzrd_decision_warn");
   // An operator's own extra word refuses under its own reason, as before.
   assert.equal(evaluate("deny", bd("block,deny")).reason, "twzrd_decision_deny");
-  // Existing behaviour, kept: a caller that empties blockDecisions has switched the block word off.
-  assert.equal(evaluate("block", new Set<string>()).approved, true);
+  // TWZRD_BLOCK_DECISIONS=warn replaces the set. Before 0.35.0 that paid a blocked seller.
+  for (const set of [new Set<string>(), bd("warn"), bd("deny"), bd("BLOCK"), bd("allow")]) {
+    const r = evaluate("block", set);
+    assert.equal(r.approved, false, [...set].join(","));
+    assert.equal(r.reason, "twzrd_decision_block");
+    assert.equal(r.verdict, "block");
+  }
 });
 
 test("twzrdApprovePayment refuses an unrecognised decision from the trust service", async () => {
@@ -75,7 +84,7 @@ test("twzrdApprovePayment refuses an unrecognised decision from the trust servic
   assert.equal((await twzrdApprovePayment({ payTo: "S", priceUsdc: 0.01 }, resolveConfig({ fetch: fetchWith("allow") }))).approved, true);
   // Neither trust call (the preflight POST, the wash lookup GET) follows a redirect.
   assert.ok(seen.some((i) => i.method === "POST") && seen.some((i) => i.method === "GET"));
-  for (const init of seen) assert.equal(init.redirect, "error", init.method);
+  for (const init of seen) assert.equal(init.redirect, "manual", init.method);
 });
 
 test("failOpen does not turn an unrecognised decision into a pass", async () => {
@@ -83,4 +92,76 @@ test("failOpen does not turn an unrecognised decision into a pass", async () => 
   const r = await twzrdApprovePayment({ payTo: "S", priceUsdc: 0.01 }, resolveConfig({ failOpen: true, fetch: fetchDeny }));
   assert.equal(r.approved, false);
   assert.equal(r.reason, "twzrd_decision_unrecognized");
+});
+
+test("TWZRD_BLOCK_DECISIONS that leaves block out still refuses a blocked seller", async () => {
+  const saved = process.env.TWZRD_BLOCK_DECISIONS;
+  const fetchBlock = (async () => new Response(JSON.stringify({ readiness_card: { decision: "block", trust_score: 95, can_spend: true }, wash_flagged: false, confidence: "full" }), { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+  try {
+    for (const words of ["warn", "deny", "BLOCK"]) {
+      process.env.TWZRD_BLOCK_DECISIONS = words;
+      const r = await twzrdApprovePayment({ payTo: "S", priceUsdc: 0.01 }, resolveConfig({ fetch: fetchBlock }));
+      assert.equal(r.approved, false, words);
+      assert.equal(r.reason, "twzrd_decision_block");
+    }
+  } finally {
+    if (saved === undefined) delete process.env.TWZRD_BLOCK_DECISIONS;
+    else process.env.TWZRD_BLOCK_DECISIONS = saved;
+  }
+});
+
+const SELLER = "sLJ4uneGcD1mg6hKtkLYsY5HCw1nJ8GpNAmbzBWPBgk";
+const SOL = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const RESOURCE = "https://merchant.example/api/v1";
+
+test("spendControlSafeFetch: a caller's provider that answers outside allow | warn | block never reaches the payer", async () => {
+  const challenge = (async () => new Response(JSON.stringify({ x402Version: 1, accepts: [{ scheme: "exact", network: SOL, payTo: SELLER, maxAmountRequired: "10000", asset: USDC, resource: RESOURCE }] }), { status: 402, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+  const run = async (decision: unknown) => {
+    let payerCalls = 0;
+    const res = await spendControlSafeFetch(RESOURCE, {
+      fetch: challenge,
+      ledger: createMemorySpendLedger(),
+      maxSpend: "1.00",
+      preflight: async () => ({ decision: decision as string }),
+      pay: async () => {
+        payerCalls += 1;
+        return { txSignature: "5".padEnd(88, "x"), slot: 320_000_001, confirmationStatus: "finalized" as const, response: new Response("paid", { status: 200 }) };
+      },
+    });
+    return { res, payerCalls };
+  };
+  for (const word of ["BLOCK", "deny", "refuse", " block", "", 1, true]) {
+    const { res, payerCalls } = await run(word);
+    assert.equal(res.verdict, "block", JSON.stringify(word));
+    assert.equal(res.reason, "intel_decision_unrecognized");
+    assert.equal(res.signerInvocations, 0);
+    assert.equal(payerCalls, 0, "the payer must not run");
+  }
+  assert.equal((await run("block")).res.reason, "intel_block");
+  // The contract words, and a provider that returns no decision, pay as before.
+  for (const word of ["allow", "warn", undefined]) {
+    const { res, payerCalls } = await run(word);
+    assert.notEqual(res.verdict, "block", String(word));
+    assert.equal(payerCalls, 1, String(word));
+  }
+});
+
+test("evaluateIntent: a caller's provider that answers outside allow | warn | block is a block", async () => {
+  const intent: PaymentIntent = { protocol: "x402", network: "solana", asset: USDC, amount: "0.01", payTo: SELLER };
+  const run = (decision: unknown) => evaluateIntent(intent, {
+    signer: createLocalDecisionSigner(), ledger: createMemorySpendLedger(),
+    intelligence: async () => ({ known: true, decision: decision as "allow" }),
+  });
+  for (const word of ["BLOCK", "deny", "", 1]) {
+    const r = await run(word);
+    assert.equal(r.decision, "block", JSON.stringify(word));
+    // INTEL_BLOCK, not a new code: the payment_decision.v1 reason codes are a closed list.
+    assert.ok(r.reasonCodes.includes("INTEL_BLOCK"));
+  }
+  assert.ok((await run("block")).reasonCodes.includes("INTEL_BLOCK"));
+  assert.equal((await run("allow")).decision, "allow");
+  const none = await run(undefined);
+  assert.notEqual(none.decision, "block");
+  assert.ok(!none.reasonCodes.includes("INTEL_BLOCK"));
 });

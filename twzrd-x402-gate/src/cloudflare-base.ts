@@ -225,7 +225,7 @@ export async function twzrdBasePreflight(
   const fetchFn = options.fetch ?? globalThis.fetch;
   if (typeof fetchFn !== "function") throw new Error("[twzrd] Worker fetch is unavailable");
 
-  const intelBase = (options.intelBase ?? "https://intel.twzrd.xyz").replace(/\/+$/, "");
+  const intelBase = checkedBase(options.intelBase ?? "https://intel.twzrd.xyz");
   const t = Number(options.intelTimeoutMs);
   const timeoutMs = Number.isFinite(t) && t > 0 ? Math.min(t, 2_147_483_647) : DEFAULT_INTEL_TIMEOUT_MS;
   const ctrl = new AbortController();
@@ -240,6 +240,9 @@ export async function twzrdBasePreflight(
   const response = await fetchFn(`${intelBase}/v1/intel/preflight`, {
     signal: ctrl.signal,
     method: "POST",
+    // A redirect comes back as itself and is refused below as not ok. Not
+    // "error": Workers with a compatibility date before 2026-12-22 reject it.
+    redirect: "manual",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       resource_name: options.resourceName ?? requirements.resource ?? "cloudflare_base_x402",
@@ -568,6 +571,26 @@ export function baseRefusal(
   if (score < min) return `twzrd_score_${score}_below_${min}`;
   if (cap !== null && priceUsdc > cap) return `twzrd_over_recommended_cap_${priceUsdc}_gt_${cap}`;
   return undefined;
+}
+
+/**
+ * The rule of intel-base.ts, restated because this module imports no package
+ * code: https, or plain http to a loopback address. The value is not repeated
+ * in the error.
+ */
+function checkedBase(raw: string): string {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error("[twzrd] intelBase is not a URL");
+  }
+  const host = u.hostname.toLowerCase();
+  const loopback = host === "localhost" || host === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && loopback)) {
+    throw new Error("[twzrd] intelBase must be an https URL (plain http is accepted for a loopback address only)");
+  }
+  return raw.replace(/\/+$/, "");
 }
 
 function normalizePreflight(value: unknown): BasePreflightVerdict {

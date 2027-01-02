@@ -36,6 +36,7 @@ import {
   resolveRequirementFields,
 } from "./payto.js";
 import { CLIENT_VERSION } from "./version.js";
+import { checkedIntelBase } from "./intel-base.js";
 
 const PARTIAL_WASH_CONFIDENCE = new Set([
   "base_2cycle",
@@ -251,11 +252,11 @@ export function mapWashRequirements(
 }
 
 function resolveIntelBase(opts?: WashDefaultOptions): string {
-  return (
+  return checkedIntelBase(
     opts?.intelBase ??
     process.env.TWZRD_INTEL_BASE ??
-    "https://intel.twzrd.xyz"
-  ).replace(/\/+$/, "");
+    "https://intel.twzrd.xyz",
+  );
 }
 
 function resolveFetch(opts?: WashDefaultOptions): typeof fetch {

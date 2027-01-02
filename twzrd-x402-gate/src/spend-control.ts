@@ -606,6 +606,11 @@ export async function spendControlSafeFetch(
       if (card.decision === "block") {
         return blockResult({ verdict: "block", reason: "intel_block", signerInvocations: 0 }, decisionId);
       }
+      // A provider's word outside allow | warn | block ("BLOCK", "deny") is not
+      // a pass. A provider that returns no decision is unchanged: allow.
+      if (card.decision != null && card.decision !== "allow" && card.decision !== "warn") {
+        return blockResult({ verdict: "block", reason: "intel_decision_unrecognized", signerInvocations: 0 }, decisionId);
+      }
       if (card.decision === "warn") verdict = "warn";
     }
     if (opts.requireDecisionBind && !decisionId) {

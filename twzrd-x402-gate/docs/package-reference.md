@@ -1582,7 +1582,7 @@ const gatedFetch = wrapFetchWithTwzrdGate(fetch, resolveConfig());
 ## Policy
 
 A payment is **blocked** when:
-1. `decision ∈ blockDecisions` (default: `["block"]`)
+1. `decision` is `block`, or `decision ∈ blockDecisions` (default: `["block"]`)
 2. `trust_score < preflightMinScore` (default: `40`), after an evaluated card. `null_reason: unknown_subject` (or `score: null`) is not a low score: see *Unevaluated sellers* below.
 3. `can_spend === false` — **only** when `gateOnCanSpend: true` (default `false`, opt-in)
 4. the price is above `recommended_cap_usdc` when the card was otherwise approved
@@ -1655,8 +1655,8 @@ On the x402 client hooks (`createTwzrdBeforePaymentHook`, `installTwzrdAutoGate`
 | `twzrd_non_usdc_asset` | The requirement names an asset that is not USDC on that network: on Solana or Base (0.11.1+), and from 0.26.0 on any unscored network in observe mode (an EVM chain with no USDC table has no such asset). Intel is not called; `failOpen` does not apply. | always (0.11.1+) |
 | `network_not_scored`, `network_missing` | The network is not scored (not Solana or Base mainnet). A name containing `devnet`, `testnet`, or `sepolia`, including Base Sepolia, is unscored. A Solana devnet named only by its CAIP-2 genesis id is still scored. | refused when `unsupportedNetworkMode` is `strict`. The shared default is `observe` (allow). `createBuyerFetch` sets `strict` |
 | `network_malformed` | An `eip155:` network whose chain reference is not a plain decimal (a leading zero, a sign, a suffix, hex). Payment clients read such ids leniently, so `eip155:08453` would sign for Base chain id 8453 while counting as unscored. | always refused, in `observe` as well as `strict`, before any intel call |
-| `twzrd_decision_<decision>` | Intel's card decision is in `blockDecisions`. | `twzrd_decision_block` |
-| `twzrd_decision_unrecognized` | An evaluated seller's card carries a decision that is not `allow`, `warn` or `block` (another word, another casing, or a value that is not a string). Before 0.35.0 such a card was read as `allow` when its score cleared the floor. The card's own string is not repeated in the reason. | always (0.35.0+) |
+| `twzrd_decision_<decision>` | Intel's card decision is `block`, or is in `blockDecisions`. | `twzrd_decision_block` |
+| `twzrd_decision_unrecognized` | An evaluated seller's card carries a decision that is not `allow`, `warn` or `block` (another word, another casing, a number or an object). Before 0.35.0 such a card was read as `allow` when its score cleared the floor. The card's own string is not repeated in the reason. A card with no decision (missing or `null`) is read as `warn`, as before. | always (0.35.0+) |
 | `twzrd_unevaluated_subject_<null_reason>` | Intel has never evaluated the seller, and `refuseUnevaluated` is on (the default from 0.13.0) or the decision is not `allow`/`warn`. | default from 0.13.0 (`refuseUnevaluated: false` opts out) |
 | `twzrd_unevaluated_no_cap_<null_reason>` | Never evaluated, and the card has no finite `recommended_cap_usdc`. | always |
 | `twzrd_unevaluated_unknown_price_<null_reason>` | Never evaluated, and the price is unknown. | always |
@@ -1880,6 +1880,7 @@ Abort reason `[twzrd-guarded-fetch] <reason>`; these run before the buyer approv
 | `non_usdc_asset` | On Solana or Base, the offer names an asset that is not USDC (the budget counts micro-USDC). |
 | `over_max_spend`, `over_cumulative_spend` | The payment, or the running total, would pass `maxSpend`. With `stateDir` or `pauseFilePath` set, `over_cumulative_spend` also writes `.pause` until the budget window has room for the refused amount; it never writes `.kill`. |
 | `intel_block` | The injected preflight answered `block`. |
+| `intel_decision_unrecognized` | The injected preflight answered with a word that is not `allow`, `warn` or `block` (0.35.0+). An answer with no decision is read as `allow`, as before. |
 | `decision_bind_required` | A signed decision is required and none was bound. |
 | `bind_required_no_compose`, `bind_required_no_settlement`, `bind_required_no_leaf_hash`, `bind_mismatch` | A resource bind was required and could not be built or did not match. |
 | `bind_seller_memo_conflict` | A resource bind was required and the offer sets its own `extra.memo`. The x402 facilitator settles such an offer only with exactly one Memo instruction carrying that text, and a bound transaction must carry the bind memo, so it could not settle. Refused before `composeBoundTransaction` is called. |
@@ -1908,7 +1909,7 @@ Checked on a transaction the gate already holds, before any socket. A refusal ap
 |---|---|---|---|
 | `intelBase` | `TWZRD_INTEL_BASE` | `https://intel.twzrd.xyz` | Preflight API base. Must be https; plain http is accepted for a loopback address only |
 | `preflightMinScore` | `TWZRD_PREFLIGHT_MIN_SCORE` | `40` | Block below this score |
-| `blockDecisions` | `TWZRD_BLOCK_DECISIONS` | `block` | Decisions that throw |
+| `blockDecisions` | `TWZRD_BLOCK_DECISIONS` | `block` | Decisions that throw. `block` always throws (0.35.0+); this setting adds words such as `warn` |
 | `failOpen` (buyer preflight only) | `TWZRD_FAIL_OPEN` | `false` | Buyer outage only: default does not sign. `createTwzrdSettleGuard` omitted `failOpen` is the other default — a thrown screen returns without abort |
 | `gateOnCanSpend` | `TWZRD_GATE_ON_CAN_SPEND` | `false` | Also block when `can_spend=false` |
 | `refuseUnevaluated` | `TWZRD_REFUSE_UNEVALUATED` | `true` (0.13.0; `false` in 0.11.0–0.12.x) | Refuse every seller intel has not evaluated. `false` allows it up to the card's `recommended_cap_usdc` instead. Only `false`, `0`, `"no"`, `"off"` turn it off; any other value, including a typo or an empty value, leaves it on. |

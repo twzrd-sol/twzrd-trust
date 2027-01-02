@@ -175,7 +175,9 @@ export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEval
   const decision = card.decision ?? "warn";
   const score = card.trust_score ?? 0;
 
-  if (blockDecisions.has(decision)) {
+  // "block" refuses whatever blockDecisions holds: TWZRD_BLOCK_DECISIONS=warn
+  // replaces the set, and before 0.35.0 that paid a seller the service blocked.
+  if (decision === "block" || blockDecisions.has(decision)) {
     // decision "block" returns twzrd_decision_block. That string is not "block"
     // and it is not twzrd_fail_closed.
     return { approved: false, verdict: decision as TwzrdDecision, score: card.trust_score ?? null, card, reason: `twzrd_decision_${decision}` };
@@ -478,9 +480,12 @@ export async function twzrdPreflight(
           : input,
       ),
       signal,
-      // A trust answer comes from the configured service or not at all: a
-      // redirect throws, which is an outage decided by failOpen like any other.
-      redirect: "error",
+      // A trust answer comes from the configured service or not at all. Under
+      // "manual" a redirect comes back as itself (3xx; status 0 in a browser)
+      // and is not ok: an outage, decided by failOpen like any other. Not
+      // "error": Cloudflare Workers with a compatibility date before
+      // 2026-12-22 reject that mode before they send the request.
+      redirect: "manual",
     });
     if (!resp.ok) {
       throw new Error(`[twzrd] preflight HTTP ${resp.status}`);
