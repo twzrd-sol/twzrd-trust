@@ -2,7 +2,7 @@
  * Attribution-safe evidence bundle — the learn step of the commerce loop.
  *
  * Joins artifacts already produced by the gate (transcript, decision, bind-v1,
- * V6/ACK-Pay receipt, ledger slice, refuse attestation) into one export an
+ * V6 receipt or credential, ledger slice, refuse attestation) into one export an
  * operator can publish without forensic work. Redacts secrets by construction.
  *
  * This is correlation / journey evidence. It is NOT EXTERNAL_RUN by itself.

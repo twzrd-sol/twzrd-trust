@@ -1,7 +1,7 @@
 # Don't let your agent sign blind
 
 The TWZRD commerce loop is a walkthrough of `twzrd-x402-gate`, not a second
-package. ACK-Pay remains the optional receipt-passport shape on paid `/trust`
+package. A signed credential remains the optional receipt-passport shape on paid `/trust`
 and settle. The portable
 artifact is the existing V7 receipt (or bind-v1). V6 remains verifiable. Do not invent another format.
 
