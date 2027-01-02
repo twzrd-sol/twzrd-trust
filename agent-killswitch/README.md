@@ -295,7 +295,7 @@ at startup rather than coerced:
 | `KILLSWITCH_LEDGER_PATH` | `logging.path` | `./data/spend-ledger.jsonl` |
 | `KILLSWITCH_PORT` / `PORT` | `server.port` | `4020` |
 | `KILLSWITCH_HOST` | — (bind address) | `127.0.0.1` (Docker image sets `0.0.0.0`) |
-| `KILLSWITCH_ALLOWED_HOSTS` | — (comma-separated `host` or `host:port` a caller may use in `Host`) | unset: on a loopback listener only `127.0.0.1`, `localhost` and `[::1]` with the port; on any other listener `Host` is not checked |
+| `KILLSWITCH_ALLOWED_HOSTS` | — (comma-separated `host` or `host:port` a caller may use in `Host`) | unset: on a loopback listener only loopback names (`localhost`, `127.x.x.x`, `[::1]`, any port); on any other listener `Host` is not checked. An entry that is not a host name stops the proxy at start |
 | `KILLSWITCH_FREE_MODELS` | — (comma-separated exact model ids) | unset |
 
 The three breaker settings take whole numbers only: a YAML number (not a

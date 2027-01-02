@@ -10,17 +10,23 @@ send a chat completion through it (spending on your key up to the caps), read
 
 - Every request is checked before any route. A request with an `Origin` header,
   or with `Sec-Fetch-Site` other than `none`, gets `403
-  browser_origin_not_allowed`. On a loopback listener the `Host` header must be
-  `127.0.0.1`, `localhost` or `[::1]` with the listening port, else `403
-  host_not_allowed`. Nothing is forwarded upstream and nothing is booked.
+  browser_origin_not_allowed`. On a loopback listener the `Host` header must be a
+  loopback name (`localhost`, `127.x.x.x` or `[::1]`, any port) or an allowed
+  host, else `403 host_not_allowed`. Nothing is forwarded upstream and nothing
+  is booked.
 - `KILLSWITCH_ALLOWED_HOSTS` (new, comma-separated `host` or `host:port`) names
   the hosts a caller may use. Set it when the proxy listens on another address,
   for example in Docker: `KILLSWITCH_ALLOWED_HOSTS=killswitch,localhost`. Without
   it a non-loopback listener checks `Origin` and `Sec-Fetch-Site` only, and logs
-  a warning at start.
-- SDKs, `curl` and agent frameworks send neither header and are not affected. A
-  browser app that called the proxy directly never worked (the proxy sends no
-  CORS headers) and is now refused with a reason.
+  a warning at start. An entry that is not a host name (a URL, a wildcard, a
+  space) stops the proxy at start with the entry's position: a list that was
+  set and silently dropped would leave `Host` unchecked.
+- SDKs, `curl` and agent frameworks send neither header and are not affected,
+  including through an `ssh -L` tunnel or another `127.x.x.x` address.
+- Now refused: anything that sends `Origin`, which includes a browser
+  extension or an Electron renderer calling the proxy with `fetch`. A web page
+  could already send a request but could not read the answer (the proxy sends
+  no CORS headers). Call the proxy from a non-browser process instead.
 - This is not a sign-in. Another process on the machine can still call the
   proxy; keep it on `127.0.0.1` or publish the port to trusted callers only.
 

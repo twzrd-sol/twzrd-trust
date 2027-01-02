@@ -149,6 +149,8 @@ function json(res: http.ServerResponse, status: number, obj: object): void {
 export function createServer(
   cfg: KillswitchConfig = loadConfig(process.env.KILLSWITCH_CONFIG ?? "./config.yaml"),
 ): http.Server {
+  // First, so a list that cannot be read stops the start before any state is opened.
+  const allowedHosts = parseAllowedHosts(process.env.KILLSWITCH_ALLOWED_HOSTS);
   const ledger = new Ledger(cfg.ledgerPath);
   const replayed = ledger.load();
   // eslint-disable-next-line no-console
@@ -168,7 +170,6 @@ export function createServer(
     );
   }
 
-  const allowedHosts = parseAllowedHosts(process.env.KILLSWITCH_ALLOWED_HOSTS);
   return http.createServer((req, res) => {
     // Before any route: a web page must not spend on the upstream key, read
     // /healthz through DNS rebinding, or POST /kill. See inbound-guard.ts.
@@ -816,7 +817,7 @@ if (runAsMain && process.argv[2] === "verify-ledger") {
     }
     throw err;
   });
-  if (!isLoopbackAddress(host) && host !== "localhost" && !process.env.KILLSWITCH_ALLOWED_HOSTS) {
+  if (!isLoopbackAddress(host) && host !== "localhost" && parseAllowedHosts(process.env.KILLSWITCH_ALLOWED_HOSTS).size === 0) {
     // eslint-disable-next-line no-console
     console.warn(
       `agent-killswitch: listening on ${host}, which other machines may reach, and the proxy has no sign-in. ` +

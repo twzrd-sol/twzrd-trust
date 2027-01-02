@@ -30,17 +30,32 @@ test("anything a web page sends is refused", () => {
   }
 });
 
-test("on loopback the Host must name this listener (DNS rebinding)", () => {
-  for (const host of ["attacker.example:4020", "attacker.example", "127.0.0.1:4021", "127.0.0.1", "localhost", "127.0.0.1.attacker.example:4020", "0.0.0.0:4020"]) {
+test("on loopback the Host must be a loopback name (DNS rebinding)", () => {
+  for (const host of ["attacker.example:4020", "attacker.example", "127.0.0.1.attacker.example:4020", "localhost.attacker.example:4020", "0.0.0.0:4020", "10.0.0.5:4020", "localhost.", "localhost.:4020", "user@127.0.0.1:4020", "127.0.0.1 :4020", "[::ffff:127.0.0.1]:4020", "1270.0.0.1:4020", "127.0.0.1:4020x"]) {
     assert.equal(inboundRefusal({ host }, LOOP), "host_not_allowed", host);
   }
   assert.equal(inboundRefusal({}, LOOP), "host_not_allowed", "no Host");
   assert.equal(inboundRefusal({ host: "  " }, LOOP), "host_not_allowed", "blank Host");
 });
 
+test("a loopback name passes on any port, so a tunnel or another loopback address keeps working", () => {
+  // ssh -L 5000:127.0.0.1:4020, a mapped port, KILLSWITCH_HOST=127.0.0.2: none of these is a
+  // name a web page can make a browser send for its own origin.
+  for (const host of ["localhost:5000", "127.0.0.1:4021", "127.0.0.1", "localhost", "127.0.0.2:4020", "[::1]:9", "[::1]"]) {
+    assert.equal(inboundRefusal({ host }, LOOP), null, host);
+  }
+  assert.equal(inboundRefusal({ host: "localhost:5000", origin: "http://localhost:5000" }, LOOP), "browser_origin_not_allowed");
+});
+
+test("a header that arrives as a list is judged whole", () => {
+  const ok = { host: "127.0.0.1:4020" };
+  assert.equal(inboundRefusal({ ...ok, "sec-fetch-site": ["none", "cross-site"] }, LOOP), "browser_origin_not_allowed");
+  assert.equal(inboundRefusal({ host: ["127.0.0.1:4020", "attacker.example"] }, LOOP), "host_not_allowed");
+});
+
 test("KILLSWITCH_ALLOWED_HOSTS adds names, with or without a port", () => {
-  const allowedHosts = parseAllowedHosts(" Killswitch , proxy.internal:4020 ,, bad host ");
-  assert.deepEqual([...allowedHosts].sort(), ["killswitch", "proxy.internal:4020"]);
+  const allowedHosts = parseAllowedHosts(" Killswitch , proxy.internal:4020 , agent_killswitch ");
+  assert.deepEqual([...allowedHosts].sort(), ["agent_killswitch", "killswitch", "proxy.internal:4020"]);
   const lan = { localAddress: "10.0.0.5", localPort: 4020, allowedHosts };
   assert.equal(inboundRefusal({ host: "killswitch:4020" }, lan), null);
   assert.equal(inboundRefusal({ host: "killswitch" }, lan), null);
@@ -50,6 +65,15 @@ test("KILLSWITCH_ALLOWED_HOSTS adds names, with or without a port", () => {
   // The listener's own loopback names do not pass on a non-loopback connection.
   assert.equal(inboundRefusal({ host: "127.0.0.1:4020" }, lan), "host_not_allowed");
   assert.equal(inboundRefusal({ host: "killswitch:4020", origin: "https://evil.example" }, lan), "browser_origin_not_allowed");
+});
+
+test("a KILLSWITCH_ALLOWED_HOSTS entry that is not a host name stops the start, and is not repeated", () => {
+  for (const raw of ["http://killswitch:4020", "*.internal", "bad host", "killswitch,", "killswitch,,proxy", "killswitch/v1", "a".repeat(256)]) {
+    assert.throws(() => parseAllowedHosts(raw), /KILLSWITCH_ALLOWED_HOSTS: entry \d+ is not a host name/, raw);
+  }
+  assert.throws(() => parseAllowedHosts("killswitch, http://user:s3cret@proxy"), (e) => /entry 2 /.test(e.message) && !e.message.includes("s3cret"));
+  // Unset, empty and blank mean "no list", not an error.
+  for (const raw of [undefined, "", "   "]) assert.equal(parseAllowedHosts(raw).size, 0);
 });
 
 test("a container listener with no allow-list keeps working, minus browsers", () => {
@@ -84,6 +108,10 @@ test("the listener refuses browser-shaped requests before any route and never ca
     TWZRD_STATE_DIR: path.join(tmp, "state"),
   });
   delete process.env.KILLSWITCH_CONFIG;
+  // The listener is not built with a list it could not read, and no ledger is opened for it.
+  process.env.KILLSWITCH_ALLOWED_HOSTS = "http://killswitch:4020";
+  assert.throws(() => createServer(loadConfig()), /KILLSWITCH_ALLOWED_HOSTS: entry 1/);
+  assert.equal(fs.existsSync(path.join(tmp, "ledger.jsonl")), false);
   delete process.env.KILLSWITCH_ALLOWED_HOSTS;
   const server = createServer(loadConfig());
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
