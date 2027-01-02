@@ -33,7 +33,7 @@
     "test:guard-vectors": "node --test scripts/guard-vectors-trustgate.test.mjs",
     "audit:prod": "node scripts/audit-prod.mjs",
     "ci": "npm run build && npm run typecheck && npm test && npm run audit:prod && npm run test:quickstart",
-    "test:mirror-sync": "node --test scripts/sync-intel-mirror.test.mjs",
+    "test:mirror-sync": "node --test scripts/sync-intel-mirror.test.mjs scripts/mirror-sync-push.test.mjs",
     "test:house-caller": "node --test scripts/house-caller.test.mjs",
     "test:plugin-layout": "node --test scripts/check-plugin-layout.test.mjs",
     "test:npm-verify": "node --test scripts/verify-live-npm-version.test.mjs",
