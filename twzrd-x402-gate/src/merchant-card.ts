@@ -97,6 +97,8 @@ export async function fetchMerchantCardResult(
     const resp = await opts.fetch(url, {
       method: "GET",
       headers: { accept: "application/json" },
+      // The wash answer comes from the configured service or not at all.
+      redirect: "error",
     });
     if (!resp.ok) {
       // Only a SERVICE failure is an outage. 5xx/429 mean intel could not

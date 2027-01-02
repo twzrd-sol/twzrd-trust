@@ -2,6 +2,26 @@
 
 All notable changes to `twzrd-x402-gate`. Dates are npm publish dates (UTC).
 
+## Unreleased
+
+Security hardening of the buyer approval. One behaviour changes, so the next release is a
+minor one (0.35.0).
+
+- **A decision the gate does not know is refused.** An evaluated seller's card must say
+  `allow`, `warn` or `block`. Before this change only the words in `blockDecisions` refused,
+  so `BLOCK`, `deny`, `refuse` or any other string was read as `allow` whenever the score
+  cleared `preflightMinScore`. Such a card now refuses with `twzrd_decision_unrecognized`,
+  with `failOpen` on as well. The card's own string is not repeated in the reason. A seller
+  that was never evaluated keeps `twzrd_unevaluated_subject_<null_reason>`.
+- **`intelBase` must be https.** `resolveConfig` throws on a base URL that is not https.
+  Plain http is accepted for a loopback address only (`127.0.0.0/8`, `localhost`, `[::1]`),
+  which is what a local test server uses. This applies to the `intelBase` option and to
+  `TWZRD_INTEL_BASE`. If you point the gate at a plain-http address on another machine,
+  payments stop until you change it.
+- **The two trust calls do not follow redirects.** The preflight `POST` and the wash
+  lookup `GET` are sent with `redirect: "error"`. A redirect is an outage, decided by
+  `failOpen` like any other.
+
 ## 0.34.1 (2026-12-25)
 
 Fixes to the OpenRouter top-ups added in 0.34.0. Nothing else changes. If you use

@@ -1656,6 +1656,7 @@ On the x402 client hooks (`createTwzrdBeforePaymentHook`, `installTwzrdAutoGate`
 | `network_not_scored`, `network_missing` | The network is not scored (not Solana or Base mainnet). A name containing `devnet`, `testnet`, or `sepolia`, including Base Sepolia, is unscored. A Solana devnet named only by its CAIP-2 genesis id is still scored. | refused when `unsupportedNetworkMode` is `strict`. The shared default is `observe` (allow). `createBuyerFetch` sets `strict` |
 | `network_malformed` | An `eip155:` network whose chain reference is not a plain decimal (a leading zero, a sign, a suffix, hex). Payment clients read such ids leniently, so `eip155:08453` would sign for Base chain id 8453 while counting as unscored. | always refused, in `observe` as well as `strict`, before any intel call |
 | `twzrd_decision_<decision>` | Intel's card decision is in `blockDecisions`. | `twzrd_decision_block` |
+| `twzrd_decision_unrecognized` | An evaluated seller's card carries a decision that is not `allow`, `warn` or `block` (another word, another casing, or a value that is not a string). Before 0.35.0 such a card was read as `allow` when its score cleared the floor. The card's own string is not repeated in the reason. | always (0.35.0+) |
 | `twzrd_unevaluated_subject_<null_reason>` | Intel has never evaluated the seller, and `refuseUnevaluated` is on (the default from 0.13.0) or the decision is not `allow`/`warn`. | default from 0.13.0 (`refuseUnevaluated: false` opts out) |
 | `twzrd_unevaluated_no_cap_<null_reason>` | Never evaluated, and the card has no finite `recommended_cap_usdc`. | always |
 | `twzrd_unevaluated_unknown_price_<null_reason>` | Never evaluated, and the price is unknown. | always |
@@ -1905,7 +1906,7 @@ Checked on a transaction the gate already holds, before any socket. A refusal ap
 
 | Option | Env | Default | Description |
 |---|---|---|---|
-| `intelBase` | `TWZRD_INTEL_BASE` | `https://intel.twzrd.xyz` | Preflight API base |
+| `intelBase` | `TWZRD_INTEL_BASE` | `https://intel.twzrd.xyz` | Preflight API base. Must be https; plain http is accepted for a loopback address only |
 | `preflightMinScore` | `TWZRD_PREFLIGHT_MIN_SCORE` | `40` | Block below this score |
 | `blockDecisions` | `TWZRD_BLOCK_DECISIONS` | `block` | Decisions that throw |
 | `failOpen` (buyer preflight only) | `TWZRD_FAIL_OPEN` | `false` | Buyer outage only: default does not sign. `createTwzrdSettleGuard` omitted `failOpen` is the other default — a thrown screen returns without abort |
