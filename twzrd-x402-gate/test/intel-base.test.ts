@@ -12,11 +12,12 @@ import type { AddressInfo } from "node:net";
 import { createTwzrdCloudflareBaseApproval, twzrdBasePreflight } from "../src/cloudflare-base.js";
 import { checkedIntelBase, resolveConfig } from "../src/config.js";
 import { listResources, listX402Directory } from "../src/directory.js";
-import { fetchMerchantCardResult } from "../src/merchant-card.js";
+import { fetchMerchantCard, fetchMerchantCardResult } from "../src/merchant-card.js";
+import { createTwzrdPayingFetch } from "../src/paying-fetch.js";
 import { twzrdApprovePayment } from "../src/policy.js";
 import { quickCheck } from "../src/quick.js";
 import { twzrdPayerScreen } from "../src/seller-hook.js";
-import { evaluateWashOnlyBeforePayment } from "../src/wash-default.js";
+import { createTwzrdWashBeforePaymentHook, evaluateWashOnlyBeforePayment } from "../src/wash-default.js";
 
 test("https and loopback http are accepted, and trailing slashes are dropped", () => {
   assert.equal(resolveConfig({ intelBase: "https://intel.example//" }).intelBase, "https://intel.example");
@@ -125,5 +126,100 @@ test("a redirect from the trust service is not followed and approves nothing", a
   } finally {
     await new Promise((r) => first.close(r));
     await new Promise((r) => second.close(r));
+  }
+});
+
+const WALLET = "GFpLvocNdEjnSsLH3VJQL6wGcjGxTbUBrj6fqN3Qe1Gs";
+const ALLOW_BODY = JSON.stringify({ readiness_card: { decision: "allow", trust_score: 95, can_spend: true }, wash_flagged: false, confidence: "full", resources: [] });
+const urlOf = (input: unknown): string => (typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url);
+
+test("spaces and control characters at the ends are dropped, as the URL parser drops them", async () => {
+  assert.equal(checkedIntelBase(" http://localhost "), "http://localhost");
+  assert.equal(checkedIntelBase("\thttps://intel.example/\r\n"), "https://intel.example");
+  assert.equal(checkedIntelBase("\u0001https://intel.example\u0000"), "https://intel.example");
+  // What comes back still parses, and names the same host, once a path is appended.
+  assert.equal(new URL(`${checkedIntelBase(" http://localhost:8080 ")}/v1/intel/preflight`).host, "localhost:8080");
+  assert.throws(() => checkedIntelBase(" http://intel.example "), /intelBase must be an https URL/);
+  assert.throws(() => checkedIntelBase("   "), /intelBase is not a URL/);
+  for (const notText of [undefined, null, 42, {}]) {
+    assert.throws(() => checkedIntelBase(notText as never), /intelBase is not a URL/);
+  }
+  // The Cloudflare module restates the rule; it cleans its base the same way.
+  const seen: string[] = [];
+  const allow = (async (input: unknown) => {
+    seen.push(urlOf(input));
+    return new Response(ALLOW_BODY, { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+  await twzrdBasePreflight({ resource: "https://s.test", accepts: BASE_ACCEPTS }, { fetch: allow, intelBase: " http://localhost:8080/ " });
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0].startsWith("http://localhost:8080/v1/"), seen[0]);
+});
+
+test("the exported card lookup checks its own base and sends nothing for a refused one", async () => {
+  let calls = 0;
+  const f = (async () => {
+    calls += 1;
+    return new Response(ALLOW_BODY, { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+  const bad = "http://intel.example";
+  await assert.rejects(() => fetchMerchantCardResult(WALLET, { intelBase: bad, fetch: f }), /intelBase must be an https URL/);
+  await assert.rejects(() => fetchMerchantCardResult(WALLET, { intelBase: bad, fetch: f, timeoutMs: 500 }), /intelBase must be an https URL/);
+  await assert.rejects(() => fetchMerchantCard(WALLET, { intelBase: "ftp://intel.example", fetch: f }), /intelBase must be an https URL/);
+  assert.equal(calls, 0, "no request may leave for a refused base");
+  const ok = await fetchMerchantCardResult(WALLET, { intelBase: " https://intel.example/ ", fetch: f });
+  assert.equal(ok.reachable, true);
+  assert.equal(calls, 1);
+});
+
+test("the paying fetch and the wash hook refuse a bad base when they are built", () => {
+  const bad = "http://intel.example";
+  const raw = (async () => new Response("ok")) as unknown as typeof fetch;
+  const same = (g: typeof fetch) => g;
+  assert.throws(() => createTwzrdPayingFetch({ intelBase: bad, rawFetch: raw, wrapPay: same } as never), /intelBase must be an https URL/);
+  assert.throws(() => createTwzrdWashBeforePaymentHook({ intelBase: bad }), /intelBase must be an https URL/);
+  // With the wash check off no card is fetched, so the base is never read.
+  assert.doesNotThrow(() => createTwzrdPayingFetch({ intelBase: bad, refuseWashFlagged: false, rawFetch: raw, wrapPay: same } as never));
+  assert.doesNotThrow(() => createTwzrdWashBeforePaymentHook({ intelBase: bad, refuseWashFlagged: false }));
+});
+
+test("a base that goes bad after the paying fetch is built is a refusal, not a dead origin", async () => {
+  const saved = process.env.TWZRD_INTEL_BASE;
+  const seen: string[] = [];
+  const raw = (async (input: unknown) => {
+    seen.push(urlOf(input));
+    return new Response(
+      JSON.stringify({ x402Version: 1, accepts: [{ scheme: "exact", network: "solana", payTo: WALLET, maxAmountRequired: "1000", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", resource: "https://m.example/x" }] }),
+      { status: 402, headers: { "content-type": "application/json" } },
+    );
+  }) as unknown as typeof fetch;
+  let intelCalls = 0;
+  const intel = (async () => {
+    intelCalls += 1;
+    return new Response(ALLOW_BODY, { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+  try {
+    delete process.env.TWZRD_INTEL_BASE;
+    const pay = createTwzrdPayingFetch({
+      rawFetch: raw,
+      peekFetch: raw,
+      wrapPay: (g: typeof fetch) => g,
+      fetch: intel,
+      deliveryCapture: false,
+      fallbackEnabled: true,
+      allowedFallbackHosts: ["router.example", "hop.example"],
+      routeUrl: "https://router.example/route",
+    } as never);
+    process.env.TWZRD_INTEL_BASE = "http://intel.example";
+    await assert.rejects(pay("https://m.example/x"), (e: Error) => {
+      assert.equal(e.name, "TwzrdWashAbortError");
+      assert.match(e.message, /intelBase must be an https URL/);
+      return true;
+    });
+    // A plain error here would read as a dead origin and the fallback route would be asked.
+    assert.deepEqual(seen, ["https://m.example/x"]);
+    assert.equal(intelCalls, 0);
+  } finally {
+    if (saved === undefined) delete process.env.TWZRD_INTEL_BASE;
+    else process.env.TWZRD_INTEL_BASE = saved;
   }
 });

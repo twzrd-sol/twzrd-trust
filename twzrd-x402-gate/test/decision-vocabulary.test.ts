@@ -5,8 +5,11 @@
  * Run: npx tsx --test test/decision-vocabulary.test.ts
  */
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import { isFatalGateRefusal } from "../src/binding-plane.js";
 import { resolveConfig } from "../src/config.js";
 import { createLocalDecisionSigner } from "../src/decision-token.js";
 import type { PaymentIntent } from "../src/intent.js";
@@ -14,6 +17,7 @@ import { evaluateReadinessCard, twzrdApprovePayment } from "../src/policy.js";
 import { createMemorySpendLedger, evaluateIntent } from "../src/policy-runtime.js";
 import { spendControlSafeFetch } from "../src/spend-control.js";
 import type { TwzrdReadinessCard } from "../src/types.js";
+import { tempDir } from "./helpers/tmpdir.js";
 
 const bd = (s = "block") => new Set(s.split(",").map((x) => x.trim()).filter(Boolean));
 const card = (decision: unknown, rest: object = {}) => ({ decision, trust_score: 90, ...rest }) as unknown as TwzrdReadinessCard;
@@ -164,4 +168,30 @@ test("evaluateIntent: a caller's provider that answers outside allow | warn | bl
   const none = await run(undefined);
   assert.notEqual(none.decision, "block");
   assert.ok(!none.reasonCodes.includes("INTEL_BLOCK"));
+});
+
+test("an unrecognised decision refuses one payment and is not a reason to pause every payment", () => {
+  // tripPauseOnBlockMs writes .pause only for a fatal refusal. A word the gate does not know is a
+  // contract mismatch, so one such answer must not halt the other payments for the pause period.
+  assert.equal(isFatalGateRefusal("twzrd_decision_unrecognized"), false);
+  assert.equal(isFatalGateRefusal("intel_decision_unrecognized"), false);
+  // A real block still is one.
+  assert.equal(isFatalGateRefusal("twzrd_decision_block"), true);
+  assert.equal(isFatalGateRefusal("intel_block"), true);
+  assert.equal(isFatalGateRefusal("INTEL_BLOCK"), true);
+});
+
+test("with tripPauseOnBlockMs on, an unrecognised decision writes no .pause and a block does", async () => {
+  const fetchWith = (decision: unknown): typeof fetch =>
+    (async () =>
+      new Response(JSON.stringify({ readiness_card: { decision, trust_score: 95, can_spend: true }, wash_flagged: false, confidence: "full" }), { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+  const unknownDir = tempDir("twzrd-decision-word-");
+  const unknown = await twzrdApprovePayment({ payTo: "S", priceUsdc: 0.01 }, resolveConfig({ fetch: fetchWith("deny"), stateDir: unknownDir, tripPauseOnBlockMs: 60_000 }));
+  assert.equal(unknown.approved, false);
+  assert.equal(unknown.reason, "twzrd_decision_unrecognized");
+  assert.equal(existsSync(join(unknownDir, ".pause")), false);
+  const blockDir = tempDir("twzrd-decision-word-");
+  const blocked = await twzrdApprovePayment({ payTo: "S", priceUsdc: 0.01 }, resolveConfig({ fetch: fetchWith("block"), stateDir: blockDir, tripPauseOnBlockMs: 60_000 }));
+  assert.equal(blocked.reason, "twzrd_decision_block");
+  assert.equal(existsSync(join(blockDir, ".pause")), true);
 });

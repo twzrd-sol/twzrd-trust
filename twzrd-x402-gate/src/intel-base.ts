@@ -10,9 +10,18 @@
  * error: a base URL can carry a token.
  */
 export function checkedIntelBase(raw: string): string {
+  if (typeof raw !== "string") throw new Error("[twzrd] intelBase is not a URL");
+  // The URL parser drops spaces and control characters at both ends. Drop them
+  // here too: the value is used as text with a path appended, and a space left
+  // before that path would make every call fail as an outage.
+  let start = 0;
+  let end = raw.length;
+  while (start < end && raw.charCodeAt(start) <= 0x20) start++;
+  while (end > start && raw.charCodeAt(end - 1) <= 0x20) end--;
+  const text = raw.slice(start, end);
   let u: URL;
   try {
-    u = new URL(raw);
+    u = new URL(text);
   } catch {
     throw new Error("[twzrd] intelBase is not a URL");
   }
@@ -21,5 +30,5 @@ export function checkedIntelBase(raw: string): string {
   if (u.protocol !== "https:" && !(u.protocol === "http:" && loopback)) {
     throw new Error("[twzrd] intelBase must be an https URL (plain http is accepted for a loopback address only)");
   }
-  return raw.replace(/\/+$/, "");
+  return text.replace(/\/+$/, "");
 }

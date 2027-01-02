@@ -1,4 +1,5 @@
 import { withDeadline } from "./deadline.js";
+import { checkedIntelBase } from "./intel-base.js";
 /**
  * Free merchant card client — wash refuse default for buyer agents.
  *
@@ -81,11 +82,14 @@ export async function fetchMerchantCardResult(
   const w = (wallet || "").trim();
   // No wallet to ask about is not an outage — there is nothing to look up.
   if (!w) return { reachable: true, card: null };
+  // This lookup is exported, so it checks the base itself. A base the gate
+  // will not use throws: it is a set-up error, not an outage for failOpen.
+  const intelBase = checkedIntelBase(opts.intelBase);
   if (opts.timeoutMs !== undefined && opts.timeoutMs > 0) {
     // A lookup that misses the deadline is an outage, like a thrown fetch.
     try {
       return await withDeadline(opts.timeoutMs, "merchant_card", (signal) =>
-        fetchMerchantCardResult(w, { intelBase: opts.intelBase, fetch: withSignal(opts.fetch, signal) }),
+        fetchMerchantCardResult(w, { intelBase, fetch: withSignal(opts.fetch, signal) }),
       );
     } catch (err) {
       const msg = String((err as Error)?.message ?? err).slice(0, 80);
@@ -93,7 +97,7 @@ export async function fetchMerchantCardResult(
     }
   }
   try {
-    const url = `${opts.intelBase.replace(/\/+$/, "")}/v1/intel/merchant_card/${encodeURIComponent(w)}?full=true`;
+    const url = `${intelBase}/v1/intel/merchant_card/${encodeURIComponent(w)}?full=true`;
     const resp = await opts.fetch(url, {
       method: "GET",
       headers: { accept: "application/json" },
