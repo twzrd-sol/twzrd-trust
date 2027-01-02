@@ -53,23 +53,17 @@ jobs:
           node scripts/sync-intel-mirror.mjs
           git config user.name TWZRD
           git config user.email 33047129+twzrd-sol@users.noreply.github.com
-          git checkout -B "$BRANCH"
           git add server/llms.txt server/.well-known/mcp.json
-          git commit -q -F - <<'EOF'
-          docs: re-sync server mirror to live intel
-
-          Automated by the intel-mirror-sync workflow. The mirror omits mcp.json's build block.
-
-          Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
-          EOF
-          git push --force origin "$BRANCH"
+          # Pushes only when the tree differs from the branch head, so an unchanged re-sync keeps the head SHA
+          # that a gate attestation or a merge GO names (scripts/mirror-sync-push.sh).
+          bash scripts/mirror-sync-push.sh "$BRANCH"
       - name: Open a draft PR (or leave the open one updated)
         if: steps.check.outputs.in_sync == 'false'
         run: |
           set -uo pipefail
           existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$existing" ]; then
-            echo "PR #$existing is open on $BRANCH and now carries the new commit."
+            echo "PR #$existing is open on $BRANCH. Its head moved only if the synced tree changed."
             exit 0
           fi
           cat > "$RUNNER_TEMP/pr-body.md" <<'EOF'
