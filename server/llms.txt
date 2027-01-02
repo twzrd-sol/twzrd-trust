@@ -13,7 +13,7 @@ Payment rail vs wallet scored: the rail (Solana or Base, from the 402 accepts[])
   Send resource_url or seller_wallet; price_usdc only for a known unit price. Read decision + recommended_cap_usdc. unknown_subject: use selected 402 payTo, re-check. Honor block; allow still needs your policy.
 - **Free merchant card:** `GET /v1/intel/merchant_card/{wallet}`
   wash_flagged=true stops payment; wash_flagged=null means unevaluated, not clean.
-- **Buyer enforcement (core product):** `npm i twzrd-x402-gate@0.34.1 @x402/core @x402/fetch @x402/svm`
+- **Buyer enforcement (core product):** `npm i twzrd-x402-gate@0.35.0 @x402/core @x402/fetch @x402/svm`
   `createBuyerFetch({ client, maxPricePerCall: "1.00", allowedRecipients: [sellerPayTo] })` requires configured x402Client, USDC decimal-string cap, explicit recipient array. Optional hourlyBudgetCap.
   Refuses over-cap/off-allowlist quotes, preflight blocks/errors, flagged/unknown/unreachable wash checks. An uncapped warn refuses.
   Adapter: `installTwzrdAutoGate(client)`; defaults differ. See /skill.md.
