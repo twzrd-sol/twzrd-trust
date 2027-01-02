@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2027-01-02)
 
 Security: the proxy no longer answers a web page. It holds your upstream key and
 has no sign-in. Through 0.6.0 a page open in a browser on the same machine could
