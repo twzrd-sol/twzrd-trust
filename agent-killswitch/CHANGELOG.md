@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Security: the proxy no longer answers a web page. It holds your upstream key and
+has no sign-in. Through 0.6.0 a page open in a browser on the same machine could
+send a chat completion through it (spending on your key up to the caps), read
+`/healthz`, read answers by rebinding its own name to `127.0.0.1`, and `POST
+/kill`. Upgrade if a browser runs on the machine the proxy runs on.
+
+- Every request is checked before any route. A request with an `Origin` header,
+  or with `Sec-Fetch-Site` other than `none`, gets `403
+  browser_origin_not_allowed`. On a loopback listener the `Host` header must be
+  `127.0.0.1`, `localhost` or `[::1]` with the listening port, else `403
+  host_not_allowed`. Nothing is forwarded upstream and nothing is booked.
+- `KILLSWITCH_ALLOWED_HOSTS` (new, comma-separated `host` or `host:port`) names
+  the hosts a caller may use. Set it when the proxy listens on another address,
+  for example in Docker: `KILLSWITCH_ALLOWED_HOSTS=killswitch,localhost`. Without
+  it a non-loopback listener checks `Origin` and `Sec-Fetch-Site` only, and logs
+  a warning at start.
+- SDKs, `curl` and agent frameworks send neither header and are not affected. A
+  browser app that called the proxy directly never worked (the proxy sends no
+  CORS headers) and is now refused with a reason.
+- This is not a sign-in. Another process on the machine can still call the
+  proxy; keep it on `127.0.0.1` or publish the port to trusted callers only.
+
 ## 0.6.0 (2026-12-31)
 
 Crash release: the budget held for an open call now survives a restart. Three

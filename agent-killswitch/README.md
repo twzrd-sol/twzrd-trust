@@ -177,6 +177,14 @@ If the agent could act against you:
   upstream directly and skip the proxy. Traffic that never reaches the
   proxy's port is not capped.
 
+The proxy has no sign-in, so it refuses what only a browser sends: any request
+with an `Origin` header, or with `Sec-Fetch-Site` other than `none`, gets `403`.
+On `127.0.0.1` it also refuses a `Host` header that does not name it, which is
+how a web page reaches a local port under its own name (DNS rebinding). In
+Docker the listener is `0.0.0.0`, so name your callers' host in
+`KILLSWITCH_ALLOWED_HOSTS` (for example `killswitch,localhost`) and publish the
+port to `127.0.0.1` only (`-p 127.0.0.1:4020:4020`).
+
 ## Breakers (opt-in)
 
 Both breakers are off by default. Each writes `.pause`, never `.kill`, so a
@@ -287,6 +295,7 @@ at startup rather than coerced:
 | `KILLSWITCH_LEDGER_PATH` | `logging.path` | `./data/spend-ledger.jsonl` |
 | `KILLSWITCH_PORT` / `PORT` | `server.port` | `4020` |
 | `KILLSWITCH_HOST` | — (bind address) | `127.0.0.1` (Docker image sets `0.0.0.0`) |
+| `KILLSWITCH_ALLOWED_HOSTS` | — (comma-separated `host` or `host:port` a caller may use in `Host`) | unset: on a loopback listener only `127.0.0.1`, `localhost` and `[::1]` with the port; on any other listener `Host` is not checked |
 | `KILLSWITCH_FREE_MODELS` | — (comma-separated exact model ids) | unset |
 
 The three breaker settings take whole numbers only: a YAML number (not a
