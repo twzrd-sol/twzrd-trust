@@ -175,7 +175,9 @@ export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEval
   const decision = card.decision ?? "warn";
   const score = card.trust_score ?? 0;
 
-  if (blockDecisions.has(decision)) {
+  // "block" refuses whatever blockDecisions holds: TWZRD_BLOCK_DECISIONS=warn
+  // replaces the set, and before 0.35.0 that paid a seller the service blocked.
+  if (decision === "block" || blockDecisions.has(decision)) {
     // decision "block" returns twzrd_decision_block. That string is not "block"
     // and it is not twzrd_fail_closed.
     return { approved: false, verdict: decision as TwzrdDecision, score: card.trust_score ?? null, card, reason: `twzrd_decision_${decision}` };
@@ -188,6 +190,17 @@ export function evaluateReadinessCard(input: PolicyEvaluateInput): TwzrdCardEval
       refuseUnevaluated: refuseUnevaluated !== false,
       gateOnCanSpend: gateOnCanSpend === true,
     });
+  }
+
+  // An evaluated card's decision is allow | warn | block (types.ts). Any other
+  // string is not a pass. Before 0.35.0 only the words in blockDecisions
+  // refused, so a word from a newer server ("deny", "refuse"), a casing change
+  // ("BLOCK") or an answer altered on the way was read as "allow" whenever the
+  // score cleared the floor. The unevaluated branch above already refuses such
+  // a word under its own reason. The raw string is not put in this reason:
+  // callers show reasons to agents and write them to logs.
+  if (decision !== "allow" && decision !== "warn" && decision !== "block") {
+    return { approved: false, verdict: "block", score: card.trust_score ?? null, card, reason: "twzrd_decision_unrecognized" };
   }
 
   // Decision-only by default: deny on can_spend=false ONLY when the caller
@@ -467,6 +480,12 @@ export async function twzrdPreflight(
           : input,
       ),
       signal,
+      // A trust answer comes from the configured service or not at all. Under
+      // "manual" a redirect comes back as itself (3xx; status 0 in a browser)
+      // and is not ok: an outage, decided by failOpen like any other. Not
+      // "error": Cloudflare Workers with a compatibility date before
+      // 2026-12-22 reject that mode before they send the request.
+      redirect: "manual",
     });
     if (!resp.ok) {
       throw new Error(`[twzrd] preflight HTTP ${resp.status}`);

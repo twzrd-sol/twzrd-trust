@@ -7,6 +7,7 @@
  */
 
 import { isRouteTemplateUrl } from "./route-template.js";
+import { checkedIntelBase } from "./intel-base.js";
 
 export type DirectorySource = "resources" | "x402-directory";
 
@@ -37,7 +38,7 @@ export type ListDirectoryOptions = {
 const DEFAULT_INTEL = "https://intel.twzrd.xyz";
 
 function intelBase(opts?: ListDirectoryOptions): string {
-  return (opts?.intelBase ?? process.env.TWZRD_INTEL_BASE ?? DEFAULT_INTEL).replace(/\/+$/, "");
+  return checkedIntelBase(opts?.intelBase ?? process.env.TWZRD_INTEL_BASE ?? DEFAULT_INTEL);
 }
 
 function asRecords(body: unknown): Record<string, unknown>[] {

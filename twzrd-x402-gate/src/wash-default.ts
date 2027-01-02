@@ -36,6 +36,7 @@ import {
   resolveRequirementFields,
 } from "./payto.js";
 import { CLIENT_VERSION } from "./version.js";
+import { checkedIntelBase } from "./intel-base.js";
 
 const PARTIAL_WASH_CONFIDENCE = new Set([
   "base_2cycle",
@@ -251,11 +252,20 @@ export function mapWashRequirements(
 }
 
 function resolveIntelBase(opts?: WashDefaultOptions): string {
-  return (
+  return checkedIntelBase(
     opts?.intelBase ??
     process.env.TWZRD_INTEL_BASE ??
-    "https://intel.twzrd.xyz"
-  ).replace(/\/+$/, "");
+    "https://intel.twzrd.xyz",
+  );
+}
+
+/**
+ * Throws when the wash check is on and its base URL is one the gate will not
+ * use. With the check off no card is fetched, so the base is not read. For the
+ * code that builds a hook or a paying fetch; not part of the package surface.
+ */
+export function assertWashIntelBase(opts?: WashDefaultOptions): void {
+  if (resolveRefuseWash(opts)) resolveIntelBase(opts);
 }
 
 function resolveFetch(opts?: WashDefaultOptions): typeof fetch {
@@ -523,6 +533,8 @@ export function createTwzrdWashBeforePaymentHook(
 ) => Promise<WashBeforePaymentResult> {
   // A malformed cap throws here, when the hook is built, not mid-payment.
   resolveMaxValidityWindowSeconds(options?.maxValidityWindowSeconds);
+  // So does a base URL the gate will not use.
+  assertWashIntelBase(options);
   return async (requirements, context) => {
     if (context?.signal?.aborted) {
       return {

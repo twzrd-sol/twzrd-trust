@@ -16,6 +16,7 @@ import { wrapFetchRememberInvoice } from "./resource-bind.js";
 import { preferHybridTlsGroups } from "./tls-groups.js";
 import type { RouterPrivacyMode } from "./types.js";
 import {
+  assertWashIntelBase,
   evaluateWashOnlyBeforePayment,
   mapWashRequirements,
   type WashDefaultOptions,
@@ -201,6 +202,9 @@ export function createTwzrdPayingFetch(opts: CreateTwzrdPayingFetchInput): typeo
   // The same resolver resolveConfig uses, so a bad value throws here, not mid-payment.
   const maxValidity = resolveMaxValidityWindowSeconds(opts.maxValidityWindowSeconds);
   assertRouterPrivacyOptions(opts);
+  // A base URL the wash check will not use throws here, when the fetch is
+  // built, not at the first 402.
+  assertWashIntelBase(opts);
   const inner = opts.rawFetch ?? globalThis.fetch.bind(globalThis);
   const raw = wrapFetchRememberInvoice(wrapFetchEchoTwzrdAttempt(inner));
   const peek = opts.peekFetch ?? inner;
@@ -258,6 +262,14 @@ export function createTwzrdPayingFetch(opts: CreateTwzrdPayingFetchInput): typeo
     for (const offer of offers) {
       const windowRefusal = maxValidityWindowRefusal(offer, maxValidity);
       if (windowRefusal) throw new TwzrdWashAbortError(windowRefusal);
+    }
+    // TWZRD_INTEL_BASE is read again per payment. If it has become a base the
+    // gate will not use, that is a refusal and not a dead origin: a wash
+    // abort, so the caller does not go on to its fallback route.
+    try {
+      assertWashIntelBase(opts);
+    } catch (err) {
+      throw new TwzrdWashAbortError(String((err as Error)?.message ?? err));
     }
     for (const offer of offers) {
       if (!payToFromRequirements(offer).payTo) throw new TwzrdWashAbortError("twzrd_unidentifiable_payment_recipient");

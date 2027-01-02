@@ -573,8 +573,9 @@ export function twzrdSentinelRefusal(
  * True only for fatal refusals (budget/cap exhaustion or confirmed blocked/malicious
  * seller/offer). These are the only refusals that write `.pause` when the caller
  * opted in with `tripPauseOnBlockMs` (default off). Transient outages
- * (`twzrd_fail_closed`), unevaluated sellers, unknown coverage, and malformed
- * inputs never write `.pause`.
+ * (`twzrd_fail_closed`), unevaluated sellers, unknown coverage, a decision word
+ * the gate does not know (`twzrd_decision_unrecognized`,
+ * `intel_decision_unrecognized`), and malformed inputs never write `.pause`.
  *
  * A cumulative-cap trip in `spendControlSafeFetch` is separate: it writes
  * `.pause` until the budget window has room again, without the opt-in.
@@ -603,6 +604,9 @@ export function isFatalGateRefusal(reason: string | undefined): boolean {
   ) {
     return true;
   }
+  // A decision word the gate does not know is a contract mismatch, not a
+  // verdict on the seller: it refuses that payment and pauses nothing.
+  if (r === "twzrd_decision_unrecognized") return false;
   if (
     r.startsWith("twzrd_decision_") ||
     r.startsWith("twzrd_wash_flagged_above_cap_") ||

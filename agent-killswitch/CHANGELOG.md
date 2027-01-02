@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+Security: the proxy no longer answers a web page. It holds your upstream key and
+has no sign-in. Through 0.6.0 a page open in a browser on the same machine could
+send a chat completion through it (spending on your key up to the caps), read
+`/healthz`, read answers by rebinding its own name to `127.0.0.1`, and `POST
+/kill`. Upgrade if a browser runs on the machine the proxy runs on.
+
+- Every request is checked before any route. A request with an `Origin` header,
+  or with `Sec-Fetch-Site` other than `none`, gets `403
+  browser_origin_not_allowed`. On a loopback listener the `Host` header must be a
+  loopback name (`localhost`, `127.x.x.x` or `[::1]`, any port) or an allowed
+  host, else `403 host_not_allowed`. Nothing is forwarded upstream and nothing
+  is booked.
+- `KILLSWITCH_ALLOWED_HOSTS` (new, comma-separated `host` or `host:port`) names
+  the hosts a caller may use. Set it when the proxy listens on another address,
+  for example in Docker: `KILLSWITCH_ALLOWED_HOSTS=killswitch,localhost`. Without
+  it a non-loopback listener checks `Origin` and `Sec-Fetch-Site` only, and logs
+  a warning at start. An entry that is not a host name (a URL, a wildcard, a
+  space, bare punctuation, a port that is not a number) stops the proxy at start
+  with the entry's position, and the message names the setting: a list that was
+  set and silently dropped would leave `Host` unchecked. An IPv6 address goes in
+  brackets (`[fd00::2]:4020`).
+- SDKs, `curl` and agent frameworks send neither header and are not affected,
+  including through an `ssh -L` tunnel or another `127.x.x.x` address.
+- Now refused: anything that sends `Origin`, which includes a browser
+  extension or an Electron renderer calling the proxy with `fetch`. A web page
+  could already send a request but could not read the answer (the proxy sends
+  no CORS headers). Call the proxy from a non-browser process instead.
+- This is not a sign-in. Another process on the machine can still call the
+  proxy; keep it on `127.0.0.1` or publish the port to trusted callers only.
+
 ## 0.6.0 (2026-12-31)
 
 Crash release: the budget held for an open call now survives a restart. Three

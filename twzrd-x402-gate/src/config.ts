@@ -1,6 +1,7 @@
 import type { RouterPrivacyMode, TwzrdGateConfig, TwzrdUpsellContext } from "./types.js";
 import { resolveMaxValidityWindowSeconds } from "./payto.js";
 import { isCanonicalHttpOrigin, routeTemplateRefusal } from "./route-template.js";
+import { checkedIntelBase } from "./intel-base.js";
 
 export type ResolvedTwzrdGateConfig = {
   intelBase: string;
@@ -190,12 +191,14 @@ function intelTimeout(override: unknown, env: string | undefined): number {
   return Number.isFinite(n) && n > 0 ? Math.min(n, 2_147_483_647) : DEFAULT_INTEL_TIMEOUT_MS;
 }
 
+export { checkedIntelBase };
+
 export function resolveConfig(overrides?: TwzrdGateConfig): ResolvedTwzrdGateConfig {
-  const intelBase = (
+  const intelBase = checkedIntelBase(
     overrides?.intelBase ??
     process.env.TWZRD_INTEL_BASE ??
-    "https://intel.twzrd.xyz"
-  ).replace(/\/+$/, "");
+    "https://intel.twzrd.xyz",
+  );
 
   const rawMin =
     overrides?.preflightMinScore ??

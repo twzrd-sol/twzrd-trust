@@ -167,6 +167,14 @@ const startupFailures = [
     line: "agent-killswitch: KILLSWITCH_MAX_USD_DAY must be a non-negative number, got 'lots'",
   },
   {
+    // Reported as itself, not as "cannot read the ledger": createServer reads the list too.
+    name: "a KILLSWITCH_ALLOWED_HOSTS entry that is not a host name",
+    env: () => ({ ...KEY, KILLSWITCH_ALLOWED_HOSTS: "killswitch, http://user:s3cret@proxy" }),
+    line:
+      "agent-killswitch: KILLSWITCH_ALLOWED_HOSTS: entry 2 is not a host name. " +
+      "Write host or host:port, separated by commas, without http:// or a path",
+  },
+  {
     name: "a port out of range",
     env: () => ({ ...KEY, KILLSWITCH_PORT: "99999" }),
     line: "agent-killswitch: KILLSWITCH_PORT must be a whole number from 0 to 65535, got '99999'",

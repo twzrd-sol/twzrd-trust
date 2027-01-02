@@ -378,6 +378,11 @@ export async function evaluateIntent(
     }
     if (intel.decision === "block") block("INTEL_BLOCK");
     if (intel.decision === "warn") warn("INTEL_WARN");
+    // A caller's own provider can return a word the type does not list
+    // ("BLOCK", "deny"). It is not a pass. Reported as INTEL_BLOCK: the
+    // payment_decision.v1 reason codes are a closed list.
+    const word: unknown = intel.decision;
+    if (word != null && word !== "allow" && word !== "warn" && word !== "block") block("INTEL_BLOCK");
     if (intel.known === false && intel.decision === undefined) {
       warn("reputation_unchecked");
     }
